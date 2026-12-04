@@ -393,6 +393,7 @@ const state = {
   selfId: null,
   selfName: '',
   profilePictureUrl: '',
+  profileReady: Promise.resolve(),
   roomEncryption: { enabled: false, kid: '', raw: '', key: null, status: 'idle' },
   roomKeyFromUrl: '',
   participants: new Map(),
@@ -487,7 +488,7 @@ function init() {
     savedName = '';
   }
   if (savedName) els.nameInput.value = savedName;
-  void restoreProfile();
+  state.profileReady = restoreProfile();
 
   if (!state.code || !CODE_RE.test(state.code)) {
     showJoinError('error.invalidLink');
@@ -1100,6 +1101,7 @@ function previewProfilePicture() {
 }
 
 async function persistCurrentProfile(name) {
+  await state.profileReady;
   const selectedFile = els.profilePictureInput?.files?.[0];
   if (selectedFile) roomProfile.pictureUrl = await uploadProfilePicture(state.deviceId, selectedFile);
   roomProfile = await saveProfile({ ...roomProfile, name });

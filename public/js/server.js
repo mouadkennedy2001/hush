@@ -100,7 +100,7 @@ const state = {
   serverId: parseServerId(),
   inviteCode: new URLSearchParams(window.location.search).get('invite') || '',
   socket: null, mesh: null, selfId: null, selfName: '', selfMemberId: '',
-  profilePictureUrl: '',
+  profilePictureUrl: '', profileReady: Promise.resolve(),
   server: null, channelId: null, messages: [],
   replyTo: null,
   online: new Map(), speaking: new Set(), typingMap: new Map(),
@@ -282,7 +282,7 @@ function parseServerId() {
 
 function init() {
   loadName();
-  void restoreProfile();
+  state.profileReady = restoreProfile();
   loadSession();
   // Read `#key=...` before anything else and strip it from the address bar so
   // the key is not left in browser history or copied by accident.
@@ -291,7 +291,6 @@ function init() {
   // not at init before channelId exists. Initial restore is a no-op keeper.
   document.querySelector('#server-shell')?.setAttribute('inert', '');
   bindEvents();
-  ensureEncryptionSettings();
   renderSoundboardGrid();
   buildEmojiMenu();
   preloadCustomEmojis();
@@ -354,6 +353,7 @@ function previewProfilePicture() {
 }
 
 async function persistCurrentProfile(name) {
+  await state.profileReady;
   const selectedFile = els.profilePictureInput?.files?.[0];
   if (selectedFile) serverProfile.pictureUrl = await uploadProfilePicture(state.deviceId, selectedFile);
   serverProfile = await saveProfile({ ...serverProfile, name });

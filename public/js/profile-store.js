@@ -87,6 +87,11 @@ export async function uploadProfilePicture(deviceId, file) {
 export function renderProfileAvatar(element, pictureUrl, fallback) {
   if (!element) return;
   element.replaceChildren();
+  const renderFallback = () => {
+    const initials = document.createElement('span');
+    initials.textContent = String(fallback || '?');
+    element.replaceChildren(initials);
+  };
   const url = String(pictureUrl || '');
   if (/^\/uploads\/profiles\/[A-Za-z0-9-]{8,64}\.(?:png|jpg|webp|gif)(?:\?v=\d+)?$/.test(url)) {
     const image = document.createElement('img');
@@ -94,13 +99,10 @@ export function renderProfileAvatar(element, pictureUrl, fallback) {
     image.alt = '';
     image.src = url;
     image.addEventListener('error', () => {
-      image.remove();
-      const initials = document.createElement('span');
-      initials.textContent = fallback;
-      element.prepend(initials);
+      renderFallback();
     }, { once: true });
     element.append(image);
     return;
   }
-  element.textContent = fallback;
+  renderFallback();
 }

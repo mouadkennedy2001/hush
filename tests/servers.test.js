@@ -102,10 +102,11 @@ test('servers are separate from rooms: permanent, own chat, invite link', async 
     try {
       await Promise.all([onceConnect(alice), onceConnect(bob)]);
       const ja = await ack(alice, 'server:join', {
-        serverId: server.id, name: 'Ahmed', deviceId: 'device-server-1', pictureUrl
+        serverId: server.id, name: 'Ahmed Updated', deviceId: 'device-server-1', pictureUrl
       });
       assert.equal(ja.ok, true);
       assert.equal(ja.server.id, server.id);
+      assert.equal(ja.server.members.find((member) => member.isYou).name, 'Ahmed Updated');
       assert.equal(ja.server.members.find((member) => member.isYou).pictureUrl, pictureUrl);
       assert.equal(ja.membersOnline.find((member) => member.id === ja.self.id).pictureUrl, pictureUrl);
       const jb = await ack(bob, 'server:join', { serverId: server.id, name: 'Bob', deviceId: 'device-nomember1', inviteCode: server.inviteCode });
@@ -235,6 +236,8 @@ test('rooms and servers are separate pages/systems', async () => {
 
   const serverJs = await readFile(path.join(PUBLIC, 'js', 'server.js'), 'utf8');
   assert.match(serverJs, /server:join/, 'server realtime join');
+  assert.doesNotMatch(serverJs, /ensureEncryptionSettings\(/, 'server boot must not call a missing initializer');
+  assert.match(serverJs, /function renderEncryptionSettings\(/, 'encryption settings render after server join');
   assert.match(serverJs, /server:chat:send/, 'server chat send');
   assert.match(serverJs, /handlePasteImage/, 'server paste handler');
   assert.match(serverJs, /openImageLightbox/, 'server lightbox');
@@ -254,6 +257,11 @@ test('rooms and servers are separate pages/systems', async () => {
   assert.match(css, /flex: none/, 'icons never overlap');
   // v13.2: compact board — category grids own the button columns (56px).
   const roomCss = await readFile(path.join(PUBLIC, 'css', 'room.css'), 'utf8');
+  const profileStoreJs = await readFile(path.join(PUBLIC, 'js', 'profile-store.js'), 'utf8');
+  assert.match(profileStoreJs, /initials\.textContent = String\(fallback \|\| '\?'\)/,
+    'avatar fallback is a styled child element');
+  assert.doesNotMatch(roomCss, /\.person-avatar, \.tile-avatar \{ position: relative/,
+    'tile avatar keeps its absolute full-tile position');
   assert.match(roomCss, /minmax\(56px/, 'soundboard grid does not overlap');
   assert.match(roomCss, /max-height: 42vh/, 'soundboard panel is compact and scrolls');
 });

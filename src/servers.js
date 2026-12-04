@@ -723,9 +723,14 @@ export class ServerManager {
     const profilePicture = cleanProfilePicture(pictureUrl, device);
     if (server.ownerDeviceId === device) {
       const owner = server.members.find((member) => member.deviceId === device);
-      if (owner && profilePicture && owner.pictureUrl !== profilePicture) {
-        owner.pictureUrl = profilePicture;
-        await this.#queueSave();
+      if (owner) {
+        const cleanName = name ? cleanDisplayName(name) : owner.name;
+        const nextPicture = profilePicture || owner.pictureUrl || '';
+        if (owner.name !== cleanName || owner.pictureUrl !== nextPicture) {
+          owner.name = cleanName;
+          owner.pictureUrl = nextPicture;
+          await this.#queueSave();
+        }
       }
       return server;
     }
