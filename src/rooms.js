@@ -1,6 +1,7 @@
 import { randomUUID, randomInt, scrypt, randomBytes, timingSafeEqual, createHmac } from 'node:crypto';
 import { promises as fs } from 'node:fs';
 import path from 'node:path';
+import { cleanE2eeEnvelope } from './e2ee.js';
 import {
   MAX_MESSAGE_LENGTH,
   MAX_NAME_LENGTH,
@@ -149,6 +150,7 @@ export function normalizeCustomSound(raw, code) {
 
 function normalizeStoredMessage(raw, code) {
   if (!raw || typeof raw !== 'object' || typeof raw.id !== 'string') return null;
+  const e2ee = cleanE2eeEnvelope(raw.e2ee);
   const reactions = {};
   if (raw.reactions && typeof raw.reactions === 'object') {
     for (const [emoji, ids] of Object.entries(raw.reactions)) {
@@ -179,9 +181,13 @@ function normalizeStoredMessage(raw, code) {
     id: raw.id,
     type: 'text',
     text: typeof raw.text === 'string' ? raw.text.slice(0, MAX_MESSAGE_LENGTH) : '',
+    ...(e2ee ? { e2ee } : {}),
     attachment,
     authorId: typeof raw.authorId === 'string' ? raw.authorId : '',
     authorName: typeof raw.authorName === 'string' ? raw.authorName.slice(0, MAX_NAME_LENGTH) : 'Guest',
+    authorPictureUrl: typeof raw.authorPictureUrl === 'string' && /^\/uploads\/profiles\/[A-Za-z0-9-]{8,64}\.(?:png|jpg|webp|gif)(?:\?v=\d+)?$/.test(raw.authorPictureUrl)
+      ? raw.authorPictureUrl
+      : '',
     // Device icon survives reloads; whitelist so stored junk never broadcasts.
     authorDeviceType: ['phone', 'pc', 'tablet'].includes(raw.authorDeviceType) ? raw.authorDeviceType : '',
     createdAt: Number.isFinite(raw.createdAt) ? raw.createdAt : Date.now(),
@@ -257,6 +263,7 @@ export class RoomManager {
         pinnedMessageId: null,
         hostId: null,
         name: '',
+        e2ee: { enabled: false, kid: '' },
         passwordSalt: '',
         passwordHash: '',
         banned: [],
@@ -300,6 +307,15 @@ export class RoomManager {
     room.lastActivity = this.now();
   }
 
+  async enableE2ee(room, kid) {
+    if (!/^[a-f0-9]{32}$/.test(String(kid || ''))) return false;
+    if (room.e2ee?.enabled) return room.e2ee.kid === kid;
+    room.e2ee = { enabled: true, kid };
+    room.lastActivity = this.now();
+    await this.#queueSave(room);
+    return true;
+  }
+
   async addMessage(room, message) {
     room.messages.push(message);
     if (room.messages.length > this.maxMessages) {
@@ -326,10 +342,12 @@ export class RoomManager {
     return true;
   }
 
-  async editMessage(room, messageId, authorId, text) {
+  async editMessage(room, messageId, authorId, text, e2ee = null) {
     const message = room.messages.find((item) => item.id === messageId);
     if (!message || message.authorId !== authorId) return null;
     message.text = text;
+    if (e2ee) message.e2ee = e2ee;
+    else delete message.e2ee;
     message.editedAt = this.now();
     room.lastActivity = this.now();
     await this.#queueSave(room);
@@ -536,6 +554,9 @@ export class RoomManager {
       if (typeof data.pinnedMessageId === 'string') room.pinnedMessageId = data.pinnedMessageId;
       if (typeof data.hostId === 'string') room.hostId = data.hostId;
       if (typeof data.name === 'string') room.name = cleanRoomName(data.name);
+      if (data.e2ee?.enabled === true && /^[a-f0-9]{32}$/.test(String(data.e2ee.kid || ''))) {
+        room.e2ee = { enabled: true, kid: data.e2ee.kid };
+      }
       // Only accept well-formed hex pair; corrupt data = open room is unsafe,
       // so a malformed hash disables the password (user can re-set it).
       if (
@@ -585,6 +606,7 @@ export class RoomManager {
       pinnedMessageId: room.pinnedMessageId ?? null,
       hostId: room.hostId ?? null,
       name: room.name ?? '',
+      e2ee: room.e2ee?.enabled ? room.e2ee : { enabled: false, kid: '' },
       passwordSalt: room.passwordHash ? room.passwordSalt : '',
       passwordHash: room.passwordHash ?? '',
       banned: room.banned ?? [],

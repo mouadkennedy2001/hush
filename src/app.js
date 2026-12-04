@@ -6,10 +6,11 @@ import { fileURLToPath } from 'node:url';
 
 import express from 'express';
 import multer from 'multer';
-import { fileTypeFromFile } from 'file-type';
+import { fileTypeFromBuffer, fileTypeFromFile } from 'file-type';
 import { Server as SocketServer } from 'socket.io';
 
 import { RoomManager, formatCode, isValidCode, normalizeCode } from './rooms.js';
+import { ProfileManager } from './profiles.js';
 import { ServerManager, cleanServerName, cleanChannelName, cleanChannelType, cleanEmojiId, cleanDeviceId, cleanInviteCode, isValidServerId, isValidChannelId, normalizeServerCustomSound } from './servers.js';
 import { attachRealtime } from './realtime.js';
 import { SessionStore, sessions as defaultSessionsStore } from './sessions.js';
@@ -454,6 +455,43 @@ export async function createHushServer({
         ping: pingOpServer.getStats()
       });
     } catch (error) {
+      next(error);
+    }
+  });
+
+  // Profile store for avatar pictures.
+  const profileLimit = rateLimiter({ windowMs: 60_000, max: 20 });
+  app.get('/api/profiles/:id', profileLimit, async (req, res, next) => {
+    try {
+      const profile = await ProfileManager.get(req.params.id, uploadsDir);
+      if (!profile) return res.status(404).json({ error: 'profile-not-found' });
+      res.json(profile);
+    } catch (error) {
+      next(error);
+    }
+  });
+
+  const profileUploadLimit = rateLimiter({ windowMs: 60_000, max: 30 });
+  const profileUpload = multer({
+    storage: multer.memoryStorage(),
+    limits: { fileSize: 2 * 1024 * 1024, files: 1 }
+  }).single('file');
+  app.post('/api/profiles/:id/picture', profileUploadLimit, profileUpload, async (req, res, next) => {
+    try {
+      if (!req.file) return res.status(400).json({ error: 'missing-file' });
+      const id = String(req.params.id || '');
+      const detected = await fileTypeFromBuffer(req.file.buffer);
+      const allowed = new Map([
+        ['png', '.png'], ['jpeg', '.jpg'], ['webp', '.webp'], ['gif', '.gif']
+      ]);
+      const extension = detected && allowed.get(detected.ext);
+      if (!extension) return res.status(415).json({ error: 'unsupported-file-type' });
+      const pictureUrl = await ProfileManager.uploadPicture(id, req.file.buffer, extension, uploadsDir);
+      res.status(201).json({ id, pictureUrl });
+    } catch (error) {
+      if (error?.message === 'invalid-profile-picture') {
+        return res.status(400).json({ error: 'invalid-profile-id' });
+      }
       next(error);
     }
   });

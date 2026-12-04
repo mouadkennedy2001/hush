@@ -14,6 +14,11 @@ import { initChangelog } from './changelog.js';
 import { initLibraries } from './libraries-log.js';
 import { initFeedback } from './feedback.js';
 import { animateDiceRoll } from './dice-password.js';
+import { loadProfile, saveProfile, uploadProfilePicture, renderProfileAvatar } from './profile-store.js';
+import {
+  e2eeSupported, generateKeyRaw, keyFingerprint, importE2eeKey,
+  encryptText, decryptText, loadServerKey, saveServerKey, takeKeyFromUrl, withKeyFragment
+} from './e2ee.js';
 import {
   initViewportVars,
   initWakeLock,
@@ -172,6 +177,10 @@ const els = {
   joinBtn: $('#join-btn'),
   joinError: $('#join-error'),
   nameInput: $('#name-input'),
+  profilePictureInput: $('#profile-picture-input'),
+  profilePicturePreview: $('#profile-picture-preview'),
+  roomE2eeIndicator: $('#room-e2ee-indicator'),
+  roomE2eeLabel: $('#room-e2ee-label'),
   joinMic: $('#join-mic'),
   joinCam: $('#join-cam'),
   gateCode: $('#gate-code'),
@@ -383,6 +392,9 @@ const state = {
   mesh: null,
   selfId: null,
   selfName: '',
+  profilePictureUrl: '',
+  roomEncryption: { enabled: false, kid: '', raw: '', key: null, status: 'idle' },
+  roomKeyFromUrl: '',
   participants: new Map(),
   messages: [],
   media: { mic: false, camera: false, screen: false },
@@ -444,6 +456,7 @@ initLibraries();
 initFeedback();
 startPing({ socketGetter: () => state.socket });
 onLanguageChange(handleLanguageChange);
+  onLanguageChange(updateRoomEncryptionUi);
 try {
   init();
 } catch (error) {
@@ -456,6 +469,7 @@ try {
 /* ---------------- Boot & join ---------------- */
 
 function init() {
+  state.roomKeyFromUrl = takeKeyFromUrl();
   try { document.querySelector('#room-shell')?.setAttribute('inert', ''); } catch { /* ignore */ }
   state.soundsOn = getSoundsEnabled();
   if (els.soundVolume) els.soundVolume.value = String(Math.round(getSoundVolume() * 100));
@@ -473,6 +487,7 @@ function init() {
     savedName = '';
   }
   if (savedName) els.nameInput.value = savedName;
+  void restoreProfile();
 
   if (!state.code || !CODE_RE.test(state.code)) {
     showJoinError('error.invalidLink');
@@ -573,6 +588,7 @@ function updateNameCount() {
 function bindEvents() {
   els.joinForm.addEventListener('submit', joinRoom);
   els.nameInput?.addEventListener('input', updateNameCount);
+  els.profilePictureInput?.addEventListener('change', previewProfilePicture);
   updateNameCount();
 
   els.micBtn.addEventListener('click', toggleMic);
@@ -934,6 +950,14 @@ async function joinRoom(event) {
   setJoinBusy(true);
   showJoinError(null);
   try {
+    state.profilePictureUrl = await persistCurrentProfile(name);
+  } catch {
+    state.joining = false;
+    setJoinBusy(false);
+    showJoinError('error.joinFailed');
+    return;
+  }
+  try {
     localStorage.setItem(NAME_KEY, name);
   } catch {
     // Name persistence is optional; joining must never fail because of it.
@@ -950,11 +974,14 @@ async function joinRoom(event) {
     const password = els.joinPasswordField.hidden
       ? getStoredRoomPassword()
       : normalizeRoomPassword(els.joinPassword.value);
+    const roomKey = await prepareRoomKey();
     const response = await emitAck('room:join', {
       code: state.code,
       name,
       deviceId: state.deviceId,
       deviceType: state.deviceType,
+      pictureUrl: state.profilePictureUrl,
+      e2eeKid: roomKey.kid,
       ...(password ? { password } : {})
     });
     if (!response?.ok) {
@@ -967,7 +994,7 @@ async function joinRoom(event) {
     saveRoomPassword(response.room?.hasPassword && password ? password : '');
 
     state.joiningOnce = true;
-    applyJoinState(response);
+    await applyJoinState(response, roomKey);
     hideGate();
     startSessionTimer();
     applyWakeLock();
@@ -991,6 +1018,92 @@ async function joinRoom(event) {
     state.joining = false;
     setJoinBusy(false);
   }
+}
+
+let roomProfile = { name: '', pictureUrl: '' };
+
+function roomKeyId() { return `room_${state.code}`; }
+
+async function prepareRoomKey() {
+  if (!e2eeSupported()) throw new Error('e2ee-unsupported');
+  const raw = state.roomKeyFromUrl || state.roomEncryption.raw || loadServerKey(roomKeyId()) || generateKeyRaw();
+  const key = await importE2eeKey(raw);
+  return { raw, key, kid: await keyFingerprint(raw) };
+}
+
+function applyRoomEncryption(metadata, candidate) {
+  const kid = String(metadata?.kid || '');
+  const enabled = metadata?.enabled === true && /^[a-f0-9]{32}$/.test(kid);
+  state.roomEncryption.enabled = enabled;
+  state.roomEncryption.kid = enabled ? kid : '';
+  if (enabled && candidate?.kid === kid) {
+    state.roomEncryption.raw = candidate.raw;
+    state.roomEncryption.key = candidate.key;
+    state.roomEncryption.status = 'unlocked';
+    saveServerKey(roomKeyId(), candidate.raw);
+    state.roomKeyFromUrl = '';
+  } else {
+    state.roomEncryption.raw = '';
+    state.roomEncryption.key = null;
+    state.roomEncryption.status = enabled ? 'locked' : 'idle';
+  }
+  updateRoomEncryptionUi();
+}
+
+function updateRoomEncryptionUi() {
+  if (!els.roomE2eeIndicator || !els.roomE2eeLabel) return;
+  const enabled = state.roomEncryption.enabled;
+  const key = state.roomEncryption.status === 'unlocked' ? 'room.e2eeActive' : 'room.e2eeLockedStatus';
+  const label = enabled ? t(key) : '';
+  els.roomE2eeIndicator.hidden = !enabled;
+  els.roomE2eeLabel.textContent = label;
+  els.roomE2eeIndicator.title = label;
+  els.roomE2eeIndicator.setAttribute('aria-label', label);
+}
+
+async function decryptRoomMessage(message) {
+  if (!message?.e2ee) return message;
+  if (!state.roomEncryption.key || message.e2ee.kid !== state.roomEncryption.kid) {
+    return { ...message, text: '', e2eeLocked: true };
+  }
+  try {
+    return {
+      ...message,
+      text: await decryptText(state.roomEncryption.key, message.e2ee, { serverId: state.code }),
+      e2eeLocked: false
+    };
+  } catch {
+    return { ...message, text: '', e2eeLocked: true };
+  }
+}
+
+async function restoreProfile() {
+  roomProfile = await loadProfile();
+  if (!els.nameInput.value && roomProfile.name) els.nameInput.value = roomProfile.name;
+  if (roomProfile.pictureUrl && els.profilePicturePreview) {
+    els.profilePicturePreview.src = roomProfile.pictureUrl;
+    els.profilePicturePreview.hidden = false;
+  }
+  updateNameCount();
+}
+
+function previewProfilePicture() {
+  const file = els.profilePictureInput?.files?.[0];
+  if (!file || !els.profilePicturePreview) return;
+  if (!/^image\/(?:png|jpeg|webp|gif)$/.test(file.type) || file.size > 2 * 1024 * 1024) {
+    els.profilePictureInput.value = '';
+    showJoinError('error.joinFailed');
+    return;
+  }
+  els.profilePicturePreview.src = URL.createObjectURL(file);
+  els.profilePicturePreview.hidden = false;
+}
+
+async function persistCurrentProfile(name) {
+  const selectedFile = els.profilePictureInput?.files?.[0];
+  if (selectedFile) roomProfile.pictureUrl = await uploadProfilePicture(state.deviceId, selectedFile);
+  roomProfile = await saveProfile({ ...roomProfile, name });
+  return roomProfile.pictureUrl;
 }
 
 function ensureSocket() {
@@ -1074,7 +1187,8 @@ function waitForConnection(socket) {
   });
 }
 
-function applyJoinState(response) {
+async function applyJoinState(response, roomKey) {
+  applyRoomEncryption(response.room?.e2ee, roomKey);
   state.selfId = response.self.id;
   state.selfName = response.self.name;
   state.hostId = response.hostId || response.self.id;
@@ -1099,7 +1213,7 @@ function applyJoinState(response) {
     });
   }
 
-  state.messages = response.room.messages ?? [];
+  state.messages = await Promise.all((response.room.messages ?? []).map(decryptRoomMessage));
   state.customSounds = Array.isArray(response.room.customSounds) ? response.room.customSounds : [];
   renderSoundboardGrid();
   state.pinnedMessageId = response.room.pinnedMessageId ?? null;
@@ -1213,11 +1327,13 @@ async function rejoin() {
       name: state.selfName,
       deviceId: state.deviceId,
       deviceType: state.deviceType,
+      pictureUrl: state.profilePictureUrl,
       ...(storedPassword ? { password: storedPassword } : {})
     });
     if (!response?.ok) throw new Error(joinErrorKey(response?.error));
 
-    applyJoinState(response);
+    const roomKey = await prepareRoomKey();
+    await applyJoinState(response, roomKey);
     // The host may have changed the password while we were offline: keep
     // the remembered value in sync with what the server just verified.
     saveRoomPassword(response.room?.hasPassword && storedPassword ? storedPassword : '');
@@ -1340,6 +1456,9 @@ function joinErrorKey(code) {
       return 'error.emptyMessage';
     case 'send-failed':
       return 'error.sendFailed';
+    case 'encryption-required':
+    case 'encryption-key-mismatch':
+      return 'error.encryptionRequired';
     case 'invalid-reaction':
       return 'error.invalidReaction';
     case 'message-not-found':
@@ -1435,10 +1554,11 @@ function bindRoomEvents(socket) {
     renderControls();
   });
 
-  socket.on('chat:message', (message) => {
+  socket.on('chat:message', async (message) => {
     if (!message?.id) return;
-    state.messages.push(message);
-    appendMessage(message);
+    const opened = await decryptRoomMessage(message);
+    state.messages.push(opened);
+    appendMessage(opened);
     refreshFilterUi();
     notifyNewMessage(message);
   });
@@ -1448,11 +1568,14 @@ function bindRoomEvents(socket) {
     renderPinned();
   });
 
-  socket.on('chat:edited', ({ messageId, text, editedAt } = {}) => {
+  socket.on('chat:edited', async ({ messageId, text, e2ee, editedAt } = {}) => {
     if (!messageId) return;
     const message = state.messages.find((item) => item.id === messageId);
     if (message) {
-      message.text = text;
+      const opened = await decryptRoomMessage({ ...message, text, e2ee });
+      message.text = opened.text;
+      message.e2ee = e2ee;
+      message.e2eeLocked = opened.e2eeLocked;
       message.editedAt = editedAt;
     }
     refreshMessageNode(messageId);
@@ -1736,8 +1859,7 @@ function updateTile(tile, participant) {
   const avatar = $('.tile-avatar', tile);
   if (avatar) {
     avatar.className = `tile-avatar tone-${toneFor(participant.id)}`;
-    const initialsNode = $('span', avatar);
-    if (initialsNode) initialsNode.textContent = initials(participant.name);
+    renderProfileAvatar(avatar, participant.pictureUrl, initials(participant.name));
   }
 
   // Volume badge (left corner) when adjusted away from 100%.
@@ -1822,7 +1944,7 @@ function renderPeople() {
 
     const avatar = document.createElement('span');
     avatar.className = `person-avatar tone-${toneFor(participant.id)}`;
-    avatar.textContent = initials(participant.name);
+    renderProfileAvatar(avatar, participant.pictureUrl, initials(participant.name));
     // Green = online, red = offline (socket down => everyone red).
     const isOnline = Boolean(state.online && state.socket?.connected);
     item.classList.toggle('is-online', isOnline);
@@ -2234,11 +2356,8 @@ function createMessageNode(message) {
   article.classList.toggle('is-self', isSelf);
   if (message.text && isEmojiOnlyMessage(message.text)) article.classList.add('is-emoji-only');
 
-  const avatar = el(
-    'span',
-    `message-avatar tone-${toneFor(message.authorId || message.authorName || message.id)}`,
-    initials(message.authorName)
-  );
+  const avatar = el('span', `message-avatar tone-${toneFor(message.authorId || message.authorName || message.id)}`);
+  renderProfileAvatar(avatar, message.authorPictureUrl, initials(message.authorName));
 
   const body = el('div', 'message-body');
 
@@ -2254,6 +2373,8 @@ function createMessageNode(message) {
     const paragraph = el('p', 'message-text');
     renderMessageText(paragraph, message.text);
     bubble.append(paragraph);
+  } else if (message.e2eeLocked) {
+    bubble.append(el('p', 'message-text room-e2ee-locked', t('room.e2eeLocked')));
   }
 
   const attachment = renderAttachment(message.attachment);
@@ -2514,7 +2635,8 @@ async function editMessage(messageId) {
     const text = textarea.value.trim();
     if (!text) return;
     try {
-      const response = await emitAck('chat:edit', { messageId, text });
+      const e2ee = await encryptText(state.roomEncryption.key, text, { serverId: state.code, kid: state.roomEncryption.kid });
+      const response = await emitAck('chat:edit', { messageId, text: '', e2ee });
       if (!response?.ok) throw new Error(joinErrorKey(response?.error));
       // The server broadcasts chat:edited to everyone including us; also
       // update locally so the UI is instant even if the echo is delayed.
@@ -3120,7 +3242,8 @@ async function sendChat({ text = '', attachment = null } = {}) {
   }
 
   try {
-    const response = await emitAck('chat:send', { text, attachment });
+    const e2ee = await encryptText(state.roomEncryption.key, text, { serverId: state.code, kid: state.roomEncryption.kid });
+    const response = await emitAck('chat:send', { text: '', e2ee, attachment });
     if (!response?.ok) throw new Error(joinErrorKey(response?.error));
     return true;
   } catch (error) {
@@ -4059,7 +4182,7 @@ function updateDocumentTitle() {
 /* ---------------- Invite, leave, status ---------------- */
 
 async function copyInvite() {
-  const url = `${window.location.origin}/r/${state.code}`;
+  const url = withKeyFragment(`${window.location.origin}/r/${state.code}`, state.roomEncryption.raw);
 
   try {
     await copyText(url);
@@ -4070,7 +4193,7 @@ async function copyInvite() {
 }
 
 async function shareInvite() {
-  const url = `${window.location.origin}/r/${state.code}`;
+  const url = withKeyFragment(`${window.location.origin}/r/${state.code}`, state.roomEncryption.raw);
   const result = await shareUrl({ title: document.title, url });
   if (result === 'shared') {
     feedback('success');

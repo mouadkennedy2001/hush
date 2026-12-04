@@ -1,6 +1,7 @@
 {
   "name": "hush-rooms",
   "version": "15.0.0",
+  "license": "MIT",
   "private": true,
   "description": "Self-hosted chat for text, voice, video, and screen sharing.",
   "author": "Zerouki Ahmed Mouad (https://github.com/mouadkennedy2001)",

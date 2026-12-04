@@ -101,6 +101,12 @@ export function cleanDisplayName(value) {
   return String(value ?? 'Guest').replace(/[\u0000-\u001f\u007f\u200b-\u200f\u202a-\u202e]/g, '').trim().slice(0, 32) || 'Guest';
 }
 
+export function cleanProfilePicture(value, deviceId = '') {
+  const match = String(value ?? '').match(/^\/uploads\/profiles\/([A-Za-z0-9-]{8,64})\.(png|jpg|webp|gif)(?:\?v=\d+)?$/);
+  if (!match || (deviceId && match[1] !== deviceId)) return '';
+  return String(value);
+}
+
 function cleanRoleName(value) {
   return String(value ?? '').replace(/[\u0000-\u001f\u007f\u200b-\u200f\u202a-\u202e]/g, ' ').replace(/\s+/g, ' ').trim().slice(0, 24);
 }
@@ -148,6 +154,7 @@ function cleanMember(raw, validRoleIds = new Set(['member'])) {
     return {
       deviceId,
       name: cleanDisplayName(raw.name),
+      pictureUrl: cleanProfilePicture(raw.pictureUrl, deviceId),
       joinedAt: Number.isFinite(raw.joinedAt) ? raw.joinedAt : 0,
       roleIds: roleIds.length ? roleIds : ['member']
     };
@@ -461,6 +468,7 @@ export class ServerManager {
         return {
           memberId: pseudo(m.deviceId),
           name: m.name,
+          pictureUrl: m.pictureUrl || '',
           joinedAt: m.joinedAt,
           isOwner: m.deviceId === server.ownerDeviceId,
           isYou: isSelf,
@@ -706,19 +714,31 @@ export class ServerManager {
     return server;
   }
 
-  async join(id, { deviceId, name, inviteCode } = {}) {
+  async join(id, { deviceId, name, pictureUrl, inviteCode } = {}) {
     const server = this.get(id);
     if (!server) return null;
     const device = cleanDeviceId(deviceId);
     if (!device) return null;
     if (this.isBanned(server, device)) return null;
-    if (server.ownerDeviceId === device) return server;
+    const profilePicture = cleanProfilePicture(pictureUrl, device);
+    if (server.ownerDeviceId === device) {
+      const owner = server.members.find((member) => member.deviceId === device);
+      if (owner && profilePicture && owner.pictureUrl !== profilePicture) {
+        owner.pictureUrl = profilePicture;
+        await this.#queueSave();
+      }
+      return server;
+    }
     const existing = server.members.find((m) => m.deviceId === device);
     if (existing) {
       const cleanName = cleanDisplayName(name);
       if (name && cleanName !== existing.name) {
         existing.name = cleanName;
         existing.joinedAt = existing.joinedAt || this.now();
+        existing.pictureUrl = profilePicture || existing.pictureUrl || '';
+        await this.#queueSave();
+      } else if (profilePicture && profilePicture !== existing.pictureUrl) {
+        existing.pictureUrl = profilePicture;
         await this.#queueSave();
       }
       return server;
@@ -730,6 +750,7 @@ export class ServerManager {
     server.members.push({
       deviceId: device,
       name: cleanDisplayName(name),
+      pictureUrl: profilePicture,
       joinedAt: this.now(),
       roleIds: ['member']
     });

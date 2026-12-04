@@ -218,6 +218,8 @@ export const staticAr = {
     'اختر كيف تريد الظهور. يمكنك تغيير ذلك في أي وقت.',
   'Display name': 'الاسم المعروض',
   'Your name': 'اسمك',
+  'Profile picture': 'الصورة الشخصية',
+  'PNG, JPG, WebP or GIF. Up to 2 MB.': 'PNG أو JPG أو WebP أو GIF، حتى 2 ميغابايت.',
   'Open GIF picker': 'فتح منتقي GIF',
   'Open sticker picker': 'فتح منتقي الستيكرات',
   'Up to 32 characters. You can change it any time.': 'حتى 32 حرفًا. يمكنك تغييره في أي وقت.',

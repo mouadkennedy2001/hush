@@ -6,12 +6,37 @@ import { fileURLToPath } from 'node:url';
 
 import { createHushServer } from '../src/app.js';
 import { io as ioClient } from 'socket.io-client';
+import { loadProfile, saveProfile } from '../public/js/profile-store.js';
 
 const ROOT = path.resolve(path.dirname(fileURLToPath(import.meta.url)), '..');
 const PUBLIC = path.join(ROOT, 'public');
 
 const onceConnect = (s) => s.connected ? Promise.resolve() : new Promise((r, j) => { s.once('connect', r); s.once('connect_error', j); });
 const ack = (s, ev, p) => new Promise((resolve) => s.emit(ev, p, resolve));
+
+test('profile persistence falls back to localStorage when IndexedDB is unavailable', async (t) => {
+  const previousStorage = globalThis.localStorage;
+  const values = new Map();
+  globalThis.localStorage = {
+    getItem: (key) => values.get(key) ?? null,
+    setItem: (key, value) => values.set(key, String(value)),
+    removeItem: (key) => values.delete(key)
+  };
+  t.after(() => {
+    if (previousStorage === undefined) delete globalThis.localStorage;
+    else globalThis.localStorage = previousStorage;
+  });
+
+  const saved = await saveProfile({
+    name: 'Amira',
+    pictureUrl: '/uploads/profiles/device-profile-1.png?v=123'
+  });
+  assert.deepEqual(saved, {
+    name: 'Amira',
+    pictureUrl: '/uploads/profiles/device-profile-1.png?v=123'
+  });
+  assert.deepEqual(await loadProfile(), saved);
+});
 
 test('servers are separate from rooms: permanent, own chat, invite link', async () => {
   const fs = await import('node:fs/promises');
@@ -34,6 +59,18 @@ test('servers are separate from rooms: permanent, own chat, invite link', async 
     const createdData = await created.json();
     server = createdData.server;
     const ownerToken = createdData.sessionToken;
+    const avatarForm = new FormData();
+    avatarForm.append('file', new Blob([
+      Buffer.from('iVBORw0KGgoAAAANSUhEUgAAAAEAAAABCAQAAAC1HAwCAAAAC0lEQVR42mP8/x8AAwMCAO+/JQAAAABJRU5ErkJggg==', 'base64')
+    ], { type: 'image/png' }), 'avatar.png');
+    const avatarResponse = await fetch(`${url}/api/profiles/device-server-1/picture`, {
+      method: 'POST', body: avatarForm
+    });
+    assert.equal(avatarResponse.status, 201);
+    const { pictureUrl } = await avatarResponse.json();
+    assert.match(pictureUrl, /^\/uploads\/profiles\/device-server-1\.png\?v=\d+$/);
+    const storedProfile = await fetch(`${url}/api/profiles/device-server-1`).then((response) => response.json());
+    assert.equal(storedProfile.pictureUrl, pictureUrl);
     assert.ok(server.id.startsWith('srv_'));
     assert.ok(typeof server.inviteCode === 'string' && server.inviteCode.length === 10, 'invite is 10-char crypto code (A5)');
     assert.equal(server.channels.length, 2);
@@ -64,9 +101,13 @@ test('servers are separate from rooms: permanent, own chat, invite link', async 
     const bob = ioClient(url, { transports: ['websocket'], forceNew: true });
     try {
       await Promise.all([onceConnect(alice), onceConnect(bob)]);
-      const ja = await ack(alice, 'server:join', { serverId: server.id, name: 'Ahmed', deviceId: 'device-server-1' });
+      const ja = await ack(alice, 'server:join', {
+        serverId: server.id, name: 'Ahmed', deviceId: 'device-server-1', pictureUrl
+      });
       assert.equal(ja.ok, true);
       assert.equal(ja.server.id, server.id);
+      assert.equal(ja.server.members.find((member) => member.isYou).pictureUrl, pictureUrl);
+      assert.equal(ja.membersOnline.find((member) => member.id === ja.self.id).pictureUrl, pictureUrl);
       const jb = await ack(bob, 'server:join', { serverId: server.id, name: 'Bob', deviceId: 'device-nomember1', inviteCode: server.inviteCode });
       assert.equal(jb.ok, true);
       assert.equal(jb.membersOnline.find((member) => member.id === jb.self.id).deviceId, jb.self.deviceId,
@@ -90,6 +131,7 @@ test('servers are separate from rooms: permanent, own chat, invite link', async 
       assert.equal(message.channelId, textChannel.id);
       assert.equal(message.isOwn, false);
       assert.equal(ownMessage.isOwn, true);
+      assert.equal(message.authorPictureUrl, pictureUrl);
       assert.equal('authorDeviceId' in message, false, 'private device identifiers are not sent to other members');
       assert.equal('authorId' in message, false, 'ephemeral socket identifiers are not sent to other members');
       // Edit + delete own message

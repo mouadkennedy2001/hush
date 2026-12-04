@@ -1,6 +1,6 @@
 import test from 'node:test';
 import assert from 'node:assert/strict';
-import { mkdtemp, rm } from 'node:fs/promises';
+import { mkdtemp, readFile, rm } from 'node:fs/promises';
 import os from 'node:os';
 import path from 'node:path';
 
@@ -593,12 +593,23 @@ test('device types ride along on participants and chat messages', async (t) => {
   });
 
   await Promise.all([once(phone, 'connect'), once(tablet, 'connect'), once(liar, 'connect')]);
-  await join(phone, code, 'Amira', { deviceType: 'phone' });
+  const phoneJoin = await join(phone, code, 'Amira', {
+    deviceType: 'phone',
+    deviceId: 'device-phone1',
+    pictureUrl: '/uploads/profiles/device-phone1.png'
+  });
+  assert.equal(phoneJoin.room.participants.find((participant) => participant.id === phoneJoin.self.id).pictureUrl,
+    '/uploads/profiles/device-phone1.png');
 
   const peerJoined = once(phone, 'peer:joined');
-  await join(tablet, code, 'Jon', { deviceType: 'tablet' });
+  await join(tablet, code, 'Jon', {
+    deviceType: 'tablet',
+    deviceId: 'device-tablet1',
+    pictureUrl: '/uploads/profiles/device-tablet1.webp'
+  });
   const joinedPeer = await peerJoined;
   assert.equal(joinedPeer.participant.deviceType, 'tablet');
+  assert.equal(joinedPeer.participant.pictureUrl, '/uploads/profiles/device-tablet1.webp');
 
   // Unknown values are whitelisted away (never trusted into broadcasts).
   const liarJoin = await join(liar, code, 'Sam', { deviceType: '<img src=x onerror=1>' });
@@ -610,4 +621,62 @@ test('device types ride along on participants and chat messages', async (t) => {
   const message = await incoming;
   assert.equal(message.text, 'hello from the tablet');
   assert.equal(message.authorDeviceType, 'tablet', 'chat keeps the device icon for history');
+  assert.equal(message.authorPictureUrl, '/uploads/profiles/device-tablet1.webp');
+});
+
+test('encrypted rooms reject plaintext and persist ciphertext only', async (t) => {
+  const { generateKeyRaw, importE2eeKey, keyFingerprint, encryptText } = await import('../public/js/e2ee.js');
+  const dir = await mkdtemp(path.join(os.tmpdir(), 'hush-room-e2ee-'));
+  const dataDir = path.join(dir, 'data');
+  const hush = await createHushServer({
+    dataDir,
+    uploadsDir: path.join(dir, 'uploads'),
+    log: { warn() {}, error() {} }
+  });
+  const address = await hush.start(0, '127.0.0.1');
+  const url = `http://127.0.0.1:${address.port}`;
+  const code = await hush.rooms.generateUniqueCode();
+  const client = connectClient(url, { transports: ['websocket'], forceNew: true });
+
+  t.after(async () => {
+    client.close();
+    await hush.stop();
+    await rm(dir, { recursive: true, force: true });
+  });
+
+  await once(client, 'connect');
+  const rawKey = generateKeyRaw();
+  const key = await importE2eeKey(rawKey);
+  const kid = await keyFingerprint(rawKey);
+  const joined = await join(client, code, 'Mina', { e2eeKid: kid });
+  assert.deepEqual(joined.room.e2ee, { enabled: true, kid });
+
+  const plaintext = await emitAck(client, 'chat:send', { text: 'private room text' });
+  assert.equal(plaintext.ok, false);
+  assert.equal(plaintext.error, 'encryption-required');
+
+  const envelope = await encryptText(key, 'private room text', { serverId: code, kid });
+  const sent = await emitAck(client, 'chat:send', { text: '', e2ee: envelope });
+  assert.equal(sent.ok, true);
+  const room = await hush.rooms.getOrCreate(code);
+  assert.equal(room.messages[0].text, '');
+  assert.equal(room.messages[0].e2ee.kid, kid);
+
+  const plaintextEdit = await emitAck(client, 'chat:edit', {
+    messageId: sent.id, text: 'plaintext edit'
+  });
+  assert.equal(plaintextEdit.ok, false);
+  assert.equal(plaintextEdit.error, 'encryption-required');
+  const editedEnvelope = await encryptText(key, 'private edited room text', { serverId: code, kid });
+  const edited = await emitAck(client, 'chat:edit', {
+    messageId: sent.id, text: '', e2ee: editedEnvelope
+  });
+  assert.equal(edited.ok, true);
+  assert.equal(room.messages[0].text, '');
+  assert.equal(room.messages[0].e2ee.ct, editedEnvelope.ct);
+
+  const saved = await readFile(path.join(dataDir, `${code}.json`), 'utf8');
+  assert.equal(saved.includes('private room text'), false);
+  assert.equal(saved.includes('private edited room text'), false);
+  assert.equal(saved.includes(editedEnvelope.ct), true);
 });

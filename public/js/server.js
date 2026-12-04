@@ -27,13 +27,15 @@ import { E2eeKeyExchange } from './e2ee-channel.js';
 import { initLibraries } from './libraries-log.js';
 import { initFeedback } from './feedback.js';
 import { initViewportVars, supportsPictureInPicture, togglePictureInPicture } from './mobile.js';
+import { loadProfile, saveProfile, uploadProfilePicture, renderProfileAvatar } from './profile-store.js';
 
 const $ = (s, r = document) => r.querySelector(s);
 const $$ = (s, r = document) => [...r.querySelectorAll(s)];
 
 const els = {
   gate: $('#join-gate'), joinForm: $('#join-form'), joinBtn: $('#join-btn'), joinError: $('#join-error'),
-  nameInput: $('#name-input'), gateServer: $('#gate-server'),
+  nameInput: $('#name-input'), profilePictureInput: $('#profile-picture-input'),
+  profilePicturePreview: $('#profile-picture-preview'), gateServer: $('#gate-server'),
   serverChannels: $('#server-channels'), serverChannelsTitle: $('#server-channels-title'),
   mobileChannelsToggle: $('#server-mobile-channels-toggle'), channelsClose: $('#server-channels-close'),
   membersPanel: $('#server-members-panel'), membersToggle: $('#members-toggle'), membersClose: $('#server-members-close'),
@@ -98,6 +100,7 @@ const state = {
   serverId: parseServerId(),
   inviteCode: new URLSearchParams(window.location.search).get('invite') || '',
   socket: null, mesh: null, selfId: null, selfName: '', selfMemberId: '',
+  profilePictureUrl: '',
   server: null, channelId: null, messages: [],
   replyTo: null,
   online: new Map(), speaking: new Set(), typingMap: new Map(),
@@ -279,6 +282,7 @@ function parseServerId() {
 
 function init() {
   loadName();
+  void restoreProfile();
   loadSession();
   // Read `#key=...` before anything else and strip it from the address bar so
   // the key is not left in browser history or copied by accident.
@@ -325,6 +329,37 @@ function loadName() {
   } catch { /* ignore */ }
 }
 
+let serverProfile = { name: '', pictureUrl: '' };
+
+async function restoreProfile() {
+  serverProfile = await loadProfile();
+  if (!els.nameInput.value && serverProfile.name) els.nameInput.value = serverProfile.name;
+  if (serverProfile.pictureUrl && els.profilePicturePreview) {
+    els.profilePicturePreview.src = serverProfile.pictureUrl;
+    els.profilePicturePreview.hidden = false;
+  }
+  updateNameCount();
+}
+
+function previewProfilePicture() {
+  const file = els.profilePictureInput?.files?.[0];
+  if (!file || !els.profilePicturePreview) return;
+  if (!/^image\/(?:png|jpeg|webp|gif)$/.test(file.type) || file.size > 2 * 1024 * 1024) {
+    els.profilePictureInput.value = '';
+    showError('error.joinFailed');
+    return;
+  }
+  els.profilePicturePreview.src = URL.createObjectURL(file);
+  els.profilePicturePreview.hidden = false;
+}
+
+async function persistCurrentProfile(name) {
+  const selectedFile = els.profilePictureInput?.files?.[0];
+  if (selectedFile) serverProfile.pictureUrl = await uploadProfilePicture(state.deviceId, selectedFile);
+  serverProfile = await saveProfile({ ...serverProfile, name });
+  state.profilePictureUrl = serverProfile.pictureUrl;
+}
+
 function updateNameCount() {
   if (!els.nameCount || !els.nameInput) return;
   els.nameCount.textContent = t('name.count', { count: String(els.nameInput.value.length) });
@@ -332,6 +367,7 @@ function updateNameCount() {
 function bindEvents() {
   els.joinForm.addEventListener('submit', join);
   els.nameInput?.addEventListener('input', updateNameCount);
+  els.profilePictureInput?.addEventListener('change', previewProfilePicture);
   updateNameCount();
   els.inviteBtn?.addEventListener('click', copyInvite);
   els.inviteCopy?.addEventListener('click', copyInvite);
@@ -452,6 +488,12 @@ async function join(event) {
   event.preventDefault();
   const name = els.nameInput.value.trim();
   if (!name) { showError('error.nameRequired'); return; }
+  try {
+    await persistCurrentProfile(name);
+  } catch {
+    showError('error.joinFailed');
+    return;
+  }
   try { localStorage.setItem('hush:name', name); } catch { /* ignore */ }
   setBusy(true);
   showError(null);
@@ -459,7 +501,8 @@ async function join(event) {
     ensureSocket();
     await waitForConnection(state.socket);
     const response = await emitAck('server:join', {
-      serverId: state.serverId, name, deviceId: state.deviceId, inviteCode: state.inviteCode
+      serverId: state.serverId, name, deviceId: state.deviceId,
+      inviteCode: state.inviteCode, pictureUrl: state.profilePictureUrl
     });
     if (!response?.ok) {
       if (response?.error === 'invite-required') throw new Error('server.inviteRequired');
@@ -533,7 +576,8 @@ async function rejoin() {
   if (!state.socket?.connected) return;
   try {
     const response = await emitAck('server:join', {
-      serverId: state.serverId, name: state.selfName, deviceId: state.deviceId, inviteCode: state.inviteCode, channelId: state.channelId
+      serverId: state.serverId, name: state.selfName, deviceId: state.deviceId,
+      inviteCode: state.inviteCode, channelId: state.channelId, pictureUrl: state.profilePictureUrl
     });
     if (response?.ok) {
       state.server = response.server;
@@ -1644,7 +1688,8 @@ function createMessageNode(message) {
   article.dataset.messageId = message.id;
   article.classList.toggle('is-self', isSelf);
   if (message.text && isEmojiOnlyMessage(message.text)) article.classList.add('is-emoji-only');
-  const avatar = el('span', `message-avatar tone-${toneFor(message.authorName || message.id)}`, initials(message.authorName));
+  const avatar = el('span', `message-avatar tone-${toneFor(message.authorName || message.id)}`);
+  renderProfileAvatar(avatar, message.authorPictureUrl, initials(message.authorName));
   const body = el('div', 'message-body');
   body.append(el('div', 'message-head'));
   const head = body.firstChild;
@@ -2696,7 +2741,9 @@ function renderTiles() {
   })];
   els.tileGrid.replaceChildren();
   for (const id of ids) {
-    const person = id === state.selfId ? { id, name: state.selfName } : { id, name: occupantNames.get(id) || state.online.get(id)?.name };
+    const person = id === state.selfId
+      ? { id, name: state.selfName, pictureUrl: state.profilePictureUrl }
+      : { id, name: occupantNames.get(id) || state.online.get(id)?.name, pictureUrl: state.online.get(id)?.pictureUrl };
     const tile = document.createElement('div');
     tile.className = 'tile' + (id === state.selfId ? ' is-self' : '') + ` tone-${toneFor(id)}`;
     tile.dataset.participant = id;
@@ -2714,7 +2761,7 @@ function renderTiles() {
     if (hasVideo) { video.srcObject = stream; video.play?.().catch(() => {}); }
     const avatar = document.createElement('div');
     avatar.className = 'tile-avatar';
-    avatar.append(el('span', '', initials(person?.name || '?')));
+    renderProfileAvatar(avatar, person?.pictureUrl, initials(person?.name || '?'));
     const foot = document.createElement('div');
     foot.className = 'tile-foot';
     foot.append(el('span', 'tile-name', person?.name || ''));
@@ -2749,10 +2796,14 @@ function renderMembers() {
   const onlineDeviceIds = new Set([...state.online.values()].map((p) => p.deviceId).filter(Boolean));
   const onlineMemberIds = new Set([...state.online.values()].map((p) => p.memberId).filter(Boolean));
   const all = new Map();
+  const onlinePictures = new Map([...state.online.values()]
+    .filter((person) => person.memberId && person.pictureUrl)
+    .map((person) => [person.memberId, person.pictureUrl]));
   for (const m of state.server?.members || []) {
     const key = m.memberId || m.deviceId || m.name;
     all.set(key, {
       key, memberId: m.memberId, deviceId: m.deviceId, name: m.name,
+      pictureUrl: onlinePictures.get(m.memberId) || m.pictureUrl || '',
       roleIds: m.roleIds || ['member'], persistent: true, isOwner: m.isOwner, isYou: m.isYou
     });
   }
@@ -2775,7 +2826,7 @@ function renderMembers() {
     li.classList.toggle('is-online', isOnline);
     const avatar = document.createElement('span');
     avatar.className = `person-avatar tone-${toneFor(member.key)}`;
-    avatar.textContent = initials(member.name);
+    renderProfileAvatar(avatar, member.pictureUrl, initials(member.name));
     const dot = document.createElement('span');
     dot.className = `online-dot${isOnline ? ' is-on' : ''}`;
     dot.title = isOnline ? t('server.onlineNow', { count: 1 }) : t('server.offlineNow');

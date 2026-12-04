@@ -396,6 +396,14 @@
           </span>
           <small class="name-field-hint">Up to 32 characters. You can change it any time.</small>
         </label>
+        <label class="field name-field profile-picture-field">
+          <span class="name-field-head"><span>Profile picture</span></span>
+          <span class="profile-picture-picker">
+            <img id="profile-picture-preview" alt="" hidden />
+            <input id="profile-picture-input" type="file" accept="image/png,image/jpeg,image/webp,image/gif" />
+          </span>
+          <small class="name-field-hint">PNG, JPG, WebP or GIF. Up to 2 MB.</small>
+        </label>
         <p class="form-error" id="join-error" role="alert" hidden></p>
         <button class="btn btn-primary btn-block join-submit" type="submit" id="join-btn">Join server</button>
       </form>

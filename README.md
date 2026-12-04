@@ -1,5 +1,9 @@
 # Hush
 
+[![Tests](https://github.com/mouadkennedy2001/hush/actions/workflows/tests.yml/badge.svg)](https://github.com/mouadkennedy2001/hush/actions/workflows/tests.yml)
+[![License: MIT](https://img.shields.io/badge/License-MIT-yellow.svg)](./LICENSE)
+[![Node.js](https://img.shields.io/badge/Node.js-%3E%3D20-339933?logo=node.js)](https://nodejs.org/)
+
 Hush is a self-hosted chat application for text, voice, video, and screen sharing. The interface follows the design tokens in [`DESIGN.md`](./DESIGN.md). There are no accounts and no build step: open the page, choose a display name, and share the room link.
 
 **Languages:** English · [العربية](./README.ar.md)
@@ -14,6 +18,8 @@ Zerouki Ahmed Mouad (زروقي احمد معاذ)
 ## Features
 
 - **Rooms (`/r/<code>`)** — short-code rooms with copyable invite links and saved message history.
+- **Profiles** — display name and picture persist in IndexedDB (with a `localStorage` fallback) and appear across rooms and servers. Pictures are served by your Hush host.
+- **Room end-to-end encryption** — browser-encrypted chat text and edits, with keys shared in invite-link fragments. Room attachments and history created before encryption are not encrypted.
 - **Servers (`/s/<id>`)** — permanent workspaces with text and voice channels, invite codes, per-channel history, file uploads, owner controls, and a separate voice relay.
 - **Server end-to-end encryption** — AES-256-GCM in the browser for messages, replies, edits, forwards, and files. See [Server end-to-end encryption](#server-end-to-end-encryption).
 - **Voice, video, and screen sharing** — WebRTC media with mute, camera, speaking detection, and screen-share cycling. Media travels peer-to-peer, with TURN relay fallback; Socket.IO relays signaling only.
@@ -147,7 +153,8 @@ STUN servers are configured by default. TURN is enabled with short-lived credent
 ## Privacy notes
 
 - Media is encrypted in transit by WebRTC (DTLS-SRTP) and travels peer-to-peer, or through a TURN relay when a direct path is unavailable. The relay forwards encrypted packets and cannot read them.
-- **Room chat (`/r/<code>`) is not end-to-end encrypted.** Room messages are stored on the Hush server. Anyone with the room link can join and read its history.
+- **Room chat (`/r/<code>`) encrypts new text messages and edits in the browser.** The server stores ciphertext and a public key fingerprint. Invite links carry the shared key in `#key=`; anyone with that link can read and forge messages. Room attachments and messages saved before encryption was enabled remain server-readable.
+- Profile pictures are public to people who can access the Hush host; avoid uploading sensitive images.
 - **Permanent servers (`/s/<id>`) can be end-to-end encrypted.** When a server has E2EE enabled, message text, replies, edits, forwards, attachment bytes, and attachment names/MIME types are encrypted in the browser with AES-256-GCM before they leave the device. The Hush server and Supabase store only ciphertext plus a public SHA-256 key fingerprint (`kid`); they never receive the key.
 - **Server E2EE still exposes metadata.** The server can see server/channel/member names, author display names, message timing and ciphertext sizes, reactions, edits/deletes, and which device sent what. It cannot read message or file contents, but it can still delete or withhold data.
 - **The server key is a shared group key.** Anyone with the key or the key-bearing invite link can read and forge messages. There is no forward secrecy, no post-compromise security, and no per-device identity signature. Keys live in `localStorage`, so XSS or device malware can steal them. Losing the key permanently locks encrypted history.
@@ -155,14 +162,32 @@ STUN servers are configured by default. TURN is enabled with short-lived credent
 - Room history is capped at 200 messages per room and is purged after 7 days of file inactivity. Empty rooms are dropped after 30 minutes of inactivity.
 - Uploaded files are served from `/uploads` with a restrictive content security policy.
 
-Do not use this demo for sensitive conversations without adding authentication and a TURN server. For permanent servers, also enable E2EE and treat invite links containing `#key=` as secrets; standalone rooms have no end-to-end encryption.
+Do not use this demo for sensitive conversations without adding authentication and a TURN server. Treat invite links containing `#key=` as secrets. Room and server keys are shared group keys without forward secrecy or recovery; the server still sees metadata, and standalone-room attachments are not end-to-end encrypted.
+
+## Room end-to-end encryption
+
+The first compatible browser to join a room enables encryption with a random
+AES-256-GCM key. New chat text and edits are encrypted before they leave the
+browser. The room server rejects plaintext sends and edits after encryption is
+enabled, and persists only the ciphertext envelope for those texts.
+
+- The key is stored in this browser's `localStorage` and included in copied
+  invite links as `#key=...`. URL fragments are not sent in HTTP requests.
+- The server can still see author names, message timing, ciphertext sizes,
+  reactions, and room membership. It can delete or withhold stored data.
+- Room files and their names are not encrypted by this feature. Messages saved
+  before encryption was enabled remain plaintext; they cannot be encrypted
+  retroactively by the server.
+- Anyone with the key-bearing invite link can read and forge messages. Losing
+  the key makes encrypted history unreadable. There is no key recovery,
+  rotation, forward secrecy, or per-device signature.
 
 ## Server end-to-end encryption
 
 Server E2EE is on by default for servers created through the web UI when
 `crypto.subtle` is available, and can be enabled later by the owner from the
-server settings panel. It applies to permanent servers (`/s/<id>`), **not** to
-standalone rooms (`/r/<code>`).
+server settings panel. It applies to permanent servers (`/s/<id>`); standalone
+rooms use the room encryption described above.
 
 - Message envelopes are `{ v: 1, alg: 'A256GCM', kid, iv, ct }`.
 - File bytes are uploaded as opaque `.bin` ciphertext. The original name, MIME
@@ -226,7 +251,7 @@ Shortcuts are ignored while you are typing in a field.
 npm.cmd test
 ```
 
-The suite covers room helpers, message and reaction persistence, HTTP health and room endpoints, a two-client chat/reaction/presence flow, the 12-person room cap, server E2EE (envelope validation, AES-GCM round-trips, key-code/invite/storage formats, encrypted send/edit/reply/forward/file upload, plaintext rejection, owner enablement, and signalling relay), and the bilingual UI: dictionary completeness, placeholder parity, used-key coverage, static HTML coverage, early language boot, and the developer credit on every page.
+The suite covers room helpers, message and reaction persistence, HTTP health and room endpoints, a two-client chat/reaction/presence flow, profile picture validation and propagation, the 12-person room cap, room E2EE (plaintext rejection and ciphertext-only history), server E2EE (envelope validation, AES-GCM round-trips, key-code/invite/storage formats, encrypted send/edit/reply/forward/file upload, plaintext rejection, owner enablement, and signalling relay), and the bilingual UI: dictionary completeness, placeholder parity, used-key coverage, static HTML coverage, early language boot, and the developer credit on every page.
 
 Static checks also run with `node --check` on every browser module.
 

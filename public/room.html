@@ -322,6 +322,10 @@
           <svg class="icon" aria-hidden="true"><use href="#i-globe"></use></svg>
           <span data-lang-label>العربية</span>
         </button>
+        <span class="room-e2ee-indicator" id="room-e2ee-indicator" hidden>
+          <svg class="icon" aria-hidden="true"><use href="#i-lock"></use></svg>
+          <span id="room-e2ee-label"></span>
+        </span>
         <button class="bar-menu-btn" id="bar-menu-btn" type="button" aria-haspopup="true" aria-expanded="false" aria-controls="bar-menu" title="More options" aria-label="More options">
           <svg class="icon" aria-hidden="true"><use href="#i-more"></use></svg>
         </button>
@@ -1054,6 +1058,14 @@
             <input id="name-input" name="name" maxlength="32" autocomplete="nickname" placeholder="Your name" required dir="auto" />
           </span>
           <small class="name-field-hint">Up to 32 characters. You can change it any time.</small>
+        </label>
+        <label class="field name-field profile-picture-field">
+          <span class="name-field-head"><span>Profile picture</span></span>
+          <span class="profile-picture-picker">
+            <img id="profile-picture-preview" alt="" hidden />
+            <input id="profile-picture-input" type="file" accept="image/png,image/jpeg,image/webp,image/gif" />
+          </span>
+          <small class="name-field-hint">PNG, JPG, WebP or GIF. Up to 2 MB.</small>
         </label>
 
         <label class="field name-field" id="join-password-field" hidden>

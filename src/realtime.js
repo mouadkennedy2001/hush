@@ -25,7 +25,7 @@ import {
   SOUNDBOARD_MAX_PER_5S
 } from './constants.js';
 import { hashValue, cleanDeviceId, stripInvisible, spamScore, activeBans } from './security.js';
-import { isValidServerId, isValidChannelId } from './servers.js';
+import { isValidServerId, isValidChannelId, cleanProfilePicture } from './servers.js';
 import { cleanAttachmentCrypto, cleanE2eeEnvelope } from './e2ee.js';
 
 const RATE_WINDOW_MS = 5000;
@@ -175,6 +175,7 @@ export function attachRealtime(io, { rooms, servers, sessions = null, maxPartici
     return [...(serverOnline.get(serverId)?.values() ?? [])].map((p) => ({
       id: p.id,
       name: p.name,
+      pictureUrl: p.pictureUrl || '',
       memberId: p.memberId,
       ...(p.deviceId === viewerDeviceId ? { deviceId: p.deviceId } : {})
     }));
@@ -446,6 +447,9 @@ export function attachRealtime(io, { rooms, servers, sessions = null, maxPartici
           return safeAck(ack, { ok: false, error: 'room-full' });
         }
 
+        const requestedKid = String(payload.e2eeKid || '');
+        if (!room.e2ee?.enabled && requestedKid) await rooms.enableE2ee(room, requestedKid);
+
         // Validated: now leave the previous room.
         leave();
 
@@ -479,6 +483,7 @@ export function attachRealtime(io, { rooms, servers, sessions = null, maxPartici
           joinedAt: Date.now(),
           // Client-declared device class ('phone' | 'pc' | 'tablet', '').
           deviceType: cleanDeviceType(payload.deviceType),
+          pictureUrl: cleanProfilePicture(payload.pictureUrl, rawDevice),
           deviceHash,
           ipHash
         };
@@ -509,6 +514,7 @@ export function attachRealtime(io, { rooms, servers, sessions = null, maxPartici
           room: {
             code,
             name: room.name ?? '',
+            e2ee: room.e2ee ?? { enabled: false, kid: '' },
             hasPassword: rooms.hasPassword(room),
             participants: [...room.participants.values()].map(publicParticipant),
             messages: room.messages,
@@ -678,9 +684,16 @@ export function attachRealtime(io, { rooms, servers, sessions = null, maxPartici
       if (!allowRate(socket)) return safeAck(ack, { ok: false, error: 'rate-limited' });
 
       const { room, participant } = membership;
-      const text = cleanMessageText(stripInvisible(payload.text));
+      const e2ee = cleanE2eeEnvelope(payload.e2ee);
+      const text = e2ee ? '' : cleanMessageText(stripInvisible(payload.text));
+      if (room.e2ee?.enabled && (!e2ee || e2ee.kid !== room.e2ee.kid || String(payload.text || ''))) {
+        return safeAck(ack, { ok: false, error: 'encryption-required' });
+      }
+      if (e2ee && (!room.e2ee?.enabled || e2ee.kid !== room.e2ee.kid)) {
+        return safeAck(ack, { ok: false, error: 'encryption-key-mismatch' });
+      }
       const attachment = cleanAttachment(payload.attachment, room.code);
-      if (!text && !attachment) return safeAck(ack, { ok: false, error: 'empty-message' });
+      if (!text && !attachment && !e2ee) return safeAck(ack, { ok: false, error: 'empty-message' });
       if (text.length > MAX_MESSAGE_LENGTH) {
         return safeAck(ack, { ok: false, error: 'message-too-long' });
       }
@@ -718,9 +731,11 @@ export function attachRealtime(io, { rooms, servers, sessions = null, maxPartici
         id: randomUUID(),
         type: 'text',
         text,
+        ...(e2ee ? { e2ee } : {}),
         attachment,
         authorId: participant.id,
         authorName: participant.name,
+        authorPictureUrl: participant.pictureUrl || '',
         // Device icon next to the name in chat (kept in history so icons
         // still render for authors who already left).
         authorDeviceType: participant.deviceType || '',
@@ -745,8 +760,12 @@ export function attachRealtime(io, { rooms, servers, sessions = null, maxPartici
           return safeAck(ack, { ok: false, error: 'rate-limited' });
         }
         const messageId = String(payload?.messageId ?? '');
-        const text = cleanMessageText(stripInvisible(payload?.text));
-        if (!messageId || !text) return safeAck(ack, { ok: false, error: 'empty-message' });
+        const e2ee = cleanE2eeEnvelope(payload.e2ee);
+        const text = e2ee ? '' : cleanMessageText(stripInvisible(payload?.text));
+        if (membership.room.e2ee?.enabled && (!e2ee || e2ee.kid !== membership.room.e2ee.kid || String(payload.text || ''))) {
+          return safeAck(ack, { ok: false, error: 'encryption-required' });
+        }
+        if (!messageId || (!text && !e2ee)) return safeAck(ack, { ok: false, error: 'empty-message' });
         if (text.length > MAX_MESSAGE_LENGTH) {
           return safeAck(ack, { ok: false, error: 'message-too-long' });
         }
@@ -754,12 +773,14 @@ export function attachRealtime(io, { rooms, servers, sessions = null, maxPartici
           membership.room,
           messageId,
           socket.id,
-          text
+          text,
+          e2ee
         );
         if (!updated) return safeAck(ack, { ok: false, error: 'message-not-found' });
         io.to(channelFor(membership.room.code)).emit('chat:edited', {
           messageId,
           text: updated.text,
+          ...(updated.e2ee ? { e2ee: updated.e2ee } : {}),
           editedAt: updated.editedAt
         });
         safeAck(ack, { ok: true });
@@ -953,7 +974,7 @@ export function attachRealtime(io, { rooms, servers, sessions = null, maxPartici
       const banned = deviceId ? servers.isBanned(server, deviceId) : null;
       if (banned) return safeAck(ack, { ok: false, error: 'banned', until: banned.until ?? null });
       const joined = await servers.join(serverId, {
-        deviceId: payload.deviceId, name: payload.name, inviteCode: payload.inviteCode
+        deviceId: payload.deviceId, name: payload.name, pictureUrl: payload.pictureUrl, inviteCode: payload.inviteCode
       });
       if (!joined) {
         const exists = servers.get(serverId);
@@ -995,6 +1016,7 @@ export function attachRealtime(io, { rooms, servers, sessions = null, maxPartici
       const participant = {
         id: socket.id,
         name: cleanName(stripInvisible(payload.name)),
+        pictureUrl: cleanProfilePicture(payload.pictureUrl, deviceId),
         micOn: false,
         cameraOn: false,
         screenOn: false,
@@ -1005,9 +1027,9 @@ export function attachRealtime(io, { rooms, servers, sessions = null, maxPartici
       socket.data.serverDeviceId = deviceId || '';
       socket.data.serverVoiceChannelId = null;
       socket.data.serverTempRoomId = null;
-      trackServerOnline(serverId, socket.id, { id: socket.id, name: participant.name, deviceId: deviceId || '', memberId: servers.memberIdFor(deviceId || '') });
+      trackServerOnline(serverId, socket.id, { id: socket.id, name: participant.name, pictureUrl: participant.pictureUrl, deviceId: deviceId || '', memberId: servers.memberIdFor(deviceId || '') });
       socket.join(serverChannelFor(serverId));
-      socket.to(serverChannelFor(serverId)).emit('server:peer:joined', { participant: { id: participant.id, name: participant.name, memberId: servers.memberIdFor(deviceId || '') } });
+      socket.to(serverChannelFor(serverId)).emit('server:peer:joined', { participant: { id: participant.id, name: participant.name, pictureUrl: participant.pictureUrl, memberId: servers.memberIdFor(deviceId || '') } });
       // A1: issue a session token bound to this device+server for REST calls.
       const sessionToken = sessions && deviceId ? sessions.issue(deviceId, serverId) : '';
       safeAck(ack, {
@@ -1192,6 +1214,7 @@ export function attachRealtime(io, { rooms, servers, sessions = null, maxPartici
         ...(e2ee ? { e2ee } : {}),
         attachment,
         authorId: participant.id, authorDeviceId: deviceId, authorName: participant.name,
+        authorPictureUrl: participant.pictureUrl || '',
         createdAt: Date.now(), reactions: {}, channelId, replyTo
       };
       try {
