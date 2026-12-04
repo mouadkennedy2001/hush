@@ -7,17 +7,7 @@
 // lies about the fingerprint — the invite-link key is the out-of-band anchor).
 
 import { keyFingerprint } from './e2ee.js';
-
-const ICE_SERVERS = [
-  {
-    urls: [
-      'stun:stun.l.google.com:19302',
-      'stun:stun1.l.google.com:19302',
-      'stun:stun2.l.google.com:19302',
-      'stun:stun3.l.google.com:19302'
-    ]
-  }
-];
+import { getIceServers } from './ice.js';
 
 const CONNECT_TIMEOUT_MS = 12_000;
 const REQUEST_TIMEOUT_MS = 15_000;
@@ -92,7 +82,9 @@ export class E2eeKeyExchange {
       const oldest = this.peers.keys().next().value;
       this.closePeer(oldest, 'replaced');
     }
-    const pc = new RTCPeerConnection({ iceServers: ICE_SERVERS });
+    const iceServers = await getIceServers();
+    if (this.destroyed || this.peers.has(peerId)) return;
+    const pc = new RTCPeerConnection({ iceServers });
     const record = {
       peerId,
       pc,
@@ -160,7 +152,9 @@ export class E2eeKeyExchange {
       const oldest = this.peers.keys().next().value;
       this.closePeer(oldest, 'replaced');
     }
-    const pc = new RTCPeerConnection({ iceServers: ICE_SERVERS });
+    const iceServers = await getIceServers();
+    if (this.destroyed || this.peers.has(peerId)) return;
+    const pc = new RTCPeerConnection({ iceServers });
     const record = {
       peerId,
       pc,

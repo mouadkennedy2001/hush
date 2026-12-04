@@ -17,6 +17,7 @@ import { createSupabaseServerStore } from './supabase-server-store.js';
 import { createPingServer } from '../PING OP/src/server.js';
 import { FeedbackStore, DEFAULT_CYCLE_DAYS, DEFAULT_GRACE_DAYS, DEFAULT_MAX_CHECKED, cleanVoterId } from './feedback.js';
 import { isGiphyConfigured, searchGifs, trendingGifs, randomGif, getGifById } from './giphy.js';
+import { buildIceServers } from './ice.js';
 import {
   MAX_UPLOAD_BYTES,
   UPLOAD_EXTENSIONS,
@@ -311,6 +312,15 @@ export async function createHushServer({
   app.post('/api/ping/stats', pingStatsLimit, (req, res) => {
     try { pingOpServer.reportStats(req.body || {}); } catch { /* ignore */ }
     res.json({ ok: true });
+  });
+
+  // ICE servers for WebRTC (STUN + TURN). TURN credentials are short-lived
+  // where the provider supports it; no API key or static password for the
+  // default relay is exposed here.
+  const iceReadLimit = rateLimiter({ windowMs: 60_000, max: 120 });
+  app.get('/api/ice', iceReadLimit, (req, res) => {
+    res.setHeader('Cache-Control', 'no-store');
+    res.json({ iceServers: buildIceServers() });
   });
 
   /* -------- Giphy v1.0 (server-only API key, never in browser code) -------- */

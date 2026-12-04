@@ -1,16 +1,6 @@
 import { MicFx, loadMicSettings, saveMicSettings } from './mic-fx.js';
 import { createMicEnhancer } from './mic-enhancer.js';
-
-const ICE_SERVERS = [
-  {
-    urls: [
-      'stun:stun.l.google.com:19302',
-      'stun:stun1.l.google.com:19302',
-      'stun:stun2.l.google.com:19302',
-      'stun:stun3.l.google.com:19302'
-    ]
-  }
-];
+import { getIceServers } from '../ice.js';
 
 const CHANNEL_KINDS = {
   media: ['audio', 'camera'],
@@ -619,7 +609,7 @@ export class MediaMesh {
 
     try {
       if (!channel) {
-        channel = this.#createChannel(peer, channelName, { withTransceivers: false });
+        channel = await this.#createChannel(peer, channelName, { withTransceivers: false });
       }
       if (channel.pc.signalingState !== 'stable') {
         // A simultaneous offer would be unusual; the joiner is always the
@@ -688,7 +678,7 @@ export class MediaMesh {
   async #negotiate(peer, channelName) {
     const channel =
       peer.channels[channelName] ??
-      this.#createChannel(peer, channelName, { withTransceivers: true });
+      await this.#createChannel(peer, channelName, { withTransceivers: true });
     if (channel.pc.signalingState !== 'stable') return;
 
     try {
@@ -727,8 +717,13 @@ export class MediaMesh {
     return peer;
   }
 
-  #createChannel(peer, name, { withTransceivers }) {
-    const pc = new RTCPeerConnection({ iceServers: ICE_SERVERS, bundlePolicy: 'max-bundle', rtcpMuxPolicy: 'require' });
+  async #createChannel(peer, name, { withTransceivers }) {
+    const existing = peer.channels[name];
+    if (existing) return existing;
+    const iceServers = await getIceServers();
+    // A concurrent offer/negotiation may have created it while we waited.
+    if (peer.channels[name]) return peer.channels[name];
+    const pc = new RTCPeerConnection({ iceServers, bundlePolicy: 'max-bundle', rtcpMuxPolicy: 'require' });
     const channel = {
       name,
       pc,

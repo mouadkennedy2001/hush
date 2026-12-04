@@ -89,7 +89,7 @@ test('v13: server board upload + icon upload over HTTP (owner rules)', async () 
     const token = created.sessionToken;
 
     // Icon upload by owner works and is served from /uploads.
-    const png = await readFile(path.join(ROOT, 'botton', 'brave_yxRxXbI8S5.png'));
+    const png = await readFile(path.join(PUBLIC, 'assets', 'icon-192.png'));
     const iconForm = new FormData();
     iconForm.append('file', new Blob([png], { type: 'image/png' }), 'icon.png');
     const iconRes = await fetch(`${url}/api/servers/${serverId}/icon?deviceId=${deviceId}`, {

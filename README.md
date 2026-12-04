@@ -16,7 +16,7 @@ Zerouki Ahmed Mouad (زروقي احمد معاذ)
 - **Rooms (`/r/<code>`)** — short-code rooms with copyable invite links and saved message history.
 - **Servers (`/s/<id>`)** — permanent workspaces with text and voice channels, invite codes, per-channel history, file uploads, owner controls, and a separate voice relay.
 - **Server end-to-end encryption** — AES-256-GCM in the browser for messages, replies, edits, forwards, and files. See [Server end-to-end encryption](#server-end-to-end-encryption).
-- **Voice, video, and screen sharing** — WebRTC media with mute, camera, speaking detection, and screen-share cycling. Media travels peer-to-peer; Socket.IO relays signaling only.
+- **Voice, video, and screen sharing** — WebRTC media with mute, camera, speaking detection, and screen-share cycling. Media travels peer-to-peer, with TURN relay fallback; Socket.IO relays signaling only.
 - **Files and images** — up to 8 MB per file with an allow-list, clipboard image upload, and an in-page image viewer.
 - **Chat tools** — replies, edits, deletes, forwards, reactions, pinned messages, search, drafts, and mention highlighting.
 - **GIFs, stickers, emojis, and soundboard** — Giphy search through a server-side proxy, 65 built-in stickers with a local sticker creator, a custom emoji set, and synthesized soundboard effects.
@@ -62,6 +62,13 @@ to the browser.
 | `UPLOADS_DIR` | `./uploads` | Uploaded files |
 | `HUSH_TRUST_PROXY` | `0` | Set to `1` only behind a known reverse proxy; otherwise `X-Forwarded-For` is spoofable |
 | `UPLOAD_QUOTA_BYTES` | `536870912` (512 MB) | Per-server upload storage budget |
+| `STUN_URLS` | Google STUN list | Comma-separated STUN URLs |
+| `TURN_URLS` | Open Relay static-auth URLs | Comma-separated TURN URLs |
+| `TURN_SECRET` | `openrelayprojectsecret` | Shared secret for coturn REST credentials; set your own for a self-hosted TURN server |
+| `TURN_TTL_SECONDS` | `3600` | TURN credential lifetime (60–86400 seconds) |
+| `TURN_USERNAME` | *(generated)* | Static TURN username; set together with `TURN_CREDENTIAL` to skip generated credentials |
+| `TURN_CREDENTIAL` | *(generated)* | Static TURN password |
+| `TURN_DISABLED` | `0` | Set to `1` to disable TURN and return STUN only |
 | `GIPHY_API_KEY` | *(none — GIF search disabled, direct .gif links still work)* | Giphy API key, server-only. Set it as an env var or in the gitignored `.env` file (`cp .env.example .env`). It is never served to browsers. |
 | `SUPABASE_URL` | *(none — local server storage)* | Supabase project URL. Set together with `SUPABASE_SECRET_KEY` to enable cloud server storage. |
 | `SUPABASE_SECRET_KEY` | *(none — local server storage)* | Server-only Supabase secret key. Never put it in `public/` or browser code. |
@@ -134,11 +141,11 @@ Each pair of participants opens two `RTCPeerConnection`s:
 
 Both channels pre-create transceivers in `sendrecv` mode, so turning the mic, camera, or screen on later uses `replaceTrack()` without renegotiation. The joiner is always the initiator. Signaling is relayed by Socket.IO; media never passes through the server.
 
-STUN servers are configured, but there is **no TURN server**. Peers behind strict or symmetric NATs may fail to connect. This is intended for small rooms on friendly networks.
+STUN servers are configured by default. TURN is enabled with short-lived credentials from the Open Relay static-auth endpoint (`staticauth.openrelay.metered.ca`), so peers behind strict or symmetric NATs can relay media through it. The public relay is best-effort and shared; for dependable production use, point `TURN_URLS` at your own coturn server with `TURN_SECRET`, or supply static `TURN_USERNAME`/`TURN_CREDENTIAL`. Relayed media stays encrypted between browsers; the TURN server only forwards packets. Set `TURN_DISABLED=1` to return STUN only.
 
 ## Privacy notes
 
-- Media is encrypted in transit by WebRTC (DTLS-SRTP) and travels peer-to-peer.
+- Media is encrypted in transit by WebRTC (DTLS-SRTP) and travels peer-to-peer, or through a TURN relay when a direct path is unavailable. The relay forwards encrypted packets and cannot read them.
 - **Room chat (`/r/<code>`) is not end-to-end encrypted.** Room messages are stored on the Hush server, or in Supabase when configured. Anyone with the room link can join and read its history.
 - **Permanent servers (`/s/<id>`) can be end-to-end encrypted.** When a server has E2EE enabled, message text, replies, edits, forwards, attachment bytes, and attachment names/MIME types are encrypted in the browser with AES-256-GCM before they leave the device. The Hush server and Supabase store only ciphertext plus a public SHA-256 key fingerprint (`kid`); they never receive the key.
 - **Server E2EE still exposes metadata.** The server can see server/channel/member names, author display names, message timing and ciphertext sizes, reactions, edits/deletes, and which device sent what. It cannot read message or file contents, but it can still delete or withhold data.

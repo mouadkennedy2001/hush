@@ -46,7 +46,7 @@ test('server upload: multipart channelId read after multer (was always 404)', as
     const server = createdData.server;
     const token = createdData.sessionToken;
     const channel = server.channels.find((c) => c.type === 'text');
-    const png = await readFile(path.join(ROOT, 'botton', 'brave_yxRxXbI8S5.png'));
+    const png = await readFile(path.join(PUBLIC, 'assets', 'icon-192.png'));
     const fd = new FormData();
     fd.append('file', new File([png], 'image.png', { type: 'image/png' }));
     fd.append('channelId', channel.id);
