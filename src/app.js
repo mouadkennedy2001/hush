@@ -527,7 +527,10 @@ export async function createHushServer({
         ownerName: String(req.body?.ownerName || 'Guest').slice(0, 32),
         ownerDeviceId,
         iconEmojiId: cleanEmojiId(req.body?.iconEmojiId),
-        description: String(req.body?.description || '').slice(0, 140)
+        description: String(req.body?.description || '').slice(0, 140),
+        e2ee: req.body?.e2ee && typeof req.body.e2ee === 'object'
+          ? { enabled: req.body.e2ee.enabled === true, kid: req.body.e2ee.kid }
+          : undefined
       });
       if (!server) return res.status(409).json({ error: 'server-limit' });
       const sessionToken = sessions.issue(ownerDeviceId, server.id);
@@ -592,6 +595,26 @@ export async function createHushServer({
     const server = await servers.regenerateInvite(req.params.id, actor || req.body?.deviceId);
     if (!server) return res.status(403).json({ error: 'not-admin' });
     res.json({ server: servers.publicSummary(server, actor || req.body?.deviceId) });
+  });
+
+  app.post('/api/servers/:id/e2ee', serverLimit, requireServerSession, async (req, res) => {
+    // The browser generated the AES key locally. Only `kid` (a public
+    // fingerprint) reaches the server — never key material.
+    const actor = reqDeviceId(req, req.body?.deviceId, req.params.id);
+    const updated = await servers.setE2ee(req.params.id, actor || req.body?.deviceId, {
+      enabled: req.body?.enabled,
+      kid: req.body?.kid
+    });
+    if (!updated) {
+      const server = servers.get(req.params.id);
+      if (!server) return res.status(404).json({ error: 'server-not-found' });
+      return res.status(400).json({ error: 'invalid-e2ee' });
+    }
+    io.to(`server:${req.params.id}`).emit('server:e2ee:enabled', {
+      enabled: Boolean(updated.e2ee?.enabled),
+      kid: updated.e2ee?.kid || ''
+    });
+    res.json({ server: servers.publicSummary(updated, actor || req.body?.deviceId) });
   });
 
   app.patch('/api/servers/:id', serverLimit, requireServerSession, async (req, res) => {
@@ -811,11 +834,19 @@ export async function createHushServer({
         } catch (error) { callback(error); }
       },
       filename(req, file, callback) {
-        callback(null, `${randomUUID()}${path.extname(file.originalname).toLowerCase()}`);
+        // Client-side E2EE uploads are opaque bytes. Store them as .bin so
+        // no browser can be tricked into treating ciphertext as HTML/SVG.
+        const extension = req.serverE2ee ? '.bin' : path.extname(file.originalname).toLowerCase();
+        callback(null, `${randomUUID()}${extension}`);
       }
     }),
     limits: { fileSize: MAX_UPLOAD_BYTES, files: 1 },
     fileFilter(req, file, callback) {
+      if (req.serverE2ee) {
+        // Opaque ciphertext: type/extension checks happen on the client
+        // before encryption. Size/quota/session checks still apply.
+        return callback(null, true);
+      }
       const extension = path.extname(file.originalname).toLowerCase();
       const lowerName = String(file.originalname || '').toLowerCase();
       const dangerous = /\.(exe|sh|bat|js|html?|svg|php|jsp|py)$/.test(lowerName);
@@ -885,6 +916,7 @@ export async function createHushServer({
     // Destination needs a channel dir: multer runs before we can read the
     // multipart channelId, so use the query channelId for the directory.
     req.channelId = String(req.query?.channelId || '');
+    req.serverE2ee = String(req.query?.e2ee || '') === '1';
     serverUpload.single('file')(req, res, async (error) => {
       if (error) return next(error);
       const cleanup = async () => { try { if (req.file) await fs.unlink(req.file.path); } catch { /* ignore */ } };
@@ -899,16 +931,28 @@ export async function createHushServer({
       if (!isValidChannelId(channelId)) { await cleanup(); return res.status(404).json({ error: 'channel-not-found' }); }
       const channel = server.channels.find((c) => c.id === channelId && c.type === 'text');
       if (!channel) { await cleanup(); return res.status(404).json({ error: 'channel-not-found' }); }
-      if (!req.file) return res.status(400).json({ error: 'missing-file' });
-      let verifiedMime;
-      try {
-        verifiedMime = await verifiedUploadMime(req.file, UPLOAD_EXTENSIONS, UPLOAD_MIME_TYPES);
-      } catch (error) {
+      if (server.e2ee?.enabled && !req.serverE2ee) {
+        // Once a server is encrypted, plaintext uploads would leak the file
+        // and its metadata to the server. Refuse them outright.
         await cleanup();
-        return next(error);
+        return res.status(400).json({ error: 'encryption-required' });
       }
-      if (!verifiedMime) { await cleanup(); return res.status(415).json({ error: 'unsupported-file-type' }); }
-      req.file.mimetype = verifiedMime;
+      if (!req.file) return res.status(400).json({ error: 'missing-file' });
+      if (req.serverE2ee) {
+        // Ciphertext has no sniffable type; the original name/mime are
+        // encrypted inside the message attachment metadata.
+        req.file.mimetype = 'application/octet-stream';
+      } else {
+        let verifiedMime;
+        try {
+          verifiedMime = await verifiedUploadMime(req.file, UPLOAD_EXTENSIONS, UPLOAD_MIME_TYPES);
+        } catch (error) {
+          await cleanup();
+          return next(error);
+        }
+        if (!verifiedMime) { await cleanup(); return res.status(415).json({ error: 'unsupported-file-type' }); }
+        req.file.mimetype = verifiedMime;
+      }
       // Quota: refuse if this server already exceeds its storage budget.
       let used;
       try {
@@ -928,7 +972,9 @@ export async function createHushServer({
       }
       res.status(201).json({
         url: `/uploads/server-${req.params.id}/${channelId}/${req.file.filename}`,
-        name: cleanUploadName(req.file.originalname),
+        // Never echo the uploaded (possibly ciphertext) filename for E2EE:
+        // the browser keeps the real name encrypted in the attachment meta.
+        name: req.serverE2ee ? 'Encrypted file' : cleanUploadName(req.file.originalname),
         size: req.file.size,
         mime: req.file.mimetype
       });

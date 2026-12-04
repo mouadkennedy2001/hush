@@ -52,6 +52,7 @@ Void Studio has enhanced Hush with additional features and improvements:
     - **Invite link to join** — every server has a permanent 6-char invite code. Copy the invite link (`/s/<id>?invite=CODE`) or paste the code into "Join with an invite code" on the landing page. Non-members without the code are rejected (403); the owner can regenerate it.
     - **Channels** — text + voice groups, add a channel (any member), delete a channel / delete the server (owner), leave the server, members list with owner badge, member count.
     - **Server chat** — saved per channel and permanent (survives restarts), edit/delete your own messages, emoji shortcodes, attach files, **paste images (Ctrl+V)**, in-page image lightbox (no new tab, call keeps running), soundboard relayed to the whole server.
+    - **Text + file end-to-end encryption (E2EE)** — servers created in the web UI are encrypted by default when WebCrypto is available; an owner can enable it later from server settings. Text, replies, edits, forwards, and files are AES-256-GCM encrypted in the browser, so the Node server and Supabase only ever store ciphertext plus a public key fingerprint. The per-server group key is shared through an invite-link fragment (`/s/<id>#key=...`, never sent to the server), a manual key code, or a WebRTC Data Channel between online members. See [Server end-to-end encryption](#server-end-to-end-encryption).
     - **Server voice** — voice channels with mic/camera via WebRTC (MediaMesh), speaking tiles, presence.
 - **Improved icons (no overlap)** — fixed-size `flex:none` icons, `minmax()` grids for the soundboard/emoji/reaction pickers, and cleaned-up emoji SVGs (`starstruck`, `flower`, `robot`, `alien`).
 - **Images stay in the page (no new tab)** — clicking an image in chat opens an in-page lightbox with a close (exit) button, `Esc` and backdrop close, so viewing a photo never opens a new browser tab and never interrupts the voice/video call. Non-image files download directly.
@@ -151,7 +152,7 @@ to the browser.
 
 Run `npm.cmd run check:supabase` to verify the environment, database tables, and private Storage bucket without printing credentials or changing cloud data. Run it before starting Hush; startup may migrate local server files to Supabase.
 
-The Supabase secret key is used only by the Node server. Server metadata and chat history are stored in the database; server uploads are AES-256-GCM encrypted before entering a private Storage bucket. Unreferenced files are marked by a daily scan and deleted after 30 days. Keep the encryption key in a secure backup—rotating or losing it without re-encrypting existing files makes those files unreadable. Room data remains local. This setup expects one Hush server process; it does not provide cross-instance write coordination or end-to-end encryption for chat.
+The Supabase secret key is used only by the Node server. Server metadata and chat history are stored in the database; server uploads are AES-256-GCM encrypted before entering a private Storage bucket. Unreferenced files are marked by a daily scan and deleted after 30 days. Keep the encryption key in a secure backup—rotating or losing it without re-encrypting existing files makes those files unreadable. Room data remains local. This setup expects one Hush server process; it does not provide cross-instance write coordination. Server chat can additionally be end-to-end encrypted by browsers (see below), in which case Supabase stores only ciphertext; the storage encryption is a separate server-side layer for data at rest.
 
 Example:
 
@@ -205,12 +206,50 @@ STUN servers are configured, but there is **no TURN server**. Peers behind stric
 ## Privacy notes
 
 - Media is encrypted in transit by WebRTC (DTLS-SRTP) and travels peer-to-peer.
-- **Chat is not end-to-end encrypted.** Messages are stored on the Hush server or in Supabase when configured. Server uploads are AES-GCM encrypted in Supabase Storage; room uploads remain on the Hush server.
-- There is no authentication. Anyone with the room link can join, and history is readable by anyone who joins that room.
+- **Room chat (`/r/<code>`) is not end-to-end encrypted.** Room messages are stored on the Hush server, or in Supabase when configured. Anyone with the room link can join and read its history.
+- **Permanent servers (`/s/<id>`) can be end-to-end encrypted.** When a server has E2EE enabled, message text, replies, edits, forwards, attachment bytes, and attachment names/MIME types are encrypted in the browser with AES-256-GCM before they leave the device. The Hush server and Supabase store only ciphertext plus a public SHA-256 key fingerprint (`kid`); they never receive the key.
+- **Server E2EE still exposes metadata.** The server can see server/channel/member names, author display names, message timing and ciphertext sizes, reactions, edits/deletes, and which device sent what. It cannot read message or file contents, but it can still delete or withhold data.
+- **The server key is a shared group key.** Anyone with the key or the key-bearing invite link can read and forge messages. There is no forward secrecy, no post-compromise security, and no per-device identity signature. Keys live in `localStorage`, so XSS or device malware can steal them. Losing the key permanently locks encrypted history.
+- There is no authentication. Anyone with a room link can join; anyone with a server invite and its key can read the server.
 - Room history is capped at 200 messages per room and is purged after 7 days of file inactivity. Empty rooms are dropped after 30 minutes of inactivity.
 - Uploaded files are served from `/uploads` with a restrictive content security policy.
 
-Do not use this demo for sensitive conversations without adding authentication, a TURN server, and end-to-end encryption for chat.
+Do not use this demo for sensitive conversations without adding authentication and a TURN server. For permanent servers, also enable E2EE and treat invite links containing `#key=` as secrets; standalone rooms have no end-to-end encryption.
+
+## Server end-to-end encryption
+
+Server E2EE is on by default for servers created through the web UI when
+`crypto.subtle` is available, and can be enabled later by the owner from the
+server settings panel. It applies to permanent servers (`/s/<id>`), **not** to
+standalone rooms (`/r/<code>`).
+
+- Message envelopes are `{ v: 1, alg: 'A256GCM', kid, iv, ct }`.
+- File bytes are uploaded as opaque `.bin` ciphertext. The original name, MIME
+  type, and size are encrypted in a separate metadata envelope; the server
+  sees only the ciphertext and its byte length.
+- AES-GCM additional authenticated data binds each envelope to the server ID
+  and a context (`text`, `file-meta`, or `file`), so ciphertext cannot be
+  replayed into another server or context.
+- `kid` is SHA-256 of the raw key, truncated to 16 bytes and hex-encoded.
+  Browsers refuse a key whose fingerprint does not match the server's `kid`.
+- Once E2EE is enabled the server rejects plaintext messages, edits, forwards
+  of plaintext history, and unencrypted uploads with `encryption-required`.
+
+Key distribution is hybrid because a single WebRTC Data Channel cannot serve
+late joiners or offline history:
+
+1. **Invite-link fragment** — `/s/<id>?invite=CODE#key=KEY`. URL fragments are
+   not sent in HTTP requests; the browser stores the key and removes it from
+   the address bar.
+2. **Manual key code** — `hush-e2ee:1:<serverId>:<key>`.
+3. **WebRTC Data Channel** — an online member who already holds the key sends
+   it directly to the requester. Socket.IO relays only WebRTC signalling; the
+   key never passes through the server.
+
+Enable E2EE before sending sensitive history: messages sent before it was
+enabled remain plaintext on the server and cannot be forwarded into an
+encrypted server. There is no key-rotation or recovery flow yet; if the key is
+lost, encrypted history cannot be recovered.
 
 ## Limits
 
@@ -246,6 +285,6 @@ Shortcuts are ignored while you are typing in a field.
 npm.cmd test
 ```
 
-The suite covers room helpers, message and reaction persistence, HTTP health/room endpoints, a two-client chat/reaction/presence flow, the 12-person room cap, and the bilingual UI: dictionary completeness, placeholder parity, used-key coverage, static HTML coverage, early language boot, and the developer credit on every page.
+The suite covers room helpers, message and reaction persistence, HTTP health/room endpoints, a two-client chat/reaction/presence flow, the 12-person room cap, server E2EE (envelope validation, AES-GCM round-trips, key-code/invite/storage formats, encrypted send/edit/reply/forward/file upload, plaintext rejection, owner enablement, and signalling relay), and the bilingual UI: dictionary completeness, placeholder parity, used-key coverage, static HTML coverage, early language boot, and the developer credit on every page.
 
 Static checks also run with `node --check` on every browser module.

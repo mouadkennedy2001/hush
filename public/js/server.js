@@ -16,6 +16,14 @@ setStickerMenuDeps({ CUSTOM_STICKERS, STICKER_CATEGORIES, customStickerImage, se
 const REACTIONS = ['thumbsup', 'heart', 'laugh', 'tada', 'eyes', 'applause', 'fire', 'check'];
 import { playSound, getSoundsEnabled, setSoundsEnabled } from './sounds.js';
 import { getDeviceId, serverIconUrl } from './servers.js';
+import {
+  e2eeSupported, generateKeyRaw, keyFingerprint, importE2eeKey,
+  encryptText, decryptText, encryptAttachmentMeta, decryptAttachmentMeta,
+  encryptFileBytes, decryptFileBytes,
+  loadServerKey, saveServerKey, clearServerKey, parseKeyInput, formatKeyCode,
+  takeKeyFromUrl, withKeyFragment
+} from './e2ee.js';
+import { E2eeKeyExchange } from './e2ee-channel.js';
 import { initLibraries } from './libraries-log.js';
 import { initFeedback } from './feedback.js';
 import { initViewportVars, supportsPictureInPicture, togglePictureInPicture } from './mobile.js';
@@ -78,6 +86,11 @@ const els = {
   imageLightbox: $('#image-lightbox'), imageLightboxBackdrop: $('#image-lightbox-backdrop'),
   imageLightboxImg: $('#image-lightbox-img'), imageLightboxCaption: $('#image-lightbox-caption'),
   imageLightboxDownload: $('#image-lightbox-download'), imageLightboxClose: $('#image-lightbox-close'),
+  e2eeChip: $('#server-e2ee-chip'),
+  e2eeSettings: $('#server-e2ee-settings'), e2eeSettingsTitle: $('#server-e2ee-title'),
+  e2eeSettingsStatus: $('#server-e2ee-status'), e2eeFingerprint: $('#server-e2ee-fingerprint'),
+  e2eeEnable: $('#server-e2ee-enable'), e2eeManage: $('#server-e2ee-manage'),
+  e2eeNote: $('#server-e2ee-note'),
   toasts: $('#toasts'), remoteAudio: $('#remote-audio')
 };
 
@@ -94,7 +107,11 @@ const state = {
   lastTextChannelId: null, voiceOccupancy: {}, tempOccupancy: {},
   joiningVoice: false, creatingRoom: false,
   deafened: false, customSounds: [], personalSounds: [], boardQuery: '', hiddenScreenId: null,
-  serverSettingsOpen: false, serverDrawer: null
+  serverSettingsOpen: false, serverDrawer: null,
+  // Client-side E2EE state. `raw`/`key` never leave the browser.
+  e2ee: { enabled: false, kid: '', raw: '', key: null, status: 'idle' },
+  pendingKey: '', keyExchange: null, keyPromptTimer: null, messageQueue: Promise.resolve(),
+  keyDialog: null, decryptedAttachments: new Map()
 };
 
 // A1: sessions/tokens — store the opaque token from join ack; REST calls
@@ -263,10 +280,14 @@ function parseServerId() {
 function init() {
   loadName();
   loadSession();
+  // Read `#key=...` before anything else and strip it from the address bar so
+  // the key is not left in browser history or copied by accident.
+  state.pendingKey = takeKeyFromUrl();
   // A32: draft restores after channel is known (join -> selectChannel),
   // not at init before channelId exists. Initial restore is a no-op keeper.
   document.querySelector('#server-shell')?.setAttribute('inert', '');
   bindEvents();
+  ensureEncryptionSettings();
   renderSoundboardGrid();
   buildEmojiMenu();
   preloadCustomEmojis();
@@ -315,6 +336,9 @@ function bindEvents() {
   els.inviteBtn?.addEventListener('click', copyInvite);
   els.inviteCopy?.addEventListener('click', copyInvite);
   els.regenInvite?.addEventListener('click', regenerateInvite);
+  els.e2eeChip?.addEventListener('click', openKeyDialog);
+  els.e2eeEnable?.addEventListener('click', enableServerEncryption);
+  els.e2eeManage?.addEventListener('click', openKeyDialog);
   els.leaveServerBtn?.addEventListener('click', leaveServer);
   els.deleteServerBtn?.addEventListener('click', deleteServer);
   els.addChannelForm?.addEventListener('submit', (e) => { e.preventDefault(); addChannel(); });
@@ -414,7 +438,12 @@ function bindEvents() {
       if (wasOpen && state.reactionPopoverAnchor) { try { state.reactionPopoverAnchor.focus({ preventScroll: true }); } catch { /* ignore */ } }
     }
   });
-  window.addEventListener('pagehide', () => { state.mesh?.dispose(); state.socket?.disconnect(); });
+  window.addEventListener('pagehide', () => {
+    state.keyExchange?.dispose();
+    state.keyExchange = null;
+    state.mesh?.dispose();
+    state.socket?.disconnect();
+  });
 }
 
 /* ---------------- Join ---------------- */
@@ -442,6 +471,8 @@ async function join(event) {
     state.selfMemberId = response.self?.memberId || '';
     state.server = response.server;
     saveSession(response.sessionToken || '');
+    await setupServerEncryption(state.server);
+    ensureKeyExchange();
     state.tempRooms = Array.isArray(response.tempRooms) ? response.tempRooms : [];
     state.voiceOccupancy = response.voiceOccupancy || {};
     state.tempOccupancy = response.tempOccupancy || {};
@@ -507,6 +538,8 @@ async function rejoin() {
     if (response?.ok) {
       state.server = response.server;
       saveSession(response.sessionToken || state.sessionToken);
+      await setupServerEncryption(state.server);
+      ensureKeyExchange();
       state.tempRooms = Array.isArray(response.tempRooms) ? response.tempRooms : state.tempRooms;
       state.voiceOccupancy = response.voiceOccupancy || state.voiceOccupancy || {};
       state.tempOccupancy = response.tempOccupancy || state.tempOccupancy || {};
@@ -582,6 +615,8 @@ function applyServerUi() {
   }
   if (els.roleManager) els.roleManager.hidden = !ownerCheck;
   renderRoleManager();
+  updateEncryptionUi();
+  renderEncryptionSettings();
   if (Array.isArray(server.customSounds)) state.customSounds = server.customSounds;
   if (els.addChannelForm) els.addChannelForm.hidden = !channelsPermission;
   renderChannels();
@@ -1028,6 +1063,8 @@ async function loadChannel(channelId, initialMessages) {
   if (seq !== state.loadSeq) return;
   // Cap DOM/memory: keep the last 200 (server holds 500; UI pages the tail).
   state.messages = Array.isArray(messages) ? messages.slice(-200) : [];
+  await decryptMessages(state.messages);
+  if (seq !== state.loadSeq) return;
   const channel = state.server?.channels.find((c) => c.id === channelId);
   if (els.channelTitle) els.channelTitle.textContent = channel ? `# ${channel.name}` : '';
   if (els.channelTopic) els.channelTopic.textContent = t('server.permanent');
@@ -1073,24 +1110,20 @@ async function deleteChannel(channelId) {
 }
 
 function inviteUrl() {
-  return `${window.location.origin}/s/${state.serverId}?invite=${state.server?.inviteCode || ''}`;
+  const base = `${window.location.origin}/s/${state.serverId}?invite=${state.server?.inviteCode || ''}`;
+  if (!isEncryptedServer()) return base;
+  // The key travels in the URL fragment, which browsers never send to the
+  // server. A member without the key can still copy an invite, but recipients
+  // will need the key code separately.
+  return withKeyFragment(base, state.e2ee.raw || loadServerKey(state.serverId));
 }
 
 async function copyInvite() {
   if (!state.server) return;
   const url = inviteUrl();
-  try { await navigator.clipboard.writeText(url); toast(t('toast.inviteCopied'), 'info', 2400); } catch {
-    // A34 fallback for non-secure contexts.
-    try {
-      const ta = document.createElement('textarea');
-      ta.value = url; ta.style.position = 'fixed'; ta.style.opacity = '0';
-      document.body.append(ta); ta.select();
-      const ok = document.execCommand('copy');
-      ta.remove();
-      if (ok) toast(t('toast.inviteCopied'), 'info', 2400);
-      else toast(t('toast.copyFailed'), 'error', 3600);
-    } catch { toast(t('toast.copyFailed'), 'error', 3600); }
-  }
+  const copied = await copyText(url);
+  if (copied) toast(t('toast.inviteCopied'), 'info', 2400);
+  else toast(t('toast.copyFailed'), 'error', 3600);
 }
 
 async function regenerateInvite() {
@@ -1127,6 +1160,8 @@ async function leaveServer() {
     } catch { /* ignore */ }
   }
   saveSession('');
+  state.keyExchange?.dispose();
+  state.keyExchange = null;
   state.socket?.emit('server:leave');
   state.mesh?.dispose();
   state.socket?.disconnect();
@@ -1134,6 +1169,457 @@ async function leaveServer() {
 }
 
 async function deleteServer() { leaveServer(); }
+
+/* ---------------- End-to-end encryption ---------------- */
+
+// E2EE is a shared group key stored only in this browser. The server sees
+// ciphertext plus the public fingerprint (kid). This is intentionally honest:
+// it is not Signal's Double Ratchet and has no forward secrecy.
+
+function isEncryptedServer() {
+  return Boolean(state.e2ee.enabled || state.server?.e2ee?.enabled);
+}
+
+function hasServerKey() {
+  return Boolean(state.e2ee.key && state.e2ee.raw && state.e2ee.status === 'unlocked');
+}
+
+function resetKeyState(status) {
+  state.e2ee.raw = '';
+  state.e2ee.key = null;
+  state.e2ee.status = status;
+}
+
+async function setupServerEncryption(server) {
+  const meta = server?.e2ee || {};
+  const enabled = meta.enabled === true;
+  const kid = enabled ? String(meta.kid || '') : '';
+  const previousRaw = state.e2ee.raw;
+  const pending = state.pendingKey || '';
+  state.pendingKey = '';
+  state.e2ee.enabled = enabled;
+  state.e2ee.kid = kid;
+
+  if (!enabled) {
+    resetKeyState('off');
+    if (previousRaw) clearDecryptedAttachmentCache();
+    updateEncryptionUi();
+    renderEncryptionSettings();
+    return;
+  }
+
+  const localRaw = loadServerKey(state.serverId);
+  const candidates = [];
+  if (pending) candidates.push({ raw: pending, source: 'link' });
+  if (localRaw && localRaw !== pending) candidates.push({ raw: localRaw, source: 'local' });
+
+  let chosen = null;
+  for (const candidate of candidates) {
+    try {
+      const fingerprint = await keyFingerprint(candidate.raw);
+      if (fingerprint === kid) { chosen = { ...candidate, fingerprint }; break; }
+      if (candidate.source === 'link') toast(t('server.e2eeWrongKey'), 'error', 4800);
+    } catch { /* malformed local key: try the next candidate */ }
+  }
+
+  if (chosen) {
+    try {
+      const key = await importE2eeKey(chosen.raw);
+      state.e2ee.raw = chosen.raw;
+      state.e2ee.key = key;
+      state.e2ee.status = 'unlocked';
+      saveServerKey(state.serverId, chosen.raw);
+      if (previousRaw && previousRaw !== chosen.raw) clearDecryptedAttachmentCache();
+    } catch {
+      resetKeyState('error');
+    }
+  } else {
+    resetKeyState(localRaw ? 'mismatch' : 'locked');
+    if (previousRaw) clearDecryptedAttachmentCache();
+  }
+
+  updateEncryptionUi();
+  renderEncryptionSettings();
+}
+
+function ensureKeyExchange() {
+  if (!state.socket) return;
+  if (state.keyExchange && !state.keyExchange.destroyed
+    && state.keyExchange.serverId === state.serverId) {
+    if (isEncryptedServer() && !hasServerKey()) state.keyExchange.requestKey();
+    return;
+  }
+  state.keyExchange?.dispose();
+  state.keyExchange = null;
+  if (!isEncryptedServer()) { updateEncryptionUi(); return; }
+  if (!e2eeSupported() || !E2eeKeyExchange.available()) {
+    if (e2eeSupported()) state.e2ee.status = 'unsupported';
+    updateEncryptionUi();
+    return;
+  }
+  state.keyExchange = new E2eeKeyExchange({
+    socket: state.socket,
+    serverId: state.serverId,
+    expectedKid: () => state.e2ee.kid,
+    getRawKey: () => state.e2ee.raw,
+    onKey: (rawKey, fingerprint) => { void acceptExchangedKey(rawKey, fingerprint); },
+    onStatus: (status) => {
+      if (!isEncryptedServer()) return;
+      if (hasServerKey() && status !== 'unavailable') return;
+      state.e2ee.status = status;
+      updateEncryptionUi();
+      if (status === 'unavailable' && !hasServerKey()) {
+        toast(t('server.e2eeUnavailable'), 'error', 5200);
+      }
+    }
+  });
+  if (!hasServerKey()) state.keyExchange.requestKey();
+}
+
+async function acceptExchangedKey(rawKey, fingerprint) {
+  if (!isEncryptedServer()) return;
+  if (state.e2ee.kid && fingerprint && fingerprint !== state.e2ee.kid) return;
+  try {
+    const key = await importE2eeKey(rawKey);
+    state.e2ee.raw = rawKey;
+    state.e2ee.key = key;
+    state.e2ee.kid = fingerprint || state.e2ee.kid;
+    state.e2ee.status = 'unlocked';
+    saveServerKey(state.serverId, rawKey);
+    clearDecryptedAttachmentCache();
+    updateEncryptionUi();
+    renderEncryptionSettings();
+    if (state.messages.length) {
+      await decryptMessages(state.messages);
+      renderMessages();
+    }
+    toast(t('server.e2eeUnlocked'), 'info', 3200);
+  } catch {
+    state.e2ee.status = 'error';
+    updateEncryptionUi();
+  }
+}
+
+async function decryptMessages(messages) {
+  if (!Array.isArray(messages) || !messages.length) return messages;
+  await Promise.all(messages.map((message) => decryptMessage(message)));
+  return messages;
+}
+
+async function decryptMessage(message) {
+  if (!message || typeof message !== 'object') return message;
+  const key = state.e2ee.key;
+  const serverId = state.serverId;
+  if (!key) return message;
+  const tasks = [];
+  if (message.e2ee) {
+    delete message.e2eeError;
+    tasks.push((async () => {
+      try { message.text = await decryptText(key, message.e2ee, { serverId }); }
+      catch { message.text = ''; message.e2eeError = true; }
+    })());
+  }
+  if (message.replyTo?.e2ee) {
+    tasks.push((async () => {
+      try { message.replyTo.text = await decryptText(key, message.replyTo.e2ee, { serverId }); }
+      catch { message.replyTo.e2eeError = true; }
+    })());
+  }
+  if (message.forwardedFrom?.e2ee) {
+    tasks.push((async () => {
+      try { message.forwardedFrom.text = await decryptText(key, message.forwardedFrom.e2ee, { serverId }); }
+      catch { message.forwardedFrom.e2eeError = true; }
+    })());
+  }
+  await Promise.all(tasks);
+  return message;
+}
+
+async function encryptOutgoingText(text) {
+  if (!hasServerKey()) {
+    openKeyDialog();
+    toast(t('server.e2eeNeedKey'), 'error', 3600);
+    state.keyExchange?.requestKey?.();
+    return null;
+  }
+  try {
+    return await encryptText(state.e2ee.key, String(text).slice(0, 2000), {
+      serverId: state.serverId, kid: state.e2ee.kid
+    });
+  } catch {
+    toast(t('server.e2eeFailed'), 'error', 3600);
+    return null;
+  }
+}
+
+function e2eeStatusLabel() {
+  if (!e2eeSupported()) return t('server.e2eeUnsupported');
+  if (!isEncryptedServer()) return t('server.e2eeOff');
+  if (hasServerKey()) return t('server.e2eeOnUnlocked');
+  if (state.e2ee.status === 'requesting') return t('server.e2eeRequesting');
+  if (state.e2ee.status === 'mismatch') return t('server.e2eeMismatch');
+  if (state.e2ee.status === 'unavailable' || state.e2ee.status === 'timeout') return t('server.e2eeUnavailable');
+  if (state.e2ee.status === 'unsupported') return t('server.e2eeUnsupported');
+  if (state.e2ee.status === 'error') return t('server.e2eeWrongKey');
+  return t('server.e2eeOnLocked');
+}
+
+function updateEncryptionUi() {
+  const chip = els.e2eeChip;
+  if (chip) {
+    if (!isEncryptedServer()) {
+      chip.hidden = true;
+    } else {
+      const unlocked = hasServerKey();
+      chip.hidden = false;
+      chip.classList.toggle('is-unlocked', unlocked);
+      chip.classList.toggle('is-locked', !unlocked);
+      chip.replaceChildren(
+        icon('i-lock'),
+        el('span', '', unlocked ? t('server.e2eeChip') : t('server.e2eeChipLocked'))
+      );
+      chip.title = unlocked ? t('server.e2eeUnlocked') : t('server.e2eeNeedKey');
+      chip.setAttribute('aria-label', chip.title);
+      chip.setAttribute('aria-pressed', String(unlocked));
+    }
+  }
+  refreshKeyDialog();
+}
+
+function renderEncryptionSettings() {
+  const section = els.e2eeSettings;
+  if (!section) return;
+  if (!state.server || !hasPermission('manage_settings')) {
+    section.hidden = true;
+    return;
+  }
+  section.hidden = false;
+  const enabled = isEncryptedServer();
+  const unlocked = hasServerKey();
+  if (els.e2eeSettingsTitle) els.e2eeSettingsTitle.textContent = t('server.e2eeTitle');
+  if (els.e2eeSettingsStatus) els.e2eeSettingsStatus.textContent = e2eeStatusLabel();
+  if (els.e2eeFingerprint) {
+    if (enabled && state.e2ee.kid) {
+      els.e2eeFingerprint.hidden = false;
+      els.e2eeFingerprint.textContent = `${t('server.e2eeFingerprint')} ${state.e2ee.kid}`;
+    } else {
+      els.e2eeFingerprint.hidden = true;
+      els.e2eeFingerprint.textContent = '';
+    }
+  }
+  if (els.e2eeEnable) {
+    els.e2eeEnable.hidden = enabled;
+    els.e2eeEnable.disabled = !e2eeSupported();
+    els.e2eeEnable.textContent = t('server.e2eeEnable');
+  }
+  if (els.e2eeManage) {
+    els.e2eeManage.hidden = !enabled;
+    els.e2eeManage.textContent = unlocked ? t('server.e2eeManage') : t('server.e2eeUnlock');
+  }
+  if (els.e2eeNote) {
+    els.e2eeNote.textContent = enabled
+      ? t('server.e2eeNoteOn')
+      : t('server.e2eeNoteOff');
+  }
+}
+
+async function enableServerEncryption() {
+  if (!state.server || !hasPermission('manage_settings')) return;
+  if (!e2eeSupported()) { toast(t('server.e2eeUnsupported'), 'error', 4200); return; }
+  if (!window.confirm(t('server.e2eeEnableConfirm'))) return;
+  if (els.e2eeEnable) els.e2eeEnable.disabled = true;
+  const previousKey = loadServerKey(state.serverId);
+  let rawKey = state.e2ee.raw || previousKey || generateKeyRaw();
+  try {
+    const kid = await keyFingerprint(rawKey);
+    // Save locally before the request so the broadcast event can find it.
+    saveServerKey(state.serverId, rawKey);
+    const response = await fetch(`/api/servers/${encodeURIComponent(state.serverId)}/e2ee`, {
+      method: 'POST',
+      headers: { 'Content-Type': 'application/json', ...authHeaders() },
+      body: JSON.stringify({ deviceId: state.deviceId, enabled: true, kid, sessionToken: state.sessionToken })
+    });
+    const data = await response.json().catch(() => ({}));
+    if (!response.ok || !data.server) throw new Error(data.error || 'e2ee-enable-failed');
+    state.server = data.server;
+    await setupServerEncryption(state.server);
+    ensureKeyExchange();
+    applyServerUi();
+    await decryptMessages(state.messages);
+    renderMessages();
+    toast(t('server.e2eeEnabled'), 'info', 3600);
+  } catch {
+    if (!previousKey) clearServerKey(state.serverId);
+    rawKey = '';
+    toast(t('server.e2eeEnableFailed'), 'error', 4200);
+  } finally {
+    if (els.e2eeEnable) els.e2eeEnable.disabled = false;
+    renderEncryptionSettings();
+  }
+}
+
+async function requestServerKey() {
+  if (!isEncryptedServer()) return;
+  if (!E2eeKeyExchange.available() || !state.socket) {
+    toast(t('server.e2eeUnavailable'), 'error', 4200);
+    return;
+  }
+  ensureKeyExchange();
+  state.keyExchange?.requestKey?.();
+  toast(t('server.e2eeRequesting'), 'info', 2600);
+  updateEncryptionUi();
+}
+
+async function unlockServerWithKey(value) {
+  const parsed = parseKeyInput(value);
+  if (!parsed) return { ok: false, error: 'invalid' };
+  if (parsed.serverId && parsed.serverId !== state.serverId) return { ok: false, error: 'server' };
+  let fingerprint;
+  try { fingerprint = await keyFingerprint(parsed.key); } catch { return { ok: false, error: 'invalid' }; }
+  if (state.e2ee.kid && fingerprint !== state.e2ee.kid) return { ok: false, error: 'wrong' };
+  let key;
+  try { key = await importE2eeKey(parsed.key); } catch { return { ok: false, error: 'invalid' }; }
+  state.e2ee.raw = parsed.key;
+  state.e2ee.key = key;
+  state.e2ee.kid = fingerprint || state.e2ee.kid;
+  state.e2ee.status = 'unlocked';
+  saveServerKey(state.serverId, parsed.key);
+  clearDecryptedAttachmentCache();
+  updateEncryptionUi();
+  renderEncryptionSettings();
+  if (state.messages.length) {
+    await decryptMessages(state.messages);
+    renderMessages();
+  }
+  return { ok: true };
+}
+
+function closeKeyDialog() {
+  if (!state.keyDialog) return;
+  const dialog = state.keyDialog;
+  state.keyDialog = null;
+  try { if (dialog.open) dialog.close(); } catch { /* ignore */ }
+  dialog.remove();
+}
+
+function refreshKeyDialog() {
+  const dialog = state.keyDialog;
+  if (!dialog) return;
+  if (!isEncryptedServer()) { closeKeyDialog(); return; }
+  const unlocked = hasServerKey();
+  const status = dialog.querySelector('[data-key-status]');
+  if (status) status.textContent = e2eeStatusLabel();
+  const fingerprint = dialog.querySelector('[data-key-fingerprint]');
+  if (fingerprint) {
+    if (state.e2ee.kid) {
+      fingerprint.hidden = false;
+      fingerprint.textContent = `${t('server.e2eeFingerprint')} ${state.e2ee.kid}`;
+    } else {
+      fingerprint.hidden = true;
+    }
+  }
+  const field = dialog.querySelector('[data-key-field]');
+  if (field) field.hidden = unlocked;
+  const unlockBtn = dialog.querySelector('[data-key-unlock]');
+  if (unlockBtn) unlockBtn.hidden = unlocked;
+  const requestBtn = dialog.querySelector('[data-key-request]');
+  if (requestBtn) requestBtn.hidden = unlocked || !E2eeKeyExchange.available();
+  const copyKey = dialog.querySelector('[data-key-copy]');
+  if (copyKey) copyKey.hidden = !unlocked;
+  const note = dialog.querySelector('[data-key-note]');
+  if (note) note.textContent = unlocked ? t('server.e2eeDialogUnlockedNote') : t('server.e2eeDialogLockedNote');
+}
+
+function openKeyDialog() {
+  if (state.keyDialog) { refreshKeyDialog(); return; }
+  if (!state.server) return;
+  if (!isEncryptedServer()) {
+    toast(t('server.e2eeOff'), 'info', 3200);
+    return;
+  }
+
+  const dialog = el('dialog', 'server-key-dialog');
+  dialog.setAttribute('aria-labelledby', 'server-key-title');
+  const title = el('h2', '', t('server.e2eeKeyTitle'));
+  title.id = 'server-key-title';
+  const status = el('p', 'server-key-status');
+  status.dataset.keyStatus = '';
+  const fingerprint = el('code', 'server-key-fingerprint');
+  fingerprint.dataset.keyFingerprint = '';
+  fingerprint.hidden = true;
+  const note = el('p', 'server-key-note');
+  note.dataset.keyNote = '';
+
+  const field = el('div', 'server-key-field');
+  field.dataset.keyField = '';
+  const label = el('label', 'server-key-label', t('server.e2eeKeyLabel'));
+  const input = el('input', 'server-key-input');
+  input.type = 'text';
+  input.autocomplete = 'off';
+  input.spellcheck = false;
+  input.placeholder = t('server.e2eeKeyPlaceholder');
+  input.setAttribute('aria-label', t('server.e2eeKeyLabel'));
+  label.append(input);
+  const error = el('p', 'server-key-error');
+  error.setAttribute('role', 'alert');
+  error.hidden = true;
+  field.append(label, error);
+
+  const actions = el('div', 'server-key-actions');
+  const unlockBtn = el('button', 'btn btn-primary btn-sm', t('server.e2eeUnlock'));
+  unlockBtn.type = 'button'; unlockBtn.dataset.keyUnlock = '';
+  const requestBtn = el('button', 'btn btn-quiet btn-sm', t('server.e2eeRequest'));
+  requestBtn.type = 'button'; requestBtn.dataset.keyRequest = '';
+  const copyKey = el('button', 'btn btn-quiet btn-sm', t('server.e2eeCopyKey'));
+  copyKey.type = 'button'; copyKey.dataset.keyCopy = '';
+  const copyInvite = el('button', 'btn btn-quiet btn-sm', t('server.e2eeCopyInvite'));
+  copyInvite.type = 'button';
+  const close = el('button', 'btn btn-quiet btn-sm', t('chat.cancel'));
+  close.type = 'button';
+  actions.append(unlockBtn, requestBtn, copyKey, copyInvite, close);
+
+  const showError = (key) => {
+    error.textContent = t(key);
+    error.hidden = false;
+  };
+
+  unlockBtn.addEventListener('click', async () => {
+    error.hidden = true;
+    const result = await unlockServerWithKey(input.value);
+    if (!result.ok) {
+      showError(result.error === 'server' ? 'server.e2eeKeyWrongServer'
+        : result.error === 'wrong' ? 'server.e2eeWrongKey' : 'server.e2eeKeyInvalid');
+      return;
+    }
+    toast(t('server.e2eeUnlocked'), 'info', 3200);
+    closeKeyDialog();
+  });
+  input.addEventListener('keydown', (event) => {
+    if (event.key === 'Enter') { event.preventDefault(); unlockBtn.click(); }
+  });
+  requestBtn.addEventListener('click', () => { void requestServerKey(); });
+  copyKey.addEventListener('click', async () => {
+    if (!hasServerKey()) return;
+    const copied = await copyText(formatKeyCode(state.serverId, state.e2ee.raw));
+    toast(t(copied ? 'server.e2eeKeyCopied' : 'toast.copyFailed'), copied ? 'info' : 'error', 2600);
+  });
+  copyInvite.addEventListener('click', async () => {
+    const copied = await copyText(inviteUrl());
+    toast(t(copied ? 'toast.inviteCopied' : 'toast.copyFailed'), copied ? 'info' : 'error', 2600);
+  });
+  close.addEventListener('click', closeKeyDialog);
+  dialog.addEventListener('close', () => {
+    if (state.keyDialog === dialog) state.keyDialog = null;
+    dialog.remove();
+  });
+
+  dialog.append(title, status, fingerprint, note, field, actions);
+  document.body.append(dialog);
+  state.keyDialog = dialog;
+  refreshKeyDialog();
+  dialog.showModal();
+  if (!hasServerKey()) input.focus();
+}
 
 /* ---------------- Chat ---------------- */
 
@@ -1168,6 +1654,7 @@ function createMessageNode(message) {
     const quote = el('div', 'server-message-quote');
     quote.append(el('strong', '', t('server.replyingTo', { name: message.replyTo.authorName || t('chat.guest') })));
     if (message.replyTo.text) quote.append(el('span', '', message.replyTo.text));
+    else if (message.replyTo.e2ee) quote.append(el('span', 'server-e2ee-locked-text', t('server.e2eeLockedMessage')));
     bubble.append(quote);
   }
   if (message.forwardedFrom) {
@@ -1180,12 +1667,17 @@ function createMessageNode(message) {
       const forwardedText = el('p', 'message-text');
       renderMessageText(forwardedText, message.forwardedFrom.text);
       bubble.append(forwardedText);
+    } else if (message.forwardedFrom.e2ee) {
+      bubble.append(el('p', 'message-text server-e2ee-locked-text', t('server.e2eeLockedMessage')));
     }
   }
   if (message.text) {
     const p = el('p', 'message-text');
     renderMessageText(p, message.text);
     bubble.append(p);
+  } else if (message.e2ee) {
+    bubble.append(el('p', 'message-text server-e2ee-locked-text',
+      message.e2eeError ? t('server.e2eeWrongKey') : t('server.e2eeLockedMessage')));
   }
   const att = renderAttachment(message.attachment || message.forwardedFrom?.attachment);
   if (att) bubble.append(att);
@@ -1327,16 +1819,13 @@ function renderMessageText(container, text) {
 }
 
 function safeAttachmentUrl(url) {
-  return typeof url === 'string' && url.startsWith('/uploads/server-') && !url.includes('..') ? url : null;
+  if (typeof url !== 'string') return null;
+  if (url.startsWith('blob:')) return url;
+  return url.startsWith('/uploads/server-') && !url.includes('..') ? url : null;
 }
 
-function renderAttachment(attachment) {
-  const url = safeAttachmentUrl(attachment?.url);
-  if (!url) return null;
-  const name = String(attachment.name || t('upload.file'));
-  const mime = String(attachment.mime || '');
-  if (mime.startsWith('image/')) {
-    const wrap = el('span', 'message-attachment');
+function buildAttachmentContent({ url, name, mime, size }) {
+  if (String(mime || '').startsWith('image/')) {
     const button = el('button', 'message-image');
     button.type = 'button';
     button.dataset.imageUrl = url;
@@ -1345,17 +1834,117 @@ function renderAttachment(attachment) {
     const img = document.createElement('img');
     img.src = url; img.alt = name; img.loading = 'lazy'; img.decoding = 'async';
     button.append(img);
-    wrap.append(button);
-    return wrap;
+    return button;
   }
-  const wrap = el('div', 'message-attachment');
   const card = el('a', 'file-card');
   card.href = url; card.download = name;
   card.append(icon('i-file'), el('span', 'file-card-text'));
   const text = card.lastChild;
-  text.append(el('span', 'file-card-name', name), el('span', 'file-card-size', formatBytes(attachment.size) || t('upload.download')));
-  wrap.append(card);
+  text.append(el('span', 'file-card-name', name), el('span', 'file-card-size', formatBytes(size) || t('upload.download')));
+  return card;
+}
+
+function renderAttachment(attachment) {
+  const url = safeAttachmentUrl(attachment?.url);
+  if (!url) return null;
+  if (attachment.e2ee) {
+    const wrap = el('span', 'message-attachment message-attachment-encrypted');
+    const placeholder = el('button', 'message-e2ee-placeholder');
+    placeholder.type = 'button';
+    placeholder.append(icon('i-lock'), el('span', '', hasServerKey() ? t('server.e2eeDecrypting') : t('server.e2eeLockedAttachment')));
+    if (!hasServerKey()) {
+      placeholder.title = t('server.e2eeNeedKey');
+      placeholder.addEventListener('click', () => openKeyDialog());
+    } else {
+      placeholder.disabled = true;
+    }
+    wrap.append(placeholder);
+    void hydrateEncryptedAttachment(attachment, wrap);
+    return wrap;
+  }
+  const wrap = el('span', 'message-attachment');
+  wrap.append(buildAttachmentContent({
+    url,
+    name: String(attachment.name || t('upload.file')),
+    mime: String(attachment.mime || ''),
+    size: attachment.size
+  }));
   return wrap;
+}
+
+async function hydrateEncryptedAttachment(attachment, wrap) {
+  let result;
+  try {
+    result = await decryptAttachment(attachment);
+  } catch {
+    result = { error: true };
+  }
+  if (!wrap.isConnected) return;
+  if (result.locked) {
+    const placeholder = el('button', 'message-e2ee-placeholder is-locked');
+    placeholder.type = 'button';
+    placeholder.append(icon('i-lock'), el('span', '', t('server.e2eeLockedAttachment')));
+    placeholder.title = t('server.e2eeNeedKey');
+    placeholder.addEventListener('click', () => openKeyDialog());
+    wrap.replaceChildren(placeholder);
+    return;
+  }
+  if (result.error) {
+    wrap.replaceChildren(el('span', 'message-e2ee-placeholder is-error', t('server.e2eeWrongKey')));
+    return;
+  }
+  wrap.replaceChildren(buildAttachmentContent(result));
+}
+
+function decryptAttachment(attachment) {
+  if (!attachment?.e2ee) {
+    return Promise.resolve({
+      url: attachment?.url || '',
+      name: String(attachment?.name || t('upload.file')),
+      mime: String(attachment?.mime || ''),
+      size: attachment?.size
+    });
+  }
+  if (!hasServerKey()) return Promise.resolve({ locked: true });
+  const key = state.e2ee.key;
+  const cacheKey = `${attachment.url}|${attachment.e2ee.fileIv}|${state.e2ee.kid}`;
+  const cached = state.decryptedAttachments.get(cacheKey);
+  if (cached) return cached;
+  const task = (async () => {
+    const response = await fetch(attachment.url, { cache: 'no-store' });
+    if (!response.ok) throw new Error('attachment-fetch-failed');
+    const ciphertext = await response.arrayBuffer();
+    const [meta, plain] = await Promise.all([
+      decryptAttachmentMeta(key, attachment.e2ee.meta, { serverId: state.serverId }),
+      decryptFileBytes(key, ciphertext, { serverId: state.serverId, fileIv: attachment.e2ee.fileIv })
+    ]);
+    const blob = new Blob([plain], { type: meta.mime || 'application/octet-stream' });
+    return { url: URL.createObjectURL(blob), name: meta.name, mime: meta.mime, size: meta.size };
+  })();
+  state.decryptedAttachments.set(cacheKey, task);
+  task.catch(() => state.decryptedAttachments.delete(cacheKey));
+  trimDecryptedAttachmentCache();
+  return task;
+}
+
+function trimDecryptedAttachmentCache() {
+  const map = state.decryptedAttachments;
+  while (map.size > 80) {
+    const [key, task] = map.entries().next().value;
+    map.delete(key);
+    task.then((result) => {
+      if (result?.url?.startsWith('blob:')) URL.revokeObjectURL(result.url);
+    }).catch(() => {});
+  }
+}
+
+function clearDecryptedAttachmentCache() {
+  for (const task of state.decryptedAttachments.values()) {
+    task.then((result) => {
+      if (result?.url?.startsWith('blob:')) URL.revokeObjectURL(result.url);
+    }).catch(() => {});
+  }
+  state.decryptedAttachments.clear();
 }
 
 function handleMessagesClick(event) {
@@ -1405,13 +1994,30 @@ async function sendFromComposer() {
   try { sessionStorage.removeItem(draftKey()); } catch { /* ignore */ }
   autosize();
   stopTyping();
-  const response = await emitAck('server:chat:send', {
+  let outboundText = text.slice(0, 2000);
+  let e2ee = null;
+  if (isEncryptedServer()) {
+    e2ee = await encryptOutgoingText(text);
+    if (!e2ee) {
+      // Keep the draft so nothing is lost while the user unlocks the server.
+      els.messageInput.value = text;
+      autosize();
+      return;
+    }
+    outboundText = '';
+  }
+  const payload = {
     channelId: state.channelId,
-    text: text.slice(0, 2000),
+    text: outboundText,
     replyToId: state.replyTo?.id || ''
-  });
+  };
+  if (e2ee) payload.e2ee = e2ee;
+  const response = await emitAck('server:chat:send', payload);
   if (!response?.ok) {
-    toast(t(response?.error === 'spam' ? 'error.spam' : 'error.sendFailed'), 'error', 4200);
+    const errorKey = response?.error === 'spam' ? 'error.spam'
+      : response?.error === 'encryption-required' ? 'error.encryptionRequired'
+        : 'error.sendFailed';
+    toast(t(errorKey), 'error', 4200);
     els.messageInput.value = text;
     autosize();
   } else {
@@ -1429,11 +2035,16 @@ function showLocalChatNotice(text) {
 
 function setReplyTarget(message) {
   state.replyTo = message;
+  const quoted = message.text || message.forwardedFrom?.text;
   els.replyText.textContent = t('server.replyingTo', {
     name: message.authorName || t('chat.guest')
-  }) + (message.text || message.forwardedFrom?.text ? ` — ${message.text || message.forwardedFrom.text}` : '');
+  }) + (quoted ? ` — ${quoted}` : (isEncryptedMessage(message) ? ` — ${t('server.e2eeLockedMessage')}` : ''));
   els.replyPreview.hidden = false;
   els.messageInput.focus();
+}
+
+function isEncryptedMessage(message) {
+  return Boolean(message?.e2ee || message?.forwardedFrom?.e2ee || message?.replyTo?.e2ee);
 }
 
 function clearReply() {
@@ -1489,6 +2100,7 @@ function openForwardDialog(message) {
 async function editMessage(messageId) {
   const message = state.messages.find((m) => m.id === messageId);
   if (!message) return;
+  if (message.e2ee && !hasServerKey()) { openKeyDialog(); return; }
   const node = [...els.messages.querySelectorAll('.message')].find((n) => n.dataset.messageId === messageId);
   const bubble = node && $('.message-bubble', node);
   if (!bubble) return;
@@ -1505,9 +2117,24 @@ async function editMessage(messageId) {
   save.addEventListener('click', async () => {
     const text = textarea.value.trim();
     if (!text) return;
-    const response = await emitAck('server:chat:edit', { channelId: state.channelId, messageId, text });
-    if (!response?.ok) { toast(t('chat.editFailed'), 'error', 3600); finish(); return; }
+    let e2ee = null;
+    if (isEncryptedServer()) {
+      e2ee = await encryptOutgoingText(text);
+      if (!e2ee) return;
+    }
+    const payload = { channelId: state.channelId, messageId, text: e2ee ? '' : text };
+    if (e2ee) payload.e2ee = e2ee;
+    const response = await emitAck('server:chat:edit', payload);
+    if (!response?.ok) {
+      const key = response?.error === 'encryption-required' ? 'error.encryptionRequired' : 'chat.editFailed';
+      toast(t(key), 'error', 3600);
+      finish();
+      return;
+    }
     message.text = text;
+    if (e2ee) message.e2ee = e2ee;
+    else delete message.e2ee;
+    message.e2eeLocked = false;
     message.editedAt = Date.now();
     finish();
   });
@@ -1544,17 +2171,37 @@ async function uploadFile(file) {
   const allowed = new Set(['.png', '.jpg', '.jpeg', '.gif', '.webp', '.avif', '.pdf', '.txt', '.md', '.csv', '.zip']);
   if (!allowed.has(ext)) { toast(t('upload.unsupported'), 'error', 4200); return; }
   if (file.size > 8 * 1024 * 1024) { toast(t('upload.tooLarge'), 'error', 4200); return; }
+  if (isEncryptedServer() && !hasServerKey()) {
+    openKeyDialog();
+    toast(t('server.e2eeNeedKey'), 'error', 4200);
+    return;
+  }
   showHint(t('upload.uploading', { name: file.name }));
   const controller = new AbortController();
   const timeout = setTimeout(() => controller.abort(), 20000);
   try {
+    let uploadBlob = file;
+    let attachmentCrypto = null;
+    if (isEncryptedServer()) {
+      const bytes = await file.arrayBuffer();
+      const { fileIv, ciphertext } = await encryptFileBytes(state.e2ee.key, bytes, { serverId: state.serverId });
+      if (ciphertext.byteLength > 8 * 1024 * 1024) { toast(t('upload.tooLarge'), 'error', 4200); return; }
+      const meta = await encryptAttachmentMeta(state.e2ee.key, {
+        name: file.name, mime: file.type || 'application/octet-stream', size: file.size
+      }, { serverId: state.serverId, kid: state.e2ee.kid });
+      attachmentCrypto = {
+        v: 1, alg: 'A256GCM', kid: state.e2ee.kid, fileIv, meta
+      };
+      uploadBlob = new File([ciphertext], 'encrypted.bin', { type: 'application/octet-stream' });
+    }
     const body = new FormData();
-    body.append('file', file);
+    body.append('file', uploadBlob, uploadBlob.name || 'file');
     body.append('channelId', channelAtStart);
     body.append('deviceId', state.deviceId);
     // channelId in the query too: multer parses the body after the
     // server auth check, so the server needs it from the query upfront.
-    const url = `/api/servers/${encodeURIComponent(state.serverId)}/upload?deviceId=${encodeURIComponent(state.deviceId)}&channelId=${encodeURIComponent(channelAtStart)}`;
+    const e2eeQuery = attachmentCrypto ? '&e2ee=1' : '';
+    const url = `/api/servers/${encodeURIComponent(state.serverId)}/upload?deviceId=${encodeURIComponent(state.deviceId)}&channelId=${encodeURIComponent(channelAtStart)}${e2eeQuery}`;
     const res = await fetch(url, { method: 'POST', headers: { ...authHeaders() }, body, signal: controller.signal });
     const data = await res.json().catch(() => ({}));
     if (!res.ok) {
@@ -1564,13 +2211,17 @@ async function uploadFile(file) {
       else if (err === 'upload-quota-exceeded') toast(t('upload.quota'), 'error', 4200);
       else if (err === 'not-member') toast(t('server.notMember'), 'error', 4200);
       else if (err === 'channel-not-found') toast(t('server.noChannels'), 'error', 4200);
+      else if (err === 'encryption-required') { openKeyDialog(); toast(t('error.encryptionRequired'), 'error', 4200); }
       else toast(t('upload.failed'), 'error', 4200);
       return;
     }
     // Send into the channel the upload started in, even if the user
     // switched channels while it was uploading.
     const targetChannel = channelAtStart;
-    const response = await emitAck('server:chat:send', { channelId: targetChannel, text: '', attachment: data });
+    const attachment = attachmentCrypto
+      ? { url: data.url, name: data.name || 'Encrypted file', size: data.size, mime: data.mime, e2ee: attachmentCrypto }
+      : data;
+    const response = await emitAck('server:chat:send', { channelId: targetChannel, text: '', attachment });
     if (!response?.ok) throw new Error('send-failed');
     if (targetChannel === state.channelId) {
       // The socket relay only echoes to the current channel view; the
@@ -2230,20 +2881,33 @@ async function kickMember(member, name) {
 function bindSocketEvents(socket) {
   socket.on('server:chat:message', (message) => {
     if (!message?.id) return;
-    maybeNotifyMention(message);
-    if (message.channelId !== state.channelId) return;
-    state.messages.push(message);
-    removeEmptyChatState();
-    els.messages.append(createMessageNode(message));
-    scrollLatest('smooth');
-    if (getSoundsEnabled() && !message.isOwn) playSound('message');
+    // Messages arrive in order; decrypt/notify/render in one queue so a burst
+    // of encrypted messages never renders out of order.
+    state.messageQueue = state.messageQueue
+      .then(() => handleIncomingServerMessage(message))
+      .catch((error) => console.error('server message handling failed', error));
   });
-  socket.on('server:chat:edited', ({ messageId, text, editedAt } = {}) => {
-    const message = state.messages.find((m) => m.id === messageId);
-    if (!message) return;
-    message.text = text; message.editedAt = editedAt;
-    const node = [...els.messages.querySelectorAll('.message')].find((n) => n.dataset.messageId === messageId);
-    node?.replaceWith(createMessageNode(message));
+  socket.on('server:chat:edited', (payload = {}) => {
+    state.messageQueue = state.messageQueue
+      .then(() => handleEditedServerMessage(payload))
+      .catch((error) => console.error('server edit handling failed', error));
+  });
+  socket.on('server:e2ee:enabled', ({ enabled, kid } = {}) => {
+    if (!state.server) return;
+    state.server.e2ee = { enabled: enabled === true, kid: String(kid || '') };
+    state.messageQueue = state.messageQueue
+      .then(async () => {
+        await setupServerEncryption(state.server);
+        ensureKeyExchange();
+        updateEncryptionUi();
+        renderEncryptionSettings();
+        if (state.messages.length) {
+          await decryptMessages(state.messages);
+          renderMessages();
+        }
+        if (enabled) toast(t('server.e2eeEnabledNotice'), 'info', 3600);
+      })
+      .catch((error) => console.error('server e2ee update failed', error));
   });
   socket.on('server:chat:deleted', ({ messageId } = {}) => {
     state.messages = state.messages.filter((m) => m.id !== messageId);
@@ -2387,6 +3051,33 @@ function bindSocketEvents(socket) {
     toast(t('server.deletedNotice'), 'error', 4200);
     setTimeout(() => { window.location.href = '/'; }, 1200);
   });
+}
+
+async function handleIncomingServerMessage(message) {
+  await decryptMessage(message);
+  maybeNotifyMention(message);
+  if (message.channelId !== state.channelId) return;
+  state.messages.push(message);
+  removeEmptyChatState();
+  els.messages.append(createMessageNode(message));
+  scrollLatest('smooth');
+  if (getSoundsEnabled() && !message.isOwn) playSound('message');
+}
+
+async function handleEditedServerMessage({ messageId, text, e2ee, editedAt } = {}) {
+  const message = state.messages.find((m) => m.id === messageId);
+  if (!message) return;
+  if (e2ee) {
+    message.e2ee = e2ee;
+    message.text = '';
+    await decryptMessage(message);
+  } else {
+    delete message.e2ee;
+    message.text = text;
+  }
+  message.editedAt = editedAt;
+  const node = [...els.messages.querySelectorAll('.message')].find((n) => n.dataset.messageId === messageId);
+  node?.replaceWith(createMessageNode(message));
 }
 
 function maybeNotifyMention(message) {
@@ -2742,6 +3433,24 @@ function showError(key) {
   else { els.joinError.textContent = ''; els.joinError.hidden = true; }
 }
 function setBusy(busy) { els.joinBtn.disabled = busy; }
+async function copyText(value) {
+  try {
+    await navigator.clipboard.writeText(value);
+    return true;
+  } catch {
+    // A34 fallback for non-secure contexts.
+    try {
+      const ta = document.createElement('textarea');
+      ta.value = value; ta.style.position = 'fixed'; ta.style.opacity = '0';
+      document.body.append(ta); ta.select();
+      const ok = document.execCommand('copy');
+      ta.remove();
+      return ok;
+    } catch {
+      return false;
+    }
+  }
+}
 function toast(message, variant = 'info', timeout = 3200) {
   if (!els.toasts || !message) return;
   while (els.toasts.children.length >= 3) els.toasts.firstChild?.remove();

@@ -26,12 +26,17 @@ import {
 } from './constants.js';
 import { hashValue, cleanDeviceId, stripInvisible, spamScore, activeBans } from './security.js';
 import { isValidServerId, isValidChannelId } from './servers.js';
+import { cleanAttachmentCrypto, cleanE2eeEnvelope } from './e2ee.js';
 
 const RATE_WINDOW_MS = 5000;
 const RATE_MAX = 12;
 const REACTION_RATE_MAX = 24;
 const TYPING_RATE_MAX = 40;
 const PRESENCE_RATE_MAX = 60;
+// WebRTC key-exchange relay caps. The server only forwards opaque SDP/ICE.
+const E2EE_SIGNAL_RATE_MAX = 80;
+const E2EE_SDP_MAX_BYTES = 64 * 1024;
+const E2EE_ICE_MAX_BYTES = 4 * 1024;
 
 const channelFor = (code) => `room:${code}`;
 
@@ -928,7 +933,14 @@ export function attachRealtime(io, { rooms, servers, sessions = null, maxPartici
       const name = String(raw.name ?? 'File').replace(/[\u0000-\u001f\u007f]/g, '').trim().slice(0, 120) || 'File';
       const size = Number(raw.size);
       if (!Number.isFinite(size) || size < 0 || size > MAX_UPLOAD_BYTES) return null;
-      return { url, name, size, mime: String(raw.mime ?? 'application/octet-stream').slice(0, 100) };
+      const e2ee = cleanAttachmentCrypto(raw.e2ee);
+      return {
+        url,
+        name,
+        size,
+        mime: String(raw.mime ?? 'application/octet-stream').slice(0, 100),
+        ...(e2ee ? { e2ee } : {})
+      };
     }
 
     socket.on('server:join', async (payload = {}, ack) => {
@@ -1036,6 +1048,76 @@ export function attachRealtime(io, { rooms, servers, sessions = null, maxPartici
       }
     });
 
+    /* E2EE key exchange relay: browsers use these to discover a key holder
+       and to trade WebRTC offers/answers/ICE over the existing socket. The
+       server only forwards opaque signalling; the AES key itself travels
+       exclusively over the peer-to-peer Data Channel. */
+    function validE2eePeer() {
+      if (!servers || !serverMembership) return null;
+      const fresh = servers.get(serverMembership.server.id);
+      if (!fresh) return null;
+      serverMembership.server = fresh;
+      if (!servers.isMember(fresh, serverMembership.deviceId)) return null;
+      if (servers.isBanned(fresh, serverMembership.deviceId)) return null;
+      return fresh;
+    }
+
+    socket.on('server:e2ee:need', (payload = {}, ack) => {
+      if (!allowRateFor(socket, 'e2eeNeedRate', 10)) return safeAck(ack, { ok: false, error: 'rate-limited' });
+      const fresh = validE2eePeer();
+      if (!fresh) return safeAck(ack, { ok: false, error: 'not-in-server' });
+      // Ask any online member who holds the group key to offer it.
+      socket.to(serverChannelFor(fresh.id)).emit('server:e2ee:need', {
+        from: socket.id,
+        kid: String(payload.kid ?? '').slice(0, 64)
+      });
+      safeAck(ack, { ok: true });
+    });
+
+    socket.on('server:e2ee:hello', (payload = {}, ack) => {
+      if (!allowRateFor(socket, 'e2eeSignalRate', E2EE_SIGNAL_RATE_MAX)) return safeAck(ack, { ok: false, error: 'rate-limited' });
+      const fresh = validE2eePeer();
+      if (!fresh) return safeAck(ack, { ok: false, error: 'not-in-server' });
+      const to = String(payload.to ?? '');
+      const target = to ? io.sockets.sockets.get(to) : null;
+      if (!target || target.id === socket.id || target.data.serverId !== fresh.id) {
+        return safeAck(ack, { ok: false, error: 'peer-not-found' });
+      }
+      target.emit('server:e2ee:hello', {
+        from: socket.id,
+        kid: String(payload.kid ?? '').slice(0, 64)
+      });
+      safeAck(ack, { ok: true });
+    });
+
+    socket.on('server:e2ee:signal', (payload = {}, ack) => {
+      if (!allowRateFor(socket, 'e2eeSignalRate', E2EE_SIGNAL_RATE_MAX)) return safeAck(ack, { ok: false, error: 'rate-limited' });
+      const fresh = validE2eePeer();
+      if (!fresh) return safeAck(ack, { ok: false, error: 'not-in-server' });
+      const to = String(payload.to ?? '');
+      const target = to ? io.sockets.sockets.get(to) : null;
+      if (!target || target.id === socket.id || target.data.serverId !== fresh.id) {
+        return safeAck(ack, { ok: false, error: 'peer-not-found' });
+      }
+      const kind = String(payload.kind ?? '');
+      if (kind !== 'offer' && kind !== 'answer' && kind !== 'ice') {
+        return safeAck(ack, { ok: false, error: 'invalid-signal' });
+      }
+      const data = payload.data;
+      if (!data || typeof data !== 'object' || Array.isArray(data)) {
+        return safeAck(ack, { ok: false, error: 'invalid-signal' });
+      }
+      // SDP is a few KB; candidates are tiny. Never relay unbounded blobs.
+      const maxBytes = kind === 'ice' ? E2EE_ICE_MAX_BYTES : E2EE_SDP_MAX_BYTES;
+      let encoded;
+      try { encoded = JSON.stringify(data); } catch { encoded = null; }
+      if (!encoded || Buffer.byteLength(encoded) > maxBytes) {
+        return safeAck(ack, { ok: false, error: 'invalid-signal' });
+      }
+      target.emit('server:e2ee:signal', { from: socket.id, kind, data });
+      safeAck(ack, { ok: true });
+    });
+
     socket.on('server:chat:send', async (payload = {}, ack) => {
       if (!servers || !serverMembership) return safeAck(ack, { ok: false, error: 'not-in-server' });
       if (socket.data.mutedUntil && Date.now() < socket.data.mutedUntil) return safeAck(ack, { ok: false, error: 'muted' });
@@ -1050,8 +1132,16 @@ export function attachRealtime(io, { rooms, servers, sessions = null, maxPartici
       const channelId = String(payload.channelId || '');
       const channel = freshServer.channels.find((c) => c.id === channelId && c.type === 'text');
       if (!channel) return safeAck(ack, { ok: false, error: 'channel-not-found' });
-      const text = cleanMessageText(stripInvisible(payload.text));
+      // E2EE messages carry an opaque envelope instead of text. The server
+      // never has the key and cannot inspect the plaintext.
+      const e2ee = cleanE2eeEnvelope(payload.e2ee);
+      const text = e2ee ? '' : cleanMessageText(stripInvisible(payload.text));
       const attachment = cleanServerAttachment(payload.attachment, server.id, channelId);
+      if (freshServer.e2ee?.enabled) {
+        if ((text && !e2ee) || (attachment && !attachment.e2ee) || (!e2ee && !attachment?.e2ee)) {
+          return safeAck(ack, { ok: false, error: 'encryption-required' });
+        }
+      }
       let replyTo = null;
       if (payload.replyToId) {
         let source;
@@ -1062,13 +1152,17 @@ export function attachRealtime(io, { rooms, servers, sessions = null, maxPartici
           return safeAck(ack, { ok: false, error: 'send-failed' });
         }
         if (!source) return safeAck(ack, { ok: false, error: 'message-not-found' });
+        // A forwarded encrypted message carries its ciphertext on
+        // forwardedFrom, not on the wrapper message itself.
+        const sourceE2ee = cleanE2eeEnvelope(source.forwardedFrom?.e2ee || source.e2ee);
         replyTo = {
           messageId: source.id,
           authorName: source.authorName,
-          text: String(source.forwardedFrom?.text ?? source.text).slice(0, 240)
+          text: sourceE2ee ? '' : String(source.forwardedFrom?.text ?? source.text).slice(0, 240),
+          ...(sourceE2ee ? { e2ee: sourceE2ee } : {})
         };
       }
-      if (!text && !attachment) return safeAck(ack, { ok: false, error: 'empty-message' });
+      if (!text && !e2ee && !attachment) return safeAck(ack, { ok: false, error: 'empty-message' });
       if (text.length > MAX_MESSAGE_LENGTH) return safeAck(ack, { ok: false, error: 'message-too-long' });
       const now = Date.now();
       const recent = (socket.data.chatHistory ?? []).filter((t) => now - t < 10_000);
@@ -1094,7 +1188,9 @@ export function attachRealtime(io, { rooms, servers, sessions = null, maxPartici
         socket.data.textHistory = [...(socket.data.textHistory || []).slice(-9), { text: text.toLowerCase().replace(/\s+/g, ' '), at: now }];
       }
       const message = {
-        id: randomUUID(), type: 'text', text, attachment,
+        id: randomUUID(), type: 'text', text,
+        ...(e2ee ? { e2ee } : {}),
+        attachment,
         authorId: participant.id, authorDeviceId: deviceId, authorName: participant.name,
         createdAt: Date.now(), reactions: {}, channelId, replyTo
       };
@@ -1135,6 +1231,19 @@ export function attachRealtime(io, { rooms, servers, sessions = null, maxPartici
           text: source.text,
           attachment: source.attachment
         };
+        // A forward carries the original ciphertext (never a server-side
+        // plaintext copy). The browser decrypts it like any other message.
+        const originE2ee = cleanE2eeEnvelope(
+          source.forwardedFrom ? source.forwardedFrom.e2ee : source.e2ee
+        );
+        if (fresh.e2ee?.enabled) {
+          if (origin.attachment && !cleanAttachmentCrypto(origin.attachment.e2ee)) {
+            return safeAck(ack, { ok: false, error: 'encryption-required' });
+          }
+          if (!originE2ee && !origin.attachment?.e2ee) {
+            return safeAck(ack, { ok: false, error: 'encryption-required' });
+          }
+        }
         const message = {
           id: randomUUID(), type: 'text', text: '', attachment: null,
           authorId: participant.id, authorDeviceId: deviceId, authorName: participant.name,
@@ -1143,7 +1252,8 @@ export function attachRealtime(io, { rooms, servers, sessions = null, maxPartici
             sourceChannelId: source.forwardedFrom?.sourceChannelId || sourceChannelId,
             authorName: String(origin.authorName || 'Guest').slice(0, 32),
             channelName: String(origin.channelName || sourceChannel.name).slice(0, 32),
-            text: String(origin.text || '').slice(0, 1000),
+            text: originE2ee ? '' : String(origin.text || '').slice(0, 1000),
+            ...(originE2ee ? { e2ee: originE2ee } : {}),
             attachment: origin.attachment || null
           }
         };
@@ -1170,14 +1280,24 @@ export function attachRealtime(io, { rooms, servers, sessions = null, maxPartici
         const channelId = String(payload.channelId || '');
         if (!isValidChannelId(channelId)) return safeAck(ack, { ok: false, error: 'channel-not-found' });
         const messageId = String(payload.messageId || '');
-        const text = cleanMessageText(stripInvisible(payload.text));
-        if (!messageId || !text || !channelId) return safeAck(ack, { ok: false, error: 'empty-message' });
+        const e2ee = cleanE2eeEnvelope(payload.e2ee);
+        if (fresh.e2ee?.enabled && !e2ee) return safeAck(ack, { ok: false, error: 'encryption-required' });
+        const text = e2ee ? '' : cleanMessageText(stripInvisible(payload.text));
+        if (!messageId || (!e2ee && !text) || !channelId) return safeAck(ack, { ok: false, error: 'empty-message' });
         if (text.length > MAX_MESSAGE_LENGTH) return safeAck(ack, { ok: false, error: 'message-too-long' });
-        const scored = spamScore(text);
-        if (!scored.ok) return safeAck(ack, { ok: false, error: 'spam' });
-        const updated = await servers.editMessage(fresh.id, channelId, messageId, serverMembership.deviceId, text);
+        if (text) {
+          const scored = spamScore(text);
+          if (!scored.ok) return safeAck(ack, { ok: false, error: 'spam' });
+        }
+        const updated = await servers.editMessage(fresh.id, channelId, messageId, serverMembership.deviceId, text, e2ee);
         if (!updated) return safeAck(ack, { ok: false, error: 'message-not-found' });
-        io.to(serverChannelFor(fresh.id)).emit('server:chat:edited', { channelId, messageId, text: updated.text, editedAt: updated.editedAt });
+        io.to(serverChannelFor(fresh.id)).emit('server:chat:edited', {
+          channelId,
+          messageId,
+          text: updated.text,
+          ...(updated.e2ee ? { e2ee: updated.e2ee } : {}),
+          editedAt: updated.editedAt
+        });
         safeAck(ack, { ok: true });
       } catch (error) {
         console.error('server:chat:edit failed', error);

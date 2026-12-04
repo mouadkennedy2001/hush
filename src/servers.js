@@ -2,6 +2,7 @@ import { randomUUID, randomBytes, timingSafeEqual, createHash } from 'node:crypt
 import { promises as fs } from 'node:fs';
 import path from 'node:path';
 import { CUSTOM_EMOJI_SET, MAX_CUSTOM_SOUNDS_PER_SERVER, MAX_BOARD_AUDIO_BYTES } from './constants.js';
+import { cleanAttachmentCrypto, cleanE2eeEnvelope } from './e2ee.js';
 
 export const MAX_SERVERS = 100;
 export const MAX_SERVERS_PER_DEVICE = 10; // N2: per-user cap instead of only global 100 (A16)
@@ -178,6 +179,14 @@ export function inviteCodesEqual(a, b) {
   return x.length === y.length && timingSafeEqual(x, y);
 }
 
+function normalizeServerE2ee(raw) {
+  const enabled = raw?.enabled === true;
+  const kid = String(raw?.kid ?? '');
+  // The key itself is never stored server-side; only a public fingerprint.
+  if (!enabled || !/^[A-Za-z0-9_-]{8,64}$/.test(kid)) return { enabled: false, kid: '' };
+  return { enabled: true, kid };
+}
+
 function normalizeServer(raw) {
   if (!raw || typeof raw !== 'object' || typeof raw.id !== 'string') return null;
   if (!/^srv_[a-z0-9]{6,20}$/i.test(raw.id)) return null;
@@ -241,6 +250,7 @@ function normalizeServer(raw) {
     iconEmojiId: cleanEmojiId(raw.iconEmojiId),
     iconUrl: cleanIconUrl(raw.iconUrl, raw.id),
     customSounds,
+    e2ee: normalizeServerE2ee(raw.e2ee),
     ownerName: cleanDisplayName(raw.ownerName),
     ownerDeviceId,
     inviteCode: cleanInviteCode(raw.inviteCode) || generateInviteCode(),
@@ -465,6 +475,8 @@ export class ServerManager {
       description: server.description,
       iconEmojiId: server.iconEmojiId,
       iconUrl: server.iconUrl || '',
+      // Public fingerprint only. The AES key never leaves browser code.
+      e2ee: { enabled: Boolean(server.e2ee?.enabled), kid: server.e2ee?.kid || '' },
       customSounds: isMember ? (server.customSounds || []) : [],
       roles: (server.roles || normalizeServerRoles([])).map((role) => ({
         id: role.id,
@@ -654,7 +666,7 @@ export class ServerManager {
     return server;
   }
 
-  async create({ name, ownerName, ownerDeviceId, iconEmojiId, description }) {
+  async create({ name, ownerName, ownerDeviceId, iconEmojiId, description, e2ee }) {
     const cleanName = cleanServerName(name);
     if (!cleanName) return null;
     if (this.#servers.size >= MAX_SERVERS) return null;
@@ -675,6 +687,7 @@ export class ServerManager {
       iconEmojiId: cleanEmojiId(iconEmojiId),
       iconUrl: '',
       customSounds: [],
+      e2ee: normalizeServerE2ee(e2ee),
       ownerName: cleanDisplayName(ownerName),
       ownerDeviceId: owner,
       inviteCode,
@@ -785,6 +798,20 @@ export class ServerManager {
     let inviteCode = generateInviteCode();
     while ([...this.#servers.values()].some((s) => inviteCodesEqual(s.inviteCode, inviteCode))) inviteCode = generateInviteCode();
     server.inviteCode = inviteCode;
+    await this.#queueSave();
+    return server;
+  }
+
+  /**
+   * Record that a server is end-to-end encrypted. Only the public key
+   * fingerprint is accepted — a raw key must never be sent to the server.
+   */
+  async setE2ee(id, deviceId, { enabled, kid } = {}) {
+    const server = this.get(id);
+    if (!server || !this.hasPermission(server, deviceId, 'manage_settings')) return null;
+    const next = normalizeServerE2ee({ enabled: enabled === true, kid });
+    if (enabled === true && !next.enabled) return null;
+    server.e2ee = next;
     await this.#queueSave();
     return server;
   }
@@ -977,23 +1004,29 @@ export class ServerManager {
             const sourceChannelId = String(m.forwardedFrom?.sourceChannelId ?? '');
             const sourceChannel = server?.channels.find((channel) =>
               channel.id === sourceChannelId && channel.type === 'text');
+            const forwardedE2ee = cleanE2eeEnvelope(m.forwardedFrom?.e2ee);
             const forwardedFrom = m.forwardedFrom && isValidChannelId(sourceChannelId) ? {
               authorName: String(m.forwardedFrom.authorName ?? 'Guest').slice(0, 32),
               channelName: sourceChannel?.name || String(m.forwardedFrom.channelName ?? 'channel').slice(0, 32),
               text: String(m.forwardedFrom.text ?? '').slice(0, 1000),
               attachment: this.#cleanStoredAttachment(
                 m.forwardedFrom.attachment, serverId, sourceChannelId
-              )
+              ),
+              ...(forwardedE2ee ? { e2ee: forwardedE2ee } : {})
             } : null;
+            const replyE2ee = cleanE2eeEnvelope(m.replyTo?.e2ee);
             const replyTo = m.replyTo && typeof m.replyTo === 'object' ? {
               messageId: String(m.replyTo.messageId ?? '').slice(0, 80),
               authorName: String(m.replyTo.authorName ?? 'Guest').slice(0, 32),
-              text: String(m.replyTo.text ?? '').slice(0, 240)
+              text: String(m.replyTo.text ?? '').slice(0, 240),
+              ...(replyE2ee ? { e2ee: replyE2ee } : {})
             } : null;
+            const e2ee = cleanE2eeEnvelope(m.e2ee);
             return {
               id: m.id,
               type: 'text',
-              text: String(m.text).slice(0, 2000),
+              text: String(m.text ?? '').slice(0, 2000),
+              ...(e2ee ? { e2ee } : {}),
               attachment: this.#cleanStoredAttachment(m.attachment, serverId, channelId),
               forwardedFrom,
               replyTo,
@@ -1031,11 +1064,13 @@ export class ServerManager {
     if (!url.startsWith(prefix) || url.includes('..') || url.includes('\\')) return null;
     const size = Number(att.size);
     if (!Number.isFinite(size) || size < 0 || size > 8 * 1024 * 1024) return null;
+    const e2ee = cleanAttachmentCrypto(att.e2ee);
     return {
       url,
       name: String(att.name ?? 'File').replace(/[\u0000-\u001f\u007f]/g, '').slice(0, 120) || 'File',
       size,
-      mime: String(att.mime ?? 'application/octet-stream').slice(0, 100)
+      mime: String(att.mime ?? 'application/octet-stream').slice(0, 100),
+      ...(e2ee ? { e2ee } : {})
     };
   }
 
@@ -1098,7 +1133,7 @@ export class ServerManager {
     };
   }
 
-  async editMessage(serverId, channelId, messageId, authorId, text) {
+  async editMessage(serverId, channelId, messageId, authorId, text, e2ee = null) {
     if (!isValidServerId(serverId) || !isValidChannelId(channelId)) return null;
     const key = `${serverId}/${channelId}`;
     if (this.#channelTombstones.has(key)) return null;
@@ -1108,7 +1143,14 @@ export class ServerManager {
       const messages = await this.loadMessages(serverId, channelId);
       const message = messages.find((m) => m.id === messageId);
       if (!this.#isAuthor(message, authorId)) return;
-      message.text = text;
+      const envelope = cleanE2eeEnvelope(e2ee);
+      if (envelope) {
+        message.text = '';
+        message.e2ee = envelope;
+      } else {
+        delete message.e2ee;
+        message.text = text;
+      }
       message.editedAt = this.now();
       result = message;
       await this.#writeMessagesFile(serverId, channelId, messages);

@@ -116,6 +116,12 @@ function renderServers(servers, query = '') {
       desc.textContent = server.description;
       body.append(desc);
     }
+    if (server.e2ee?.enabled) {
+      const lock = document.createElement('span');
+      lock.className = 'host-badge e2ee-badge';
+      lock.textContent = t('server.e2eeBadge');
+      body.append(lock);
+    }
     if (server.isOwner) {
       const mine = document.createElement('span');
       mine.className = 'host-badge';

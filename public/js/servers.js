@@ -2,6 +2,7 @@
 // Permanent server + saved channel chat; invite link (/s/<id>?invite=CODE).
 
 import { emojiUrl } from './emoji.js';
+import { e2eeSupported, generateKeyRaw, keyFingerprint, loadServerKey, saveServerKey, withKeyFragment } from './e2ee.js';
 
 const DEVICE_KEY = 'hush:device';
 
@@ -27,13 +28,32 @@ export async function fetchServers() {
 }
 
 export async function createServer({ name, iconEmojiId, ownerName }) {
+  // New servers are encrypted by default when this browser supports WebCrypto.
+  // The key is generated here and never leaves the browser except inside the
+  // invite link fragment; only its public fingerprint is sent to the server.
+  let rawKey = '';
+  let e2ee;
+  if (e2eeSupported()) {
+    try {
+      rawKey = generateKeyRaw();
+      const kid = await keyFingerprint(rawKey);
+      e2ee = { enabled: true, kid };
+    } catch {
+      rawKey = '';
+      e2ee = undefined;
+    }
+  }
   const res = await fetch('/api/servers', {
     method: 'POST',
     headers: { 'Content-Type': 'application/json' },
-    body: JSON.stringify({ name, iconEmojiId, ownerName: ownerName || 'Guest', ownerDeviceId: getDeviceId() })
+    body: JSON.stringify({
+      name, iconEmojiId, ownerName: ownerName || 'Guest', ownerDeviceId: getDeviceId(),
+      ...(e2ee ? { e2ee } : {})
+    })
   });
   const data = await res.json().catch(() => ({}));
   if (!res.ok) throw new Error(data.error || 'create-failed');
+  if (rawKey && data.server?.id) saveServerKey(data.server.id, rawKey);
   // A1: persist the opaque session token issued for this server.
   try {
     if (data.sessionToken && data.server?.id) {
@@ -79,5 +99,7 @@ export function serverUrl(server) {
 }
 
 export function inviteUrl(server) {
-  return `${window.location.origin}/s/${server.id}?invite=${server.inviteCode || ''}`;
+  const base = `${window.location.origin}/s/${server.id}?invite=${server.inviteCode || ''}`;
+  if (!server?.e2ee?.enabled) return base;
+  return withKeyFragment(base, loadServerKey(server.id));
 }
