@@ -2,11 +2,10 @@
   "name": "hush-rooms",
   "version": "15.0.0",
   "private": true,
-  "description": "Quiet rooms for text, voice, video, and screen sharing — developed by Void Studio.",
-  "author": "Zerouki Ahmed Mouad (https://github.com/mouadkennedy2001) & Void Studio Team",
+  "description": "Self-hosted chat for text, voice, video, and screen sharing.",
+  "author": "Zerouki Ahmed Mouad (https://github.com/mouadkennedy2001)",
   "contributors": [
-    "zerouki ahmed mouad (زروقي احمد معاذ) - Lead Developer",
-    "Void Studio Team - Design & Architecture"
+    "zerouki ahmed mouad (زروقي احمد معاذ)"
   ],
   "type": "module",
   "main": "server.js",
