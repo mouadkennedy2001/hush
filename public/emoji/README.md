@@ -1,6 +1,6 @@
-# Hush emojis — Twemoji pack (60)
+# Hush emojis — Twemoji pack (108)
 
-The whole site uses these 60 emojis — never Unicode/global emojis.
+The whole site uses these 108 emojis — never Unicode/global emojis.
 They are the **Twemoji** pack (jdecked fork), **CC-BY 4.0** — attribution
 is required and lives in [`ATTRIBUTION.md`](./ATTRIBUTION.md) plus the
 visible credits on the site (landing footer + join gates).

@@ -66,6 +66,7 @@ to the browser.
 | `TURN_URLS` | Open Relay static-auth URLs | Comma-separated TURN URLs |
 | `TURN_SECRET` | `openrelayprojectsecret` | Shared secret for coturn REST credentials; set your own for a self-hosted TURN server |
 | `TURN_TTL_SECONDS` | `3600` | TURN credential lifetime (60–86400 seconds) |
+| `TURN_LABEL` | `hush` | Label embedded in generated TURN usernames |
 | `TURN_USERNAME` | *(generated)* | Static TURN username; set together with `TURN_CREDENTIAL` to skip generated credentials |
 | `TURN_CREDENTIAL` | *(generated)* | Static TURN password |
 | `TURN_DISABLED` | `0` | Set to `1` to disable TURN and return STUN only |
@@ -146,7 +147,7 @@ STUN servers are configured by default. TURN is enabled with short-lived credent
 ## Privacy notes
 
 - Media is encrypted in transit by WebRTC (DTLS-SRTP) and travels peer-to-peer, or through a TURN relay when a direct path is unavailable. The relay forwards encrypted packets and cannot read them.
-- **Room chat (`/r/<code>`) is not end-to-end encrypted.** Room messages are stored on the Hush server, or in Supabase when configured. Anyone with the room link can join and read its history.
+- **Room chat (`/r/<code>`) is not end-to-end encrypted.** Room messages are stored on the Hush server. Anyone with the room link can join and read its history.
 - **Permanent servers (`/s/<id>`) can be end-to-end encrypted.** When a server has E2EE enabled, message text, replies, edits, forwards, attachment bytes, and attachment names/MIME types are encrypted in the browser with AES-256-GCM before they leave the device. The Hush server and Supabase store only ciphertext plus a public SHA-256 key fingerprint (`kid`); they never receive the key.
 - **Server E2EE still exposes metadata.** The server can see server/channel/member names, author display names, message timing and ciphertext sizes, reactions, edits/deletes, and which device sent what. It cannot read message or file contents, but it can still delete or withhold data.
 - **The server key is a shared group key.** Anyone with the key or the key-bearing invite link can read and forge messages. There is no forward secrecy, no post-compromise security, and no per-device identity signature. Keys live in `localStorage`, so XSS or device malware can steal them. Losing the key permanently locks encrypted history.
@@ -232,3 +233,4 @@ Static checks also run with `node --check` on every browser module.
 ## Credits
 
 - Emoji artwork: [Twemoji](https://github.com/jdecked/twemoji) (CC-BY 4.0). See [`public/emoji/ATTRIBUTION.md`](./public/emoji/ATTRIBUTION.md).
+- Sticker artwork: [OpenMoji](https://openmoji.org/) ([CC BY-SA 4.0](https://creativecommons.org/licenses/by-sa/4.0/)). See [`Sticker/README.md`](./Sticker/README.md).

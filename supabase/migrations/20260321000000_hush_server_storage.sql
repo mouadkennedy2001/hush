@@ -45,7 +45,7 @@ alter table public.hush_server_files enable row level security;
 -- Private bucket. Uploads are already encrypted by the Hush server before
 -- they reach Storage, and only the server's secret key can read the bucket.
 insert into storage.buckets (id, name, public, file_size_limit)
-values ('hush-server-files', 'hush-server-files', false, 8388608)
+values ('hush-server-files', 'hush-server-files', false, 8388641)
 on conflict (id) do update
   set public = false,
       file_size_limit = excluded.file_size_limit;
