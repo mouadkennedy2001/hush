@@ -309,11 +309,10 @@ test('feedback UI has two separate buttons, safe rendering and bilingual strings
 
   const changelog = JSON.parse(await readFile(path.join(PUBLIC, 'changelog.json'), 'utf8'));
   assert.equal(changelog.version, '15.0.0');
-  const top = changelog.entries[0];
-  assert.equal(top.kind, 'feature');
-  assert.match(top.titleEn, /v15/);
-  assert.match(top.titleEn, /feedback/i);
-  assert.ok(top.pointsEn.length >= 3 && top.pointsAr.length >= 3, 'bilingual feature points');
+  const feedbackEntry = changelog.entries.find((e) => /v15/i.test(e.titleEn) && /feedback/i.test(e.titleEn));
+  assert.ok(feedbackEntry, 'v15 feedback entry present');
+  assert.equal(feedbackEntry.kind, 'feature');
+  assert.ok(feedbackEntry.pointsEn.length >= 3 && feedbackEntry.pointsAr.length >= 3, 'bilingual feature points');
 
   const readme = await readFile(path.join(ROOT, 'README.md'), 'utf8');
   assert.match(readme, /HUSH_FEEDBACK_ADMIN_TOKEN/, 'admin token documented');

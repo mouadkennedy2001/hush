@@ -126,7 +126,11 @@ export const ui = {
   ],
   'error.uploadRoomGone': ['This room no longer exists. Refresh the page.', 'هذه الغرفة لم تعد موجودة. حدّث الصفحة.'],
   'error.uploadUnsupported': ['That file type is not supported.', 'نوع الملف غير مدعوم.'],
-  'error.uploadTooLarge': ['Files must be 8 MB or smaller.', 'يجب ألا يتجاوز حجم الملف 8 ميغابايت.'],
+  'error.uploadTooLarge': [
+    'Files must be 8 MB or smaller (videos up to 100 MB).',
+    'يجب ألا يتجاوز حجم الملف 8 ميغابايت (الفيديو حتى 100 ميغابايت).'
+  ],
+  'error.uploadVideoTooLarge': ['Videos must be 100 MB or smaller.', 'يجب ألا يتجاوز حجم الفيديو 100 ميغابايت.'],
   'error.uploadRateLimited': [
     'Too many uploads. Give it a minute and try again.',
     'عدد كبير من عمليات الرفع. انتظر دقيقة وحاول مرة أخرى.'
@@ -323,8 +327,19 @@ export const ui = {
   ],
 
   'upload.unsupported': ['That file type is not supported.', 'نوع الملف غير مدعوم.'],
-  'upload.tooLarge': ['Files must be 8 MB or smaller.', 'يجب ألا يتجاوز حجم الملف 8 ميغابايت.'],
+  'upload.tooLarge': [
+    'Files must be 8 MB or smaller (videos up to 100 MB).',
+    'يجب ألا يتجاوز حجم الملف 8 ميغابايت (الفيديو حتى 100 ميغابايت).'
+  ],
+  'upload.videoTooLarge': ['Videos must be 100 MB or smaller.', 'يجب ألا يتجاوز حجم الفيديو 100 ميغابايت.'],
   'upload.uploading': ['Uploading {name}…', 'جارٍ رفع {name}…'],
+  'upload.compressing': ['Compressing {name}…', 'جارٍ ضغط {name}…'],
+  'upload.compressed': ['Compressed {from} → {to}', 'تم الضغط من {from} إلى {to}'],
+  'upload.encrypting': ['Encrypting {name}…', 'جارٍ تشفير {name}…'],
+  'upload.done': ['Uploaded', 'تم الرفع'],
+  'upload.cancelled': ['Upload cancelled', 'أُلغي الرفع'],
+  'upload.cancel': ['Cancel upload', 'إلغاء الرفع'],
+  'upload.failedShown': ['Upload failed', 'فشل الرفع'],
   'upload.failed': ['The upload failed. Try again.', 'فشل الرفع. حاول مرة أخرى.'],
   'upload.file': ['File', 'ملف'],
   'upload.download': ['Download', 'تنزيل'],
@@ -838,6 +853,7 @@ export const ui = {
   'soundboard.emoji.star': ['Star', 'نجمة'],
 
   'chat.pasteImage': ['Pasted image from clipboard — uploading…', 'لُصقت صورة من الحافظة — جارٍ رفعها…'],
+  'chat.pasteFile': ['Pasted file from clipboard — uploading…', 'لُصق ملف من الحافظة — جارٍ رفعه…'],
   'chat.pasteNoImage': ['Clipboard has no image to paste.', 'الحافظة لا تحتوي على صورة للصق.'],
   'chat.imageViewerClose': ['Close image', 'إغلاق الصورة'],
   'chat.imageViewerDownload': ['Download', 'تنزيل'],

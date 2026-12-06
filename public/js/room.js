@@ -31,6 +31,16 @@ import {
   supportsPictureInPicture,
   togglePictureInPicture
 } from './mobile.js';
+import {
+  UPLOAD_EXTENSIONS,
+  validateUploadFile,
+  shouldCompressImage,
+  compressImage,
+  uploadFormData,
+  createUploadBar,
+  isImageFile,
+  extensionOf
+} from './upload-utils.js';
 
 const $ = (selector, root = document) => root.querySelector(selector);
 const $$ = (selector, root = document) => [...root.querySelectorAll(selector)];
@@ -38,11 +48,6 @@ const $$ = (selector, root = document) => [...root.querySelectorAll(selector)];
 // Only custom Hush emojis (public/emoji/) — no Unicode/global emojis.
 const REACTIONS = ['thumbsup', 'heart', 'laugh', 'tada', 'eyes', 'applause', 'fire', 'check'];
 const EMOJIS = CUSTOM_EMOJIS.map((e) => e.id);
-const ALLOWED_EXTENSIONS = new Set([
-  '.png', '.jpg', '.jpeg', '.gif', '.webp', '.avif',
-  '.pdf', '.txt', '.md', '.csv', '.zip'
-]);
-const MAX_UPLOAD_BYTES = 8 * 1024 * 1024;
 const CODE_RE = /^[A-Z0-9]{4,12}$/;
 const PHONE_LAYOUT_QUERY = '(max-width: 700px)';
 const NAME_KEY = 'hush:name';
@@ -246,6 +251,7 @@ const els = {
   jumpLatest: $('#jump-latest'),
   typing: $('#typing'),
   composer: $('#composer'),
+  uploadBar: $('#upload-bar'),
   messageInput: $('#message-input'),
   attachBtn: $('#attach-btn'),
   fileInput: $('#file-input'),
@@ -385,6 +391,14 @@ const els = {
   imageLightboxDownload: $('#image-lightbox-download'),
   imageLightboxClose: $('#image-lightbox-close'),
 };
+
+let uploadBar = null;
+function getUploadBar() {
+  if (!uploadBar && els.uploadBar) {
+    uploadBar = createUploadBar(els.uploadBar, { cancelLabel: () => t('upload.cancel') });
+  }
+  return uploadBar;
+}
 
 const state = {
   code: parseRoomCode(),
@@ -658,14 +672,14 @@ function bindEvents() {
 
   els.attachBtn.addEventListener('click', () => els.fileInput.click());
   els.fileInput.addEventListener('change', () => {
-    const file = els.fileInput.files?.[0];
+    const files = [...(els.fileInput.files || [])];
     els.fileInput.value = '';
-    if (file) uploadFile(file);
+    if (files.length) void uploadFiles(files);
   });
 
-  // Paste (Ctrl+V): an image in the clipboard uploads straight into chat.
-  document.addEventListener('paste', handlePasteImage);
-  els.messageInput?.addEventListener('paste', handlePasteImage);
+  // Paste (Ctrl+V): any supported file from the clipboard goes straight up.
+  document.addEventListener('paste', handlePasteFiles);
+  els.messageInput?.addEventListener('paste', handlePasteFiles);
 
   // In-page image lightbox — never a new tab, so the call never drops/reconnects.
   els.imageLightboxClose?.addEventListener('click', closeImageLightbox);
@@ -914,8 +928,8 @@ function bindEvents() {
   els.messages.addEventListener('drop', (event) => {
     event.preventDefault();
     els.panelChat.classList.remove('is-dragging');
-    const file = event.dataTransfer?.files?.[0];
-    if (file) uploadFile(file);
+    const files = [...(event.dataTransfer?.files || [])];
+    if (files.length) void uploadFiles(files);
   });
 
   document.addEventListener('pointerdown', () => {
@@ -2498,6 +2512,19 @@ function renderAttachment(attachment) {
     return wrap;
   }
 
+  if (mime.startsWith('video/')) {
+    const wrap = el('span', 'message-attachment');
+    const video = document.createElement('video');
+    video.className = 'message-video';
+    video.src = url;
+    video.controls = true;
+    video.playsInline = true;
+    video.preload = 'metadata';
+    video.setAttribute('aria-label', name);
+    wrap.append(video);
+    return wrap;
+  }
+
   const wrap = el('div', 'message-attachment');
   const card = el('a', 'file-card');
   card.href = url;
@@ -3254,30 +3281,52 @@ async function sendChat({ text = '', attachment = null } = {}) {
   }
 }
 
-/* ---------------- Paste image (Ctrl+V) ---------------- */
+/* ---------------- Paste any supported file (Ctrl+V) ---------------- */
 
-function handlePasteImage(event) {
-  const items = event.clipboardData?.items ? [...event.clipboardData.items] : [];
-  const files = event.clipboardData?.files ? [...event.clipboardData.files] : [];
-  let file = files.find((f) => f.type.startsWith('image/')) || null;
-  if (!file) {
-    const item = items.find((i) => i.type.startsWith('image/'));
-    file = item?.getAsFile?.() || null;
-  }
-  if (!file) return; // let normal text paste through untouched
+function clipboardFiles(event) {
+  const clipboard = event.clipboardData;
+  if (!clipboard) return [];
+  const files = clipboard.files ? [...clipboard.files] : [];
+  if (files.length) return files;
+  const items = clipboard.items ? [...clipboard.items] : [];
+  return items
+    .filter((item) => item.kind === 'file')
+    .map((item) => item.getAsFile?.())
+    .filter(Boolean);
+}
+
+function namedPastedFile(file, index = 0) {
+  if (!file) return null;
+  const extension = extensionOf(file.name);
+  if (extension && UPLOAD_EXTENSIONS.has(extension)) return file;
+  // Screenshots (and some OS file copies) arrive with no usable name:
+  // derive one from the MIME type so the upload still has an extension.
+  const type = String(file.type || '').toLowerCase();
+  const subtype = type.includes('/') ? type.split('/')[1].split(';')[0].split('+')[0] : '';
+  const alias = { jpeg: 'jpg', quicktime: 'mov', mpeg: 'mp3' };
+  const safeSubtype = alias[subtype] || subtype;
+  const allowed = new Set(['png', 'jpg', 'gif', 'webp', 'avif', 'mp4', 'm4v', 'mov', 'webm', 'ogv', 'txt', 'zip']);
+  if (!allowed.has(safeSubtype)) return null;
+  return new File([file], `pasted-${Date.now()}-${index}.${safeSubtype}`, {
+    type: file.type || 'application/octet-stream',
+    lastModified: file.lastModified || Date.now()
+  });
+}
+
+function handlePasteFiles(event) {
+  const candidates = clipboardFiles(event)
+    .map((file, index) => namedPastedFile(file, index))
+    .filter(Boolean);
+  if (!candidates.length) return; // let normal text paste through untouched
   event.preventDefault();
   event.stopPropagation();
   if (!state.online || !state.socket?.connected) {
-    // Still allow the join gate: queue nothing, just inform.
     toast(t('chat.offlineUpload'), 'error', 3800);
     return;
   }
-  showComposerHint(t('chat.pasteImage'));
-  // uploadFile shows its own hints; keep paste-specific name for screenshots.
-  const named = file.name && /\.(png|jpe?g|gif|webp|avif)$/i.test(file.name)
-    ? file
-    : new File([file], `pasted-${Date.now()}.png`, { type: file.type || 'image/png' });
-  uploadFile(named);
+  if (candidates.some((file) => isImageFile(file))) showComposerHint(t('chat.pasteImage'));
+  else showComposerHint(t('chat.pasteFile'));
+  void uploadFiles(candidates);
 }
 
 /* ---------------- In-page image lightbox ---------------- */
@@ -3310,46 +3359,88 @@ function closeImageLightbox() {
 
 /* ---------------- Uploads ---------------- */
 
+function uploadProblemText(problem) {
+  if (problem === 'unsupported') return t('upload.unsupported');
+  if (problem === 'video-too-large') return t('upload.videoTooLarge');
+  return t('upload.tooLarge');
+}
+
+async function uploadFiles(files) {
+  for (const file of files) {
+    // Sequential keeps ordering predictable and avoids hammering the rate limit.
+    await uploadFile(file);
+  }
+}
+
 async function uploadFile(file) {
   if (!file) return;
   if (!state.online || !state.socket?.connected) {
     toast(t('chat.offlineUpload'), 'error', 3800);
     return;
   }
+  hideComposerHint();
 
-  const extension = `.${String(file.name).split('.').pop() || ''}`.toLowerCase();
-  if (!ALLOWED_EXTENSIONS.has(extension)) {
-    toast(t('upload.unsupported'), 'error', 4200);
-    return;
-  }
-  if (file.size > MAX_UPLOAD_BYTES) {
-    toast(t('upload.tooLarge'), 'error', 4200);
+  const problem = validateUploadFile(file);
+  if (problem) {
+    toast(uploadProblemText(problem), 'error', 4200);
     return;
   }
 
-  showComposerHint(t('upload.uploading', { name: file.name }));
+  const bar = getUploadBar();
+  let prepared = file;
+  const originalSize = file.size;
+  let itemId = null;
+
+  // Images are re-encoded to WebP first: smaller uploads and less disk use.
+  if (shouldCompressImage(file)) {
+    itemId = bar?.add({ name: file.name, size: file.size });
+    bar?.setStatus(itemId, t('upload.compressing', { name: file.name }));
+    prepared = await compressImage(file);
+  }
+  if (!itemId) itemId = bar?.add({ name: prepared.name, size: prepared.size });
+
+  const preparedProblem = validateUploadFile(prepared);
+  if (preparedProblem) {
+    toast(uploadProblemText(preparedProblem), 'error', 4200);
+    bar?.finish(itemId, t('upload.failedShown'), false);
+    return;
+  }
 
   const controller = new AbortController();
-  const timeout = setTimeout(() => controller.abort(), 20000);
+  let cancelled = false;
+  bar?.setCancelHandler(itemId, () => {
+    cancelled = true;
+    controller.abort();
+  });
+  bar?.setStatus(itemId, t('upload.uploading', { name: prepared.name }));
+
   try {
     const body = new FormData();
-    body.append('file', file);
-
-    const response = await fetch(`/api/rooms/${encodeURIComponent(state.code)}/upload`, {
-      method: 'POST',
-      body,
-      signal: controller.signal
+    body.append('file', prepared);
+    const result = await uploadFormData(`/api/rooms/${encodeURIComponent(state.code)}/upload`, {
+      formData: body,
+      signal: controller.signal,
+      timeoutMs: 10 * 60 * 1000,
+      onProgress: (loaded, total) => {
+        if (total > 0) bar?.setProgress(itemId, loaded / total);
+      }
     });
-    const data = await response.json().catch(() => ({}));
-    if (!response.ok) throw new Error(uploadErrorKey(data.error, response.status));
+    if (!result.ok) throw new Error(uploadErrorKey(result.data?.error, result.status));
 
+    bar?.setProgress(itemId, 1);
+    const saved = prepared !== file && prepared.size < originalSize;
+    bar?.finish(itemId, saved
+      ? t('upload.compressed', { from: formatBytes(originalSize), to: formatBytes(prepared.size) })
+      : t('upload.done'), true);
     hideComposerHint();
-    await sendChat({ text: '', attachment: data });
+    await sendChat({ text: '', attachment: result.data });
   } catch (error) {
+    if (error?.name === 'AbortError') {
+      bar?.finish(itemId, cancelled ? t('upload.cancelled') : t('upload.failedShown'), false);
+      return;
+    }
     toast(errorText(error, 'upload.failed'), 'error', 4800);
-  } finally {
-    clearTimeout(timeout);
-    hideComposerHint();
+    bar?.finish(itemId, t('upload.failedShown'), false);
   }
 }
 

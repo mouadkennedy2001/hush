@@ -2,6 +2,29 @@
   "version": "15.0.0",
   "entries": [
     {
+      "date": "2026-12-06",
+      "ts": 1796578422531,
+      "kind": "feature",
+      "kindEn": "Feature",
+      "kindAr": "ميزة",
+      "titleEn": "v15.1: video uploads, auto-compression and a live upload bar",
+      "titleAr": "v15.1: رفع الفيديو، الضغط التلقائي وشريط رفع مباشر",
+      "pointsEn": [
+        "NEW 100 MB budget for videos (MP4, WebM, MOV, M4V, OGV) in rooms and servers; images, GIFs, text, PDFs and archives stay at 8 MB.",
+        "NEW paste any supported file with Ctrl+V, not just screenshots, and drop or pick several files at once.",
+        "NEW automatic image compression: large PNG/JPEG photos are re-encoded to WebP before upload, with real savings shown in the bar. GIFs and animated images are never touched.",
+        "NEW live upload bar above the composer with per-file progress, cancel, success and failure states.",
+        "NEW archives ZIP/RAR/7Z/TAR/GZ and inline video playback in chat, including encrypted server files."
+      ],
+      "pointsAr": [
+        "جديد: حد 100 ميغابايت للفيديو (MP4 وWebM وMOV وM4V وOGV) في الغرف والخوادم، بينما تبقى الصور وGIF والنصوص وPDF والملفات المضغوطة على 8 ميغابايت.",
+        "جديد: لصق أي ملف مدعوم بـ Ctrl+V وليس الصور فقط، وإفلات أو اختيار عدة ملفات دفعة واحدة.",
+        "جديد: ضغط تلقائي للصور: تُعاد صياغة صور PNG/JPEG الكبيرة إلى WebP قبل الرفع مع إظهار التوفير في الشريط. لا تُمسّ صور GIF والصور المتحركة.",
+        "جديد: شريط رفع مباشر فوق مربع الكتابة يعرض تقدم كل ملف وإلغاءه ونجاحه أو فشله.",
+        "جديد: دعم ملفات ZIP وRAR و7Z وTAR وGZ وتشغيل الفيديو داخل الدردشة، بما في ذلك ملفات الخوادم المشفّرة."
+      ]
+    },
+    {
       "date": "2026-11-11",
       "ts": 1763890900000,
       "kind": "feature",

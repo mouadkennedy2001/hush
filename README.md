@@ -23,7 +23,7 @@ Zerouki Ahmed Mouad (زروقي احمد معاذ)
 - **Servers (`/s/<id>`)** — permanent workspaces with text and voice channels, invite codes, per-channel history, file uploads, owner controls, and a separate voice relay.
 - **Server end-to-end encryption** — AES-256-GCM in the browser for messages, replies, edits, forwards, and files. See [Server end-to-end encryption](#server-end-to-end-encryption).
 - **Voice, video, and screen sharing** — WebRTC media with mute, camera, speaking detection, and screen-share cycling. Media travels peer-to-peer, with TURN relay fallback; Socket.IO relays signaling only.
-- **Files and images** — up to 8 MB per file with an allow-list, clipboard image upload, and an in-page image viewer.
+- **Files and images** — drag, pick, or paste any supported file (images, GIFs, text, PDFs, archives, and videos); images are compressed automatically, uploads show a live progress bar, and media opens in-page.
 - **Chat tools** — replies, edits, deletes, forwards, reactions, pinned messages, search, drafts, and mention highlighting.
 - **GIFs, stickers, emojis, and soundboard** — Giphy search through a server-side proxy, 65 built-in stickers with a local sticker creator, a custom emoji set, and synthesized soundboard effects.
 - **Moderation and limits** — host transfer, kick, disconnect, and ban; duplicate, burst, link, and emoji flood protection; per-IP socket and join caps.
@@ -221,7 +221,8 @@ lost, encrypted history cannot be recovered.
 
 - 12 participants per room
 - 2,000 characters per message
-- 8 MB per upload
+- 8 MB per file (images, GIFs, text, PDFs, and archives such as ZIP/RAR/7Z/TAR/GZ)
+- 100 MB per video (MP4, WebM, MOV, M4V, OGV)
 - Room codes: 4–12 alphanumeric characters
 - Display names: 32 characters
 

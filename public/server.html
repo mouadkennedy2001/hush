@@ -285,6 +285,7 @@
             <svg class="icon" aria-hidden="true"><use href="#i-x"></use></svg>
           </button>
         </div>
+        <div class="upload-bar" id="upload-bar" hidden aria-live="polite"></div>
         <form class="composer" id="composer">
           <div class="emoji-wrap">
             <button class="icon-button composer-attach" id="emoji-btn" type="button" title="Insert emoji" aria-label="Insert emoji" aria-haspopup="true" aria-expanded="false">
@@ -307,7 +308,7 @@
           <button class="icon-button composer-attach" id="attach-btn" type="button" title="Attach a file" aria-label="Attach a file">
             <svg class="icon" aria-hidden="true"><use href="#i-paperclip"></use></svg>
           </button>
-          <input type="file" id="file-input" hidden accept=".png,.jpg,.jpeg,.gif,.webp,.avif,.pdf,.txt,.md,.csv,.zip" />
+          <input type="file" id="file-input" hidden multiple accept=".png,.jpg,.jpeg,.gif,.webp,.avif,.pdf,.txt,.md,.csv,.zip,.rar,.7z,.tar,.gz,.mp4,.webm,.mov,.m4v,.ogv" />
           <textarea id="message-input" rows="1" maxlength="2000" placeholder="Message the channel…" aria-label="Message the channel"></textarea>
           <button class="send-btn" type="submit" aria-label="Send message" title="Send message">
             <svg class="icon" aria-hidden="true"><use href="#i-send"></use></svg>

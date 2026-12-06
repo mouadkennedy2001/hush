@@ -1,6 +1,8 @@
 export const MAX_MESSAGE_LENGTH = 2000;
 export const MAX_NAME_LENGTH = 32;
+// Chat attachments: images/text/archives stay at 8 MB; videos get 100 MB.
 export const MAX_UPLOAD_BYTES = 8 * 1024 * 1024;
+export const MAX_VIDEO_UPLOAD_BYTES = 100 * 1024 * 1024;
 export const MAX_ROOM_MESSAGES = 200;
 export const MAX_PARTICIPANTS = 12;
 
@@ -124,13 +126,34 @@ export const BOARD_AUDIO_MIME_TYPES = new Set([
   'audio/mp4', 'audio/x-m4a', 'audio/webm', 'video/webm'
 ]);
 
+export const VIDEO_UPLOAD_EXTENSIONS = new Set(['.mp4', '.m4v', '.mov', '.webm', '.ogv']);
+export const ARCHIVE_UPLOAD_EXTENSIONS = new Set(['.zip', '.rar', '.7z', '.tar', '.gz']);
+
 export const UPLOAD_EXTENSIONS = new Set([
   '.png', '.jpg', '.jpeg', '.gif', '.webp', '.avif',
-  '.pdf', '.txt', '.md', '.csv', '.zip'
+  '.pdf', '.txt', '.md', '.csv',
+  ...ARCHIVE_UPLOAD_EXTENSIONS,
+  ...VIDEO_UPLOAD_EXTENSIONS
 ]);
 
 export const UPLOAD_MIME_TYPES = new Set([
   'image/png', 'image/jpeg', 'image/gif', 'image/webp', 'image/avif',
   'application/pdf', 'text/plain', 'text/markdown', 'text/csv',
-  'application/zip', 'application/x-zip-compressed'
+  'application/zip', 'application/x-zip-compressed',
+  'application/x-rar-compressed', 'application/vnd.rar',
+  'application/x-7z-compressed', 'application/x-tar',
+  'application/gzip', 'application/x-gzip',
+  'video/mp4', 'video/x-m4v', 'video/webm', 'video/quicktime', 'video/ogg'
 ]);
+
+/** True when an upload should use the larger 100 MB video budget. */
+export function isVideoUpload({ mime = '', name = '' } = {}) {
+  if (String(mime).toLowerCase().startsWith('video/')) return true;
+  const match = String(name).toLowerCase().match(/\.[a-z0-9]+$/);
+  return match ? VIDEO_UPLOAD_EXTENSIONS.has(match[0]) : false;
+}
+
+/** Size limit for an attachment (videos 100 MB, everything else 8 MB). */
+export function maxUploadBytesForAttachment({ mime = '', name = '' } = {}) {
+  return isVideoUpload({ mime, name }) ? MAX_VIDEO_UPLOAD_BYTES : MAX_UPLOAD_BYTES;
+}

@@ -28,6 +28,17 @@ import { initLibraries } from './libraries-log.js';
 import { initFeedback } from './feedback.js';
 import { initViewportVars, supportsPictureInPicture, togglePictureInPicture } from './mobile.js';
 import { loadProfile, saveProfile, uploadProfilePicture, renderProfileAvatar } from './profile-store.js';
+import {
+  UPLOAD_EXTENSIONS,
+  validateUploadFile,
+  shouldCompressImage,
+  compressImage,
+  uploadFormData,
+  createUploadBar,
+  maxUploadBytesForFile,
+  isImageFile,
+  extensionOf
+} from './upload-utils.js';
 
 const $ = (s, r = document) => r.querySelector(s);
 const $$ = (s, r = document) => [...r.querySelectorAll(s)];
@@ -49,7 +60,7 @@ const els = {
   createTempRoomForm: $('#create-temp-room-form'), newTempRoomName: $('#new-temp-room-name'), createTempRoomBtn: $('#create-temp-room-btn'),
   stage: $('#server-stage'), channelTitle: $('#channel-title'), channelTopic: $('#channel-topic'),
   messages: $('#messages'), typing: $('#typing'), composer: $('#composer'), messageInput: $('#message-input'),
-  composerHint: $('#composer-hint'), emojiBtn: $('#emoji-btn'), emojiMenu: $('#emoji-menu'),
+  composerHint: $('#composer-hint'), uploadBar: $('#upload-bar'), emojiBtn: $('#emoji-btn'), emojiMenu: $('#emoji-menu'),
   gifBtn: $('#gif-btn'), gifMenu: $('#gif-menu'), stickerBtn: $('#sticker-btn'), stickerMenu: $('#sticker-menu'),
   nameCount: $('#name-count'),
   attachBtn: $('#attach-btn'), fileInput: $('#file-input'),
@@ -95,6 +106,14 @@ const els = {
   e2eeNote: $('#server-e2ee-note'),
   toasts: $('#toasts'), remoteAudio: $('#remote-audio')
 };
+
+let uploadBar = null;
+function getUploadBar() {
+  if (!uploadBar && els.uploadBar) {
+    uploadBar = createUploadBar(els.uploadBar, { cancelLabel: () => t('upload.cancel') });
+  }
+  return uploadBar;
+}
 
 const state = {
   serverId: parseServerId(),
@@ -392,11 +411,11 @@ function bindEvents() {
   if (els.stickerMenu) buildStickerMenuPanel();
   els.attachBtn?.addEventListener('click', () => els.fileInput.click());
   els.fileInput.addEventListener('change', () => {
-    const file = els.fileInput.files?.[0];
+    const files = [...(els.fileInput.files || [])];
     els.fileInput.value = '';
-    if (file) uploadFile(file);
+    if (files.length) void uploadFiles(files);
   });
-  document.addEventListener('paste', handlePasteImage);
+  document.addEventListener('paste', handlePasteFiles);
   els.messages?.addEventListener('click', handleMessagesClick);
   els.imageLightboxClose?.addEventListener('click', closeImageLightbox);
   els.imageLightboxBackdrop?.addEventListener('click', closeImageLightbox);
@@ -1881,6 +1900,16 @@ function buildAttachmentContent({ url, name, mime, size }) {
     button.append(img);
     return button;
   }
+  if (String(mime || '').startsWith('video/')) {
+    const video = document.createElement('video');
+    video.className = 'message-video';
+    video.src = url;
+    video.controls = true;
+    video.playsInline = true;
+    video.preload = 'metadata';
+    video.setAttribute('aria-label', name);
+    return video;
+  }
   const card = el('a', 'file-card');
   card.href = url; card.download = name;
   card.append(icon('i-file'), el('span', 'file-card-text'));
@@ -2193,64 +2222,143 @@ async function deleteMessage(messageId) {
   [...els.messages.querySelectorAll('.message')].find((n) => n.dataset.messageId === messageId)?.remove();
 }
 
-/* ---------------- Paste + upload ---------------- */
+/* ---------------- Paste any supported file (Ctrl+V) ---------------- */
 
-function handlePasteImage(event) {
-  const files = event.clipboardData?.files ? [...event.clipboardData.files] : [];
-  const items = event.clipboardData?.items ? [...event.clipboardData.items] : [];
-  let file = files.find((f) => f.type.startsWith('image/')) || null;
-  if (!file) file = items.find((i) => i.type.startsWith('image/'))?.getAsFile?.() || null;
-  if (!file) return;
-  event.preventDefault();
+function clipboardFiles(event) {
+  const clipboard = event.clipboardData;
+  if (!clipboard) return [];
+  const files = clipboard.files ? [...clipboard.files] : [];
+  if (files.length) return files;
+  const items = clipboard.items ? [...clipboard.items] : [];
+  return items
+    .filter((item) => item.kind === 'file')
+    .map((item) => item.getAsFile?.())
+    .filter(Boolean);
+}
+
+function namedPastedFile(file, index = 0) {
+  if (!file) return null;
+  const extension = extensionOf(file.name);
+  if (extension && UPLOAD_EXTENSIONS.has(extension)) return file;
+  const type = String(file.type || '').toLowerCase();
+  const subtype = type.includes('/') ? type.split('/')[1].split(';')[0].split('+')[0] : '';
+  const alias = { jpeg: 'jpg', quicktime: 'mov', mpeg: 'mp3' };
+  const safeSubtype = alias[subtype] || subtype;
+  const allowed = new Set(['png', 'jpg', 'gif', 'webp', 'avif', 'mp4', 'm4v', 'mov', 'webm', 'ogv', 'txt', 'zip']);
+  if (!allowed.has(safeSubtype)) return null;
+  return new File([file], `pasted-${Date.now()}-${index}.${safeSubtype}`, {
+    type: file.type || 'application/octet-stream',
+    lastModified: file.lastModified || Date.now()
+  });
+}
+
+function handlePasteFiles(event) {
   if (!state.joined) return;
-  const named = file.name && /\.(png|jpe?g|gif|webp|avif)$/i.test(file.name) ? file : new File([file], `pasted-${Date.now()}.png`, { type: file.type || 'image/png' });
-  showHint(t('chat.pasteImage'));
-  uploadFile(named);
+  const candidates = clipboardFiles(event)
+    .map((file, index) => namedPastedFile(file, index))
+    .filter(Boolean);
+  if (!candidates.length) return;
+  event.preventDefault();
+  event.stopPropagation();
+  if (candidates.some((file) => isImageFile(file))) showHint(t('chat.pasteImage'));
+  else showHint(t('chat.pasteFile'));
+  void uploadFiles(candidates);
+}
+
+// Kept as an alias for older callers/checks: pasting is no longer image-only.
+const handlePasteImage = handlePasteFiles;
+
+function uploadProblemText(problem) {
+  if (problem === 'unsupported') return t('upload.unsupported');
+  if (problem === 'video-too-large') return t('upload.videoTooLarge');
+  return t('upload.tooLarge');
+}
+
+async function uploadFiles(files) {
+  for (const file of files) {
+    await uploadFile(file);
+  }
 }
 
 async function uploadFile(file) {
   if (!file || !state.joined) return;
   const channelAtStart = state.channelId;
   if (!channelAtStart) { toast(t('error.notConnected'), 'error', 3600); return; }
-  const ext = `.${String(file.name).split('.').pop() || ''}`.toLowerCase();
-  const allowed = new Set(['.png', '.jpg', '.jpeg', '.gif', '.webp', '.avif', '.pdf', '.txt', '.md', '.csv', '.zip']);
-  if (!allowed.has(ext)) { toast(t('upload.unsupported'), 'error', 4200); return; }
-  if (file.size > 8 * 1024 * 1024) { toast(t('upload.tooLarge'), 'error', 4200); return; }
+
+  const problem = validateUploadFile(file);
+  if (problem) { toast(uploadProblemText(problem), 'error', 4200); return; }
   if (isEncryptedServer() && !hasServerKey()) {
     openKeyDialog();
     toast(t('server.e2eeNeedKey'), 'error', 4200);
     return;
   }
-  showHint(t('upload.uploading', { name: file.name }));
+
+  const bar = getUploadBar();
+  let prepared = file;
+  const originalSize = file.size;
+  let itemId = null;
+
+  // Shrink images before (possibly) encrypting them.
+  if (shouldCompressImage(file)) {
+    itemId = bar?.add({ name: file.name, size: file.size });
+    bar?.setStatus(itemId, t('upload.compressing', { name: file.name }));
+    prepared = await compressImage(file);
+  }
+  if (!itemId) itemId = bar?.add({ name: prepared.name, size: prepared.size });
+
+  const preparedProblem = validateUploadFile(prepared);
+  if (preparedProblem) {
+    toast(uploadProblemText(preparedProblem), 'error', 4200);
+    bar?.finish(itemId, t('upload.failedShown'), false);
+    return;
+  }
+
   const controller = new AbortController();
-  const timeout = setTimeout(() => controller.abort(), 20000);
+  let cancelled = false;
+  bar?.setCancelHandler(itemId, () => {
+    cancelled = true;
+    controller.abort();
+  });
+
   try {
-    let uploadBlob = file;
+    let uploadBlob = prepared;
     let attachmentCrypto = null;
+    const maxBytes = maxUploadBytesForFile(prepared);
     if (isEncryptedServer()) {
-      const bytes = await file.arrayBuffer();
+      bar?.setStatus(itemId, t('upload.encrypting', { name: prepared.name }));
+      const bytes = await prepared.arrayBuffer();
       const { fileIv, ciphertext } = await encryptFileBytes(state.e2ee.key, bytes, { serverId: state.serverId });
-      if (ciphertext.byteLength > 8 * 1024 * 1024) { toast(t('upload.tooLarge'), 'error', 4200); return; }
+      if (ciphertext.byteLength > maxBytes + 64) {
+        toast(uploadProblemText(maxBytes > 8 * 1024 * 1024 ? 'video-too-large' : 'too-large'), 'error', 4200);
+        bar?.finish(itemId, t('upload.failedShown'), false);
+        return;
+      }
       const meta = await encryptAttachmentMeta(state.e2ee.key, {
-        name: file.name, mime: file.type || 'application/octet-stream', size: file.size
+        name: prepared.name, mime: prepared.type || 'application/octet-stream', size: prepared.size
       }, { serverId: state.serverId, kid: state.e2ee.kid });
-      attachmentCrypto = {
-        v: 1, alg: 'A256GCM', kid: state.e2ee.kid, fileIv, meta
-      };
+      attachmentCrypto = { v: 1, alg: 'A256GCM', kid: state.e2ee.kid, fileIv, meta };
       uploadBlob = new File([ciphertext], 'encrypted.bin', { type: 'application/octet-stream' });
     }
+
+    bar?.setStatus(itemId, t('upload.uploading', { name: prepared.name }));
     const body = new FormData();
     body.append('file', uploadBlob, uploadBlob.name || 'file');
     body.append('channelId', channelAtStart);
     body.append('deviceId', state.deviceId);
-    // channelId in the query too: multer parses the body after the
-    // server auth check, so the server needs it from the query upfront.
     const e2eeQuery = attachmentCrypto ? '&e2ee=1' : '';
     const url = `/api/servers/${encodeURIComponent(state.serverId)}/upload?deviceId=${encodeURIComponent(state.deviceId)}&channelId=${encodeURIComponent(channelAtStart)}${e2eeQuery}`;
-    const res = await fetch(url, { method: 'POST', headers: { ...authHeaders() }, body, signal: controller.signal });
-    const data = await res.json().catch(() => ({}));
-    if (!res.ok) {
-      const err = data?.error || 'upload-failed';
+    const result = await uploadFormData(url, {
+      formData: body,
+      headers: { ...authHeaders() },
+      signal: controller.signal,
+      timeoutMs: 10 * 60 * 1000,
+      onProgress: (loaded, total) => {
+        if (total > 0) bar?.setProgress(itemId, loaded / total);
+      }
+    });
+    const data = result.data || {};
+    if (!result.ok) {
+      const err = data.error || 'upload-failed';
       if (err === 'unsupported-file-type') toast(t('upload.unsupported'), 'error', 4200);
       else if (err === 'limit_file_size') toast(t('upload.tooLarge'), 'error', 4200);
       else if (err === 'upload-quota-exceeded') toast(t('upload.quota'), 'error', 4200);
@@ -2258,8 +2366,16 @@ async function uploadFile(file) {
       else if (err === 'channel-not-found') toast(t('server.noChannels'), 'error', 4200);
       else if (err === 'encryption-required') { openKeyDialog(); toast(t('error.encryptionRequired'), 'error', 4200); }
       else toast(t('upload.failed'), 'error', 4200);
+      bar?.finish(itemId, t('upload.failedShown'), false);
       return;
     }
+
+    bar?.setProgress(itemId, 1);
+    const saved = prepared !== file && prepared.size < originalSize;
+    bar?.finish(itemId, saved
+      ? t('upload.compressed', { from: formatBytes(originalSize), to: formatBytes(prepared.size) })
+      : t('upload.done'), true);
+
     // Send into the channel the upload started in, even if the user
     // switched channels while it was uploading.
     const targetChannel = channelAtStart;
@@ -2276,10 +2392,16 @@ async function uploadFile(file) {
       toast(t('upload.sentToChannel', { name: state.server?.channels.find((c) => c.id === targetChannel)?.name || '' }), 'info', 3200);
     }
   } catch (error) {
-    if (error?.name === 'AbortError') toast(t('error.serverNoResponse'), 'error', 4200);
-    else toast(t('upload.failed'), 'error', 4200);
+    if (error?.name === 'AbortError') {
+      bar?.finish(itemId, cancelled ? t('upload.cancelled') : t('upload.failedShown'), false);
+    } else if (error?.message === 'timeout') {
+      toast(t('error.serverNoResponse'), 'error', 4200);
+      bar?.finish(itemId, t('upload.failedShown'), false);
+    } else {
+      toast(t('upload.failed'), 'error', 4200);
+      bar?.finish(itemId, t('upload.failedShown'), false);
+    }
   } finally {
-    clearTimeout(timeout);
     showHint('');
   }
 }

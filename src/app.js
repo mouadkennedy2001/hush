@@ -20,7 +20,8 @@ import { FeedbackStore, DEFAULT_CYCLE_DAYS, DEFAULT_GRACE_DAYS, DEFAULT_MAX_CHEC
 import { isGiphyConfigured, searchGifs, trendingGifs, randomGif, getGifById } from './giphy.js';
 import { buildIceServers } from './ice.js';
 import {
-  MAX_UPLOAD_BYTES,
+  MAX_VIDEO_UPLOAD_BYTES,
+  maxUploadBytesForAttachment,
   UPLOAD_EXTENSIONS,
   UPLOAD_MIME_TYPES,
   SOUNDBOARD_IDS,
@@ -82,12 +83,20 @@ function cleanUploadName(name) {
 const UPLOAD_MIME_BY_EXTENSION = new Map([
   ['.png', ['image/png']], ['.jpg', ['image/jpeg']], ['.jpeg', ['image/jpeg']],
   ['.gif', ['image/gif']], ['.webp', ['image/webp']], ['.avif', ['image/avif']],
-  ['.pdf', ['application/pdf']], ['.zip', ['application/zip']],
+  ['.pdf', ['application/pdf']],
+  ['.zip', ['application/zip', 'application/x-zip-compressed']],
+  ['.rar', ['application/x-rar-compressed', 'application/vnd.rar']],
+  ['.7z', ['application/x-7z-compressed']],
+  ['.tar', ['application/x-tar']],
+  ['.gz', ['application/gzip', 'application/x-gzip']],
+  ['.mp4', ['video/mp4']], ['.m4v', ['video/mp4', 'video/x-m4v']],
+  ['.mov', ['video/quicktime']], ['.webm', ['video/webm', 'audio/webm']],
+  ['.ogv', ['video/ogg']],
   ['.mp3', ['audio/mpeg']], ['.wav', ['audio/wav', 'audio/x-wav']],
   ['.ogg', ['audio/ogg']], ['.oga', ['audio/ogg']], ['.opus', ['audio/ogg', 'audio/opus']],
-  ['.m4a', ['audio/mp4', 'audio/x-m4a']], ['.webm', ['video/webm', 'audio/webm']]
+  ['.m4a', ['audio/mp4', 'audio/x-m4a']]
 ]);
-const INLINE_UPLOAD_EXTENSION = /\.(?:png|jpe?g|gif|webp|avif|mp3|wav|ogg|oga|opus|m4a|webm)$/i;
+const INLINE_UPLOAD_EXTENSION = /\.(?:png|jpe?g|gif|webp|avif|mp3|wav|ogg|oga|opus|m4a|webm|mp4|m4v|mov|ogv)$/i;
 
 async function verifiedUploadMime(file, allowedExtensions, allowedMimes) {
   const extension = path.extname(file.originalname).toLowerCase();
@@ -119,9 +128,13 @@ async function migrateLocalServerFiles(uploadsDir, serverStore) {
     ['.gif', 'image/gif'], ['.webp', 'image/webp'], ['.avif', 'image/avif'],
     ['.pdf', 'application/pdf'], ['.txt', 'text/plain'], ['.md', 'text/markdown'],
     ['.csv', 'text/csv'], ['.zip', 'application/zip'],
+    ['.rar', 'application/x-rar-compressed'], ['.7z', 'application/x-7z-compressed'],
+    ['.tar', 'application/x-tar'], ['.gz', 'application/gzip'],
     ['.mp3', 'audio/mpeg'], ['.wav', 'audio/wav'], ['.ogg', 'audio/ogg'],
     ['.oga', 'audio/ogg'], ['.opus', 'audio/opus'], ['.m4a', 'audio/mp4'],
-    ['.webm', 'video/webm']
+    ['.webm', 'video/webm'],
+    ['.mp4', 'video/mp4'], ['.m4v', 'video/mp4'], ['.mov', 'video/quicktime'],
+    ['.ogv', 'video/ogg']
   ]);
   for (const entry of await fs.readdir(uploadsDir, { withFileTypes: true })) {
     const match = /^server-(srv_[a-z0-9]{6,20})$/i.exec(entry.name);
@@ -888,7 +901,7 @@ export async function createHushServer({
         callback(null, `${randomUUID()}${extension}`);
       }
     }),
-    limits: { fileSize: MAX_UPLOAD_BYTES, files: 1 },
+    limits: { fileSize: MAX_VIDEO_UPLOAD_BYTES, files: 1 },
     fileFilter(req, file, callback) {
       if (req.serverE2ee) {
         // Opaque ciphertext: type/extension checks happen on the client
@@ -908,14 +921,8 @@ export async function createHushServer({
         error.status = 415;
         return callback(error);
       }
-      // Pasted/screenshot images sometimes report a generic mime.
-      const mime = String(file.mimetype || '').toLowerCase();
-      const imageExt = ['.png', '.jpg', '.jpeg', '.gif', '.webp', '.avif'].includes(extension);
-      if (!UPLOAD_MIME_TYPES.has(mime) && !(imageExt && mime.startsWith('image/'))) {
-        const error = new Error('unsupported-file-type');
-        error.status = 415;
-        return callback(error);
-      }
+      // The declared MIME can be generic (or spoofed); verifiedUploadMime()
+      // checks the actual bytes against the extension before anything is kept.
       callback(null, true);
     }
   });
@@ -988,7 +995,13 @@ export async function createHushServer({
       if (!req.file) return res.status(400).json({ error: 'missing-file' });
       if (req.serverE2ee) {
         // Ciphertext has no sniffable type; the original name/mime are
-        // encrypted inside the message attachment metadata.
+        // encrypted inside the message attachment metadata. The client
+        // enforces the per-type limit; the ciphertext itself may only be
+        // as large as the largest allowed plaintext plus the GCM tag.
+        if (req.file.size > MAX_VIDEO_UPLOAD_BYTES + 1024) {
+          await cleanup();
+          return res.status(413).json({ error: 'limit_file_size' });
+        }
         req.file.mimetype = 'application/octet-stream';
       } else {
         let verifiedMime;
@@ -999,6 +1012,10 @@ export async function createHushServer({
           return next(error);
         }
         if (!verifiedMime) { await cleanup(); return res.status(415).json({ error: 'unsupported-file-type' }); }
+        if (req.file.size > maxUploadBytesForAttachment({ mime: verifiedMime, name: req.file.originalname })) {
+          await cleanup();
+          return res.status(413).json({ error: 'limit_file_size' });
+        }
         req.file.mimetype = verifiedMime;
       }
       // Quota: refuse if this server already exceeds its storage budget.
@@ -1046,7 +1063,7 @@ export async function createHushServer({
         callback(null, `${randomUUID()}${extension}`);
       }
     }),
-    limits: { fileSize: MAX_UPLOAD_BYTES, files: 1 },
+    limits: { fileSize: MAX_VIDEO_UPLOAD_BYTES, files: 1 },
     fileFilter(req, file, callback) {
       const extension = path.extname(file.originalname).toLowerCase();
       // Block double extensions like photo.jpg.exe and script-y names.
@@ -1057,11 +1074,12 @@ export async function createHushServer({
         error.status = 415;
         return callback(error);
       }
-      if (!UPLOAD_EXTENSIONS.has(extension) || !UPLOAD_MIME_TYPES.has(file.mimetype)) {
+      if (!UPLOAD_EXTENSIONS.has(extension)) {
         const error = new Error('unsupported-file-type');
         error.status = 415;
         return callback(error);
       }
+      // Actual bytes are checked by verifiedUploadMime() after multer.
       callback(null, true);
     }
   });
@@ -1091,6 +1109,10 @@ export async function createHushServer({
       if (!verifiedMime) {
         await fs.unlink(req.file.path);
         return res.status(415).json({ error: 'unsupported-file-type' });
+      }
+      if (req.file.size > maxUploadBytesForAttachment({ mime: verifiedMime, name: req.file.originalname })) {
+        await fs.unlink(req.file.path);
+        return res.status(413).json({ error: 'limit_file_size' });
       }
       res.status(201).json({
         url: `/uploads/${code}/${req.file.filename}`,

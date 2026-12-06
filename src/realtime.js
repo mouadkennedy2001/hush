@@ -13,7 +13,8 @@ import {
   MAX_MESSAGE_LENGTH,
   MAX_NAME_LENGTH,
   MAX_PARTICIPANTS,
-  MAX_UPLOAD_BYTES,
+  MAX_VIDEO_UPLOAD_BYTES,
+  maxUploadBytesForAttachment,
   MAX_MESSAGES_PER_10S,
   MIN_MESSAGE_INTERVAL_MS,
   SPAM_MUTE_MS,
@@ -78,7 +79,7 @@ function cleanAttachment(raw, code) {
     .trim()
     .slice(0, 120) || 'File';
   const size = Number(raw.size);
-  if (!Number.isFinite(size) || size < 0 || size > MAX_UPLOAD_BYTES) return null;
+  if (!Number.isFinite(size) || size < 0 || size > maxUploadBytesForAttachment({ mime: raw.mime, name })) return null;
 
   return {
     url,
@@ -953,8 +954,11 @@ export function attachRealtime(io, { rooms, servers, sessions = null, maxPartici
       if (!url.startsWith(prefix) || url.includes('..') || url.includes('\\')) return null;
       const name = String(raw.name ?? 'File').replace(/[\u0000-\u001f\u007f]/g, '').trim().slice(0, 120) || 'File';
       const size = Number(raw.size);
-      if (!Number.isFinite(size) || size < 0 || size > MAX_UPLOAD_BYTES) return null;
       const e2ee = cleanAttachmentCrypto(raw.e2ee);
+      // Encrypted attachments hide their real type, so they use the largest
+      // budget (the client enforced the per-type limit before encryption).
+      const limit = e2ee ? MAX_VIDEO_UPLOAD_BYTES + 1024 : maxUploadBytesForAttachment({ mime: raw.mime, name });
+      if (!Number.isFinite(size) || size < 0 || size > limit) return null;
       return {
         url,
         name,
