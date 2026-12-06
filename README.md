@@ -23,7 +23,8 @@ Zerouki Ahmed Mouad (زروقي احمد معاذ)
 - **Servers (`/s/<id>`)** — permanent workspaces with text and voice channels, invite codes, per-channel history, file uploads, owner controls, and a separate voice relay.
 - **Server end-to-end encryption** — AES-256-GCM in the browser for messages, replies, edits, forwards, and files. See [Server end-to-end encryption](#server-end-to-end-encryption).
 - **Voice, video, and screen sharing** — WebRTC media with mute, camera, speaking detection, and screen-share cycling. Media travels peer-to-peer, with TURN relay fallback; Socket.IO relays signaling only.
-- **Files and images** — drag, pick, or paste any supported file (images, GIFs, text, PDFs, archives, and videos); images are compressed automatically, uploads show a live progress bar, and media opens in-page.
+- **Files and images** — drag, pick, or paste any supported file (images, GIFs, text, PDFs, archives, and videos); images are compressed automatically, oversized videos are transcoded to the upload budget before upload, uploads show a live progress bar, and media opens in-page.
+- **Text and HTML files** — `txt`, `md`, `csv`, `html`, `htm`, `json`, and `log` uploads are stored as inert plain text (never executed) and can be previewed in chat (escaped, not rendered) with a copy-link action.
 - **Chat tools** — replies, edits, deletes, forwards, reactions, pinned messages, search, drafts, and mention highlighting.
 - **GIFs, stickers, emojis, and soundboard** — Giphy search through a server-side proxy, 65 built-in stickers with a local sticker creator, a custom emoji set, and synthesized soundboard effects.
 - **Moderation and limits** — host transfer, kick, disconnect, and ban; duplicate, burst, link, and emoji flood protection; per-IP socket and join caps.
@@ -67,6 +68,7 @@ to the browser.
 | `DATA_DIR` | `./data` | Chat history JSON files |
 | `UPLOADS_DIR` | `./uploads` | Uploaded files |
 | `HUSH_TRUST_PROXY` | `0` | Set to `1` only behind a known reverse proxy; otherwise `X-Forwarded-For` is spoofable |
+| `HUSH_UPLOAD_TTL_DAYS` | `7` | How long unreferenced room/server upload files are kept before the orphan sweep deletes them |
 | `UPLOAD_QUOTA_BYTES` | `536870912` (512 MB) | Per-server upload storage budget |
 | `STUN_URLS` | Google STUN list | Comma-separated STUN URLs |
 | `TURN_URLS` | Open Relay static-auth URLs | Comma-separated TURN URLs |
@@ -222,7 +224,8 @@ lost, encrypted history cannot be recovered.
 - 12 participants per room
 - 2,000 characters per message
 - 8 MB per file (images, GIFs, text, PDFs, and archives such as ZIP/RAR/7Z/TAR/GZ)
-- 100 MB per video (MP4, WebM, MOV, M4V, OGV)
+- 100 MB per video (MP4, WebM, MOV, M4V, OGV); videos over that limit are compressed client-side (canvas + MediaRecorder) before upload when the browser supports it
+- Unreferenced upload files (no message references them anymore) are deleted after the `HUSH_UPLOAD_TTL_DAYS` window (default 7 days); custom stickers that have not been sent for 30 days are removed from the device
 - Room codes: 4–12 alphanumeric characters
 - Display names: 32 characters
 

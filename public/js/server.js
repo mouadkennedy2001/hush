@@ -37,8 +37,14 @@ import {
   createUploadBar,
   maxUploadBytesForFile,
   isImageFile,
+  isTextAttachment,
+  shouldCompressVideo,
+  canCompressVideo,
+  compressVideo,
+  MAX_VIDEO_UPLOAD_BYTES,
   extensionOf
 } from './upload-utils.js';
+import { createTextAttachmentPreview } from './attachment-preview.js';
 
 const $ = (s, r = document) => r.querySelector(s);
 const $$ = (s, r = document) => [...r.querySelectorAll(s)];
@@ -1910,6 +1916,15 @@ function buildAttachmentContent({ url, name, mime, size }) {
     video.setAttribute('aria-label', name);
     return video;
   }
+  if (isTextAttachment({ name, mime })) {
+    return createTextAttachmentPreview({
+      url,
+      name,
+      size,
+      t,
+      shareable: !String(url).startsWith('blob:')
+    });
+  }
   const card = el('a', 'file-card');
   card.href = url; card.download = name;
   card.append(icon('i-file'), el('span', 'file-card-text'));
@@ -2286,7 +2301,8 @@ async function uploadFile(file) {
   if (!channelAtStart) { toast(t('error.notConnected'), 'error', 3600); return; }
 
   const problem = validateUploadFile(file);
-  if (problem) { toast(uploadProblemText(problem), 'error', 4200); return; }
+  const videoNeedsCompression = problem === 'video-too-large' && shouldCompressVideo(file);
+  if (problem && !videoNeedsCompression) { toast(uploadProblemText(problem), 'error', 4200); return; }
   if (isEncryptedServer() && !hasServerKey()) {
     openKeyDialog();
     toast(t('server.e2eeNeedKey'), 'error', 4200);
@@ -2297,14 +2313,49 @@ async function uploadFile(file) {
   let prepared = file;
   const originalSize = file.size;
   let itemId = null;
+  const controller = new AbortController();
+  let cancelled = false;
+  const bindCancel = () => {
+    bar?.setCancelHandler(itemId, () => {
+      cancelled = true;
+      controller.abort();
+    });
+  };
 
-  // Shrink images before (possibly) encrypting them.
-  if (shouldCompressImage(file)) {
+  // Shrink images (and oversized videos) before uploading/encrypting.
+  if (shouldCompressImage(file) || videoNeedsCompression) {
     itemId = bar?.add({ name: file.name, size: file.size });
+    bindCancel();
     bar?.setStatus(itemId, t('upload.compressing', { name: file.name }));
-    prepared = await compressImage(file);
+    if (videoNeedsCompression) {
+      if (!canCompressVideo()) {
+        toast(t('upload.videoCompressUnsupported'), 'error', 5200);
+        bar?.finish(itemId, t('upload.failedShown'), false);
+        return;
+      }
+      try {
+        prepared = await compressVideo(file, {
+          maxBytes: MAX_VIDEO_UPLOAD_BYTES,
+          signal: controller.signal,
+          onProgress: (ratio) => bar?.setProgress(itemId, Math.min(0.99, ratio))
+        });
+      } catch (error) {
+        if (error?.name === 'AbortError' || controller.signal.aborted) {
+          bar?.finish(itemId, t('upload.cancelled'), false);
+          return;
+        }
+        toast(t('upload.videoCompressFailed'), 'error', 5200);
+        bar?.finish(itemId, t('upload.failedShown'), false);
+        return;
+      }
+    } else {
+      prepared = await compressImage(file);
+    }
   }
-  if (!itemId) itemId = bar?.add({ name: prepared.name, size: prepared.size });
+  if (!itemId) {
+    itemId = bar?.add({ name: prepared.name, size: prepared.size });
+    bindCancel();
+  }
 
   const preparedProblem = validateUploadFile(prepared);
   if (preparedProblem) {
@@ -2313,12 +2364,7 @@ async function uploadFile(file) {
     return;
   }
 
-  const controller = new AbortController();
-  let cancelled = false;
-  bar?.setCancelHandler(itemId, () => {
-    cancelled = true;
-    controller.abort();
-  });
+  bar?.setProgress(itemId, 0);
 
   try {
     let uploadBlob = prepared;

@@ -21,6 +21,9 @@ export const CUSTOM_STICKER_MAX_COUNT = 30;
 export const CUSTOM_STICKER_MAX_BYTES = 2 * 1024 * 1024; // per sticker
 export const CUSTOM_STICKER_TOTAL_BYTES = 12 * 1024 * 1024;
 export const CUSTOM_STICKER_TYPES = new Set(['image/png', 'image/jpeg', 'image/gif', 'image/webp', 'image/avif']);
+// Stickers that have not been sent for this long are removed from the
+// device automatically, so the local sticker shelf does not grow forever.
+export const CUSTOM_STICKER_UNUSED_TTL_MS = 30 * 24 * 60 * 60 * 1000;
 
 export function cleanCustomStickerName(value) {
   return String(value ?? '').replace(/[\u0000-\u001f\u007f]/g, '').replace(/\s+/g, ' ').trim().slice(0, 40) || 'Sticker';
@@ -110,14 +113,85 @@ function dataUrlToBlob(dataUrl) {
 }
 
 function publicRecord(record) {
+  const createdAt = Number(record.createdAt) || 0;
   return {
     id: String(record.id),
     name: cleanCustomStickerName(record.name),
     type: String(record.type || 'image/png'),
     size: Number(record.size) || 0,
-    createdAt: Number(record.createdAt) || 0,
+    createdAt,
+    lastUsedAt: Number(record.lastUsedAt) || createdAt,
     source: record.source || 'indexeddb'
   };
+}
+
+/** Mark a custom sticker as used so the unused-sticker timer keeps it. */
+export async function markCustomStickerUsed(id, at = Date.now()) {
+  const cleanId = String(id || '').slice(0, 80);
+  if (!cleanId) return false;
+  let touched = false;
+  try {
+    const db = await openDb();
+    const record = await new Promise((resolve, reject) => {
+      const req = db.transaction(CUSTOM_STICKER_STORE, 'readonly').objectStore(CUSTOM_STICKER_STORE).get(cleanId);
+      req.onsuccess = () => { db.close(); resolve(req.result || null); };
+      req.onerror = () => { db.close(); reject(req.error || new Error('idb-read-failed')); };
+    });
+    if (record) {
+      await idbPut({ ...record, lastUsedAt: at });
+      touched = true;
+    }
+  } catch { /* fall through to localStorage */ }
+  const list = lsRead();
+  let changed = false;
+  for (const record of list) {
+    if (record.id === cleanId) { record.lastUsedAt = at; changed = true; }
+  }
+  if (changed) { lsWrite(list); touched = true; }
+  return touched;
+}
+
+/**
+ * Delete custom stickers that have not been used within `ttlMs`.
+ * Returns the number of records removed.
+ */
+export async function pruneCustomStickers(now = Date.now(), ttlMs = CUSTOM_STICKER_UNUSED_TTL_MS) {
+  if (!Number.isFinite(ttlMs) || ttlMs <= 0) return 0;
+  const expired = new Set();
+  try {
+    const all = await idbAll();
+    for (const record of all) {
+      const last = Number(record.lastUsedAt) || Number(record.createdAt) || 0;
+      if (now - last > ttlMs) expired.add(String(record.id));
+    }
+    for (const id of expired) {
+      try { await idbDelete(id); } catch { /* ignore */ }
+    }
+  } catch { /* IndexedDB unavailable */ }
+  const list = lsRead();
+  const kept = list.filter((record) => {
+    const last = Number(record.lastUsedAt) || Number(record.createdAt) || 0;
+    if (now - last > ttlMs) { expired.add(String(record.id)); return false; }
+    return true;
+  });
+  if (kept.length !== list.length) lsWrite(kept);
+  for (const id of expired) revokeCustomStickerUrl(id);
+  return expired.size;
+}
+
+let stickerCleanupTimer = null;
+/**
+ * Run the unused-sticker sweep now and then periodically (6 hours by
+ * default). Safe to call from several pages; only one timer is created.
+ */
+export function startCustomStickerCleanup(intervalMs = 6 * 60 * 60 * 1000) {
+  pruneCustomStickers().catch(() => {});
+  if (stickerCleanupTimer || typeof setInterval !== 'function') return stickerCleanupTimer;
+  stickerCleanupTimer = setInterval(() => {
+    pruneCustomStickers().catch(() => {});
+  }, intervalMs);
+  stickerCleanupTimer.unref?.();
+  return stickerCleanupTimer;
 }
 
 export async function listCustomStickers() {
@@ -159,6 +233,7 @@ export async function addCustomSticker({ name, blob, type } = {}) {
     type: String(blob.type || type || 'image/png').toLowerCase(),
     size: Number(blob.size) || 0,
     createdAt: Date.now(),
+    lastUsedAt: Date.now(),
     source: 'indexeddb'
   };
   try {
@@ -215,7 +290,9 @@ export function customStickerImg(record, url, className = 'custom-sticker emoji-
 
 export default {
   CUSTOM_STICKER_DB, CUSTOM_STICKER_MAX_COUNT, CUSTOM_STICKER_MAX_BYTES, CUSTOM_STICKER_TYPES,
+  CUSTOM_STICKER_UNUSED_TTL_MS,
   cleanCustomStickerName, validateStickerFile,
   listCustomStickers, getCustomStickerBlob, addCustomSticker, deleteCustomSticker,
+  markCustomStickerUsed, pruneCustomStickers, startCustomStickerCleanup,
   getCustomStickerUrl, customStickerImg
 };

@@ -3,6 +3,7 @@ import { promises as fs } from 'node:fs';
 import path from 'node:path';
 import { CUSTOM_EMOJI_SET, MAX_CUSTOM_SOUNDS_PER_SERVER, MAX_BOARD_AUDIO_BYTES } from './constants.js';
 import { cleanAttachmentCrypto, cleanE2eeEnvelope } from './e2ee.js';
+import { DEFAULT_UPLOAD_TTL_MS, collectUploadRefs, sweepUploadDir } from './upload-cleanup.js';
 
 export const MAX_SERVERS = 100;
 export const MAX_SERVERS_PER_DEVICE = 10; // N2: per-user cap instead of only global 100 (A16)
@@ -289,10 +290,18 @@ export class ServerManager {
   #messageLoads = new Map(); // single-flight load promises (C3) — one load per key at a time
   #channelTombstones = new Set(); // deleted keys: pending writes must not resurrect dirs (H5)
 
-  constructor({ dataDir, uploadsDir = null, now = () => Date.now(), log = console, serverStore = null } = {}) {
+  constructor({
+    dataDir,
+    uploadsDir = null,
+    uploadTtlMs = DEFAULT_UPLOAD_TTL_MS,
+    now = () => Date.now(),
+    log = console,
+    serverStore = null
+  } = {}) {
     if (!dataDir) throw new Error('ServerManager requires a dataDir');
     this.dataDir = dataDir;
     this.uploadsDir = uploadsDir;
+    this.uploadTtlMs = uploadTtlMs;
     this.now = now;
     this.log = log;
     this.serverStore = serverStore;
@@ -979,6 +988,74 @@ export class ServerManager {
     try { await fs.rm(this.#chatDir(serverId, channelId), { recursive: true, force: true }); } catch { /* ignore */ }
     try { await fs.rm(path.join(this.uploadsDir ?? path.join(this.dataDir, '..', 'uploads'), `server-${serverId}`, channelId), { recursive: true, force: true }); } catch { /* ignore */ }
     this.#messages.delete(`${serverId}/${channelId}`);
+  }
+
+  /**
+   * Delete server upload files that nothing references any more (for
+   * example attachments whose message fell off the 500-message window)
+   * once they are older than `uploadTtlMs`. Referenced files — chat
+   * attachments, forwarded attachments, custom sounds, and the icon —
+   * are always kept.
+   *
+   * @returns {Promise<{removed:number}>}
+   */
+  async pruneOrphanUploads(now = this.now()) {
+    if (!this.uploadsDir) return { removed: 0 };
+    let entries;
+    try {
+      entries = await fs.readdir(this.uploadsDir, { withFileTypes: true });
+    } catch {
+      return { removed: 0 };
+    }
+    let removed = 0;
+    for (const entry of entries) {
+      if (!entry.isDirectory()) continue;
+      const match = /^server-(srv_[a-z0-9]{6,20})$/i.exec(entry.name);
+      if (!match) continue;
+      const serverId = match[1];
+      const server = this.get(serverId);
+      const dir = path.join(this.uploadsDir, entry.name);
+      if (!server) {
+        // Deleted server whose directory lingered: remove it after the TTL.
+        try {
+          const stat = await fs.stat(dir);
+          if (now - stat.mtimeMs > this.uploadTtlMs) {
+            await fs.rm(dir, { recursive: true, force: true });
+            removed += 1;
+          }
+        } catch { /* already gone */ }
+        continue;
+      }
+      try {
+        const referenced = await this.#referencedUploads(server);
+        removed += await sweepUploadDir(dir, referenced, now, this.uploadTtlMs);
+      } catch (error) {
+        this.log?.warn?.(`Could not sweep uploads for server ${serverId}:`, error.message);
+      }
+    }
+    return { removed };
+  }
+
+  // Relative paths under uploads/server-<id>/ that the server still uses.
+  async #referencedUploads(server) {
+    const prefix = `/uploads/server-${server.id}/`;
+    const urls = [server.iconUrl];
+    for (const sound of server.customSounds || []) {
+      urls.push(sound?.url, sound?.imageUrl);
+    }
+    for (const channel of server.channels || []) {
+      if (channel.type !== 'text') continue;
+      let messages = [];
+      try {
+        messages = await this.loadMessages(server.id, channel.id);
+      } catch {
+        continue;
+      }
+      for (const message of messages) {
+        urls.push(message?.attachment?.url, message?.forwardedFrom?.attachment?.url);
+      }
+    }
+    return collectUploadRefs(urls, prefix);
   }
 
   /* -------- Server channel chat (independent from room chat) -------- */

@@ -3310,3 +3310,45 @@ html[dir="rtl"] .gate-code code {
 .sticker-preview-img { max-width: 140px; max-height: 140px; object-fit: contain; border-radius: 8px; }
 .sticker-preview-img:not([src]) { display: none; }
 .sticker-creator-dialog .gif-input { width: 100%; margin-bottom: 8px; }
+
+/* Text-like attachment preview (txt/md/csv/html/json/log). */
+.file-card-group {
+  display: inline-flex;
+  flex-direction: column;
+  gap: 4px;
+  max-width: 320px;
+}
+.file-card-group .file-card { max-width: 320px; }
+.file-card-actions {
+  display: flex;
+  gap: 6px;
+  flex-wrap: wrap;
+}
+.file-card-btn {
+  padding: 2px 8px;
+  border: 1px solid var(--color-fog);
+  border-radius: 6px;
+  background: var(--color-white);
+  color: var(--color-ink);
+  font-size: 0.625rem;
+  font-weight: var(--font-weight-semibold);
+  cursor: pointer;
+}
+.file-card-btn:hover { border-color: var(--line-blue); background: var(--wash-sky); }
+.file-text-preview {
+  margin: 0;
+  padding: 8px;
+  max-width: 320px;
+  max-height: 220px;
+  overflow: auto;
+  border: 1px solid var(--color-fog);
+  border-radius: 7px;
+  background: var(--color-white);
+  color: var(--color-ink);
+  font-family: ui-monospace, SFMono-Regular, Menlo, Consolas, monospace;
+  font-size: 0.6875rem;
+  line-height: 1.4;
+  white-space: pre-wrap;
+  word-break: break-word;
+  tab-size: 4;
+}

@@ -345,6 +345,22 @@ export const ui = {
   'upload.download': ['Download', 'تنزيل'],
   'upload.quota': ['This server has reached its upload limit.', 'وصل هذا الخادم إلى حد الرفع.'],
   'upload.sentToChannel': ['Uploaded to {name}', 'تم الرفع إلى {name}'],
+  'upload.videoCompressFailed': [
+    'Video compression failed. Try a shorter clip or a smaller file.',
+    'تعذّر ضغط الفيديو. جرّب مقطعًا أقصر أو ملفًا أصغر.'
+  ],
+  'upload.videoCompressUnsupported': [
+    'This browser cannot compress videos. Try Chrome or Edge, or use a smaller video.',
+    'هذا المتصفح لا يدعم ضغط الفيديو. جرّب Chrome أو Edge، أو استخدم فيديو أصغر.'
+  ],
+  'upload.preview': ['Preview', 'معاينة'],
+  'upload.hidePreview': ['Hide preview', 'إخفاء المعاينة'],
+  'upload.previewLoading': ['Loading preview…', 'جارٍ تحميل المعاينة…'],
+  'upload.previewFailed': ['Could not load preview.', 'تعذّر تحميل المعاينة.'],
+  'upload.previewTruncated': ['Preview truncated.', 'تم اقتطاع المعاينة.'],
+  'upload.copyLink': ['Copy link', 'نسخ الرابط'],
+  'upload.linkCopied': ['Link copied', 'تم نسخ الرابط'],
+  'upload.copyFailed': ['Copy failed', 'تعذّر النسخ'],
 
   'toast.inviteCopied': ['Invite link copied.', 'تم نسخ رابط الدعوة.'],
   'toast.inviteShared': ['Invite shared.', 'تمت مشاركة الدعوة.'],

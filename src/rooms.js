@@ -15,6 +15,7 @@ import {
   MAX_BOARD_AUDIO_BYTES,
   MAX_BOARD_IMAGE_BYTES
 } from './constants.js';
+import { DEFAULT_UPLOAD_TTL_MS, collectUploadRefs, sweepUploadDir } from './upload-cleanup.js';
 
 const CODE_ALPHABET = 'ABCDEFGHJKLMNPQRSTUVWXYZ23456789';
 const CODE_RE = /^[A-Z0-9]{4,12}$/;
@@ -204,6 +205,7 @@ export class RoomManager {
   #rooms = new Map();
   #saveTimer = null;
   #protectedCodes = new Set();
+  #lastUploadSweep = 0;
 
   constructor({
     dataDir,
@@ -211,6 +213,7 @@ export class RoomManager {
     maxMessages = MAX_ROOM_MESSAGES,
     idleTtlMs = 30 * 60 * 1000,
     historyTtlMs = 7 * 24 * 60 * 60 * 1000,
+    uploadTtlMs = DEFAULT_UPLOAD_TTL_MS,
     now = () => Date.now(),
     log = console
   } = {}) {
@@ -220,6 +223,7 @@ export class RoomManager {
     this.maxMessages = maxMessages;
     this.idleTtlMs = idleTtlMs;
     this.historyTtlMs = historyTtlMs;
+    this.uploadTtlMs = uploadTtlMs;
     this.now = now;
     this.log = log;
   }
@@ -531,6 +535,72 @@ export class RoomManager {
       }
     }
     await this.#purgeOldHistory(now);
+    // Chat uploads can outlive the message that referenced them. Sweep
+    // unreferenced leftovers at most once an hour rather than on every
+    // 5-minute idle pass.
+    if (now - this.#lastUploadSweep >= 60 * 60 * 1000) {
+      this.#lastUploadSweep = now;
+      await this.pruneOrphanUploads(now);
+    }
+  }
+
+  /**
+   * Delete upload files that are no longer referenced by any message or
+   * custom sound and are older than `uploadTtlMs`. Files still referenced
+   * are always kept, even if they are old.
+   *
+   * @returns {Promise<{removed:number}>}
+   */
+  async pruneOrphanUploads(now = this.now()) {
+    if (!this.uploadsDir) return { removed: 0 };
+    let entries;
+    try {
+      entries = await fs.readdir(this.uploadsDir, { withFileTypes: true });
+    } catch {
+      return { removed: 0 };
+    }
+    let removed = 0;
+    for (const entry of entries) {
+      if (!entry.isDirectory() || !isValidCode(entry.name)) continue;
+      const code = entry.name;
+      if (this.#protectedCodes.has(code)) continue;
+      try {
+        const referenced = await this.#referencedUploads(code);
+        removed += await sweepUploadDir(
+          path.join(this.uploadsDir, code),
+          referenced,
+          now,
+          this.uploadTtlMs
+        );
+      } catch (error) {
+        this.log.warn?.(`Could not sweep uploads for room ${code}:`, error.message);
+      }
+    }
+    return { removed };
+  }
+
+  // Relative paths under uploads/<code>/ that the room still points at.
+  async #referencedUploads(code) {
+    const urls = [];
+    const room = this.#rooms.get(code);
+    let data = null;
+    if (!room) {
+      try {
+        data = JSON.parse(await fs.readFile(this.#file(code), 'utf8'));
+      } catch {
+        data = null;
+      }
+    }
+    const messages = room?.messages ?? (Array.isArray(data?.messages) ? data.messages : []);
+    for (const message of messages) {
+      if (message?.attachment?.url) urls.push(message.attachment.url);
+    }
+    const sounds = room?.customSounds ?? (Array.isArray(data?.customSounds) ? data.customSounds : []);
+    for (const sound of sounds) {
+      if (sound?.url) urls.push(sound.url);
+      if (sound?.imageUrl) urls.push(sound.imageUrl);
+    }
+    return collectUploadRefs(urls, `/uploads/${code}/`);
   }
 
   startCleanup(intervalMs = 5 * 60 * 1000) {
@@ -645,10 +715,11 @@ export class RoomManager {
         const maxAge = isTemp ? 60 * 60 * 1000 : this.historyTtlMs;
         if (now - stat.mtimeMs > maxAge) {
           await fs.unlink(file);
-          // The room itself is gone — its custom board must go with it.
+          // The room itself is gone — ALL of its uploads go with it
+          // (chat attachments and the custom soundboard board).
           if (this.uploadsDir && isHistory && !isTemp) {
             const code = entry.name.replace(/\.json$/, '');
-            try { await fs.rm(path.join(this.uploadsDir, code, 'board'), { recursive: true, force: true }); } catch { /* ignore */ }
+            try { await fs.rm(path.join(this.uploadsDir, code), { recursive: true, force: true }); } catch { /* ignore */ }
           }
         }
       } catch {

@@ -12,10 +12,14 @@ export const MAX_VIDEO_UPLOAD_BYTES = 100 * 1024 * 1024;
 
 export const VIDEO_EXTENSIONS = new Set(['.mp4', '.m4v', '.mov', '.webm', '.ogv']);
 export const ARCHIVE_EXTENSIONS = new Set(['.zip', '.rar', '.7z', '.tar', '.gz']);
+// Text-like uploads are shown with an inert, escaped preview in chat and
+// are always served back as text/plain.
+export const TEXT_EXTENSIONS = new Set(['.txt', '.md', '.csv', '.html', '.htm', '.json', '.log']);
+export const MAX_TEXT_PREVIEW_BYTES = 512 * 1024;
 
 export const UPLOAD_EXTENSIONS = new Set([
   '.png', '.jpg', '.jpeg', '.gif', '.webp', '.avif',
-  '.pdf', '.txt', '.md', '.csv',
+  '.pdf', ...TEXT_EXTENSIONS,
   ...ARCHIVE_EXTENSIONS,
   ...VIDEO_EXTENSIONS
 ]);
@@ -42,6 +46,16 @@ export function isImageFile(file) {
   if (!file) return false;
   if (String(file.type || '').toLowerCase().startsWith('image/')) return true;
   return ['.png', '.jpg', '.jpeg', '.gif', '.webp', '.avif'].includes(extensionOf(file.name));
+}
+
+/** True for text-like files (shown with an escaped preview, never executed). */
+export function isTextFile(file) {
+  return Boolean(file) && TEXT_EXTENSIONS.has(extensionOf(file.name));
+}
+
+/** True for a stored attachment whose name indicates text. */
+export function isTextAttachment(attachment) {
+  return Boolean(attachment) && TEXT_EXTENSIONS.has(extensionOf(attachment.name));
 }
 
 export function isCompressibleImage(file) {
@@ -137,6 +151,186 @@ function canvasToBlob(canvas, type, quality) {
     if (typeof canvas.toBlob !== 'function') { resolve(null); return; }
     canvas.toBlob((blob) => resolve(blob), type, quality);
   });
+}
+
+/* ---------------- Video compression ---------------- */
+
+const VIDEO_MAX_DIMENSION = 1280;
+const VIDEO_FPS = 30;
+const VIDEO_AUDIO_BPS = 96_000;
+
+/** Whether this browser can transcode video with MediaRecorder + canvas. */
+export function canCompressVideo() {
+  return typeof window !== 'undefined'
+    && typeof MediaRecorder !== 'undefined'
+    && typeof HTMLCanvasElement !== 'undefined'
+    && typeof HTMLCanvasElement.prototype.captureStream === 'function';
+}
+
+/** True when a video is over the upload budget and would need shrinking. */
+export function shouldCompressVideo(file) {
+  return isVideoFile(file) && Number(file?.size) > MAX_VIDEO_UPLOAD_BYTES;
+}
+
+function pickVideoRecorderMime() {
+  const candidates = [
+    'video/webm;codecs=vp9,opus',
+    'video/webm;codecs=vp8,opus',
+    'video/webm',
+    'video/mp4;codecs=avc1,mp4a',
+    'video/mp4'
+  ];
+  for (const mime of candidates) {
+    try {
+      if (MediaRecorder.isTypeSupported(mime)) return mime;
+    } catch { /* try next */ }
+  }
+  return '';
+}
+
+export function calculateVideoBitrates(duration, maxBytes, hasAudio) {
+  const targetBps = Math.max(1, (maxBytes * 8 * 0.86) / duration);
+  const audioBps = hasAudio ? Math.min(VIDEO_AUDIO_BPS, Math.floor(targetBps * 0.12)) : 0;
+  const videoBps = Math.max(1_000, Math.min(8_000_000, Math.floor(targetBps - audioBps)));
+  return { audioBps, videoBps };
+}
+
+/**
+ * Re-encode an oversized video in real time (canvas + MediaRecorder) so it
+ * fits the upload budget. The target bitrate is derived from the video's
+ * duration, so a long clip is squeezed harder than a short one.
+ *
+ * The source plays through once; `onProgress(ratio)` reports 0..1 and the
+ * optional AbortSignal cancels immediately. Returns the original file when
+ * compression is unsupported, fails, or would not make it smaller.
+ */
+export async function compressVideo(file, { maxBytes = MAX_VIDEO_UPLOAD_BYTES, onProgress = null, signal = null } = {}) {
+  if (!shouldCompressVideo(file)) return file;
+  if (!canCompressVideo()) throw new Error('video-compression-unsupported');
+  const mimeType = pickVideoRecorderMime();
+  if (!mimeType) throw new Error('video-compression-unsupported');
+  if (signal?.aborted) throw abortError();
+
+  const sourceUrl = URL.createObjectURL(file);
+  const video = document.createElement('video');
+  let recorder = null;
+  let raf = null;
+  let canvasStream = null;
+  let aborted = false;
+  let abortReject = null;
+  const abortPromise = new Promise((_, reject) => { abortReject = reject; });
+  abortPromise.catch(() => { /* rejection is consumed by the race below */ });
+  const onAbort = () => {
+    aborted = true;
+    try { video.pause(); } catch { /* ignore */ }
+    try { if (recorder && recorder.state !== 'inactive') recorder.stop(); } catch { /* ignore */ }
+    abortReject?.(abortError());
+  };
+
+  try {
+    video.preload = 'auto';
+    video.playsInline = true;
+    video.muted = true;
+    video.src = sourceUrl;
+    signal?.addEventListener('abort', onAbort, { once: true });
+
+    await new Promise((resolve, reject) => {
+      const onLoaded = () => { cleanup(); resolve(); };
+      const onError = () => { cleanup(); reject(new Error('video-decode-failed')); };
+      const cleanup = () => {
+        video.removeEventListener('loadedmetadata', onLoaded);
+        video.removeEventListener('error', onError);
+      };
+      video.addEventListener('loadedmetadata', onLoaded, { once: true });
+      video.addEventListener('error', onError, { once: true });
+    });
+    if (aborted || signal?.aborted) throw abortError();
+
+    const duration = Number(video.duration);
+    if (!Number.isFinite(duration) || duration <= 0) throw new Error('video-decode-failed');
+
+    const sourceWidth = video.videoWidth || VIDEO_MAX_DIMENSION;
+    const sourceHeight = video.videoHeight || Math.round(VIDEO_MAX_DIMENSION * 9 / 16);
+    const scale = Math.min(1, VIDEO_MAX_DIMENSION / Math.max(sourceWidth, sourceHeight));
+    const width = Math.max(2, Math.round((sourceWidth * scale) / 2) * 2);
+    const height = Math.max(2, Math.round((sourceHeight * scale) / 2) * 2);
+
+    const canvas = document.createElement('canvas');
+    canvas.width = width;
+    canvas.height = height;
+    const context = canvas.getContext('2d', { alpha: false });
+    if (!context) throw new Error('video-compression-unsupported');
+    context.imageSmoothingEnabled = true;
+    context.imageSmoothingQuality = 'high';
+
+    let audioTracks = [];
+    try {
+      const captured = typeof video.captureStream === 'function' ? video.captureStream() : null;
+      if (captured) audioTracks = captured.getAudioTracks();
+    } catch { audioTracks = []; }
+    // Keep audio and video inside one shared bitrate budget, including for
+    // long clips where fixed minimum bitrates would exceed the file-size cap.
+    const { audioBps, videoBps } = calculateVideoBitrates(duration, maxBytes, audioTracks.length > 0);
+
+    canvasStream = canvas.captureStream(VIDEO_FPS);
+    const stream = new MediaStream([...canvasStream.getVideoTracks(), ...audioTracks]);
+    const options = { mimeType, videoBitsPerSecond: videoBps };
+    if (audioBps) options.audioBitsPerSecond = audioBps;
+    try {
+      recorder = new MediaRecorder(stream, options);
+    } catch {
+      recorder = new MediaRecorder(stream, { mimeType });
+    }
+
+    const chunks = [];
+    recorder.ondataavailable = (event) => {
+      if (event.data && event.data.size) chunks.push(event.data);
+    };
+    const stopped = new Promise((resolve, reject) => {
+      recorder.addEventListener('stop', () => resolve(), { once: true });
+      recorder.addEventListener('error', (event) => reject(event?.error || new Error('video-recorder-failed')), { once: true });
+    });
+
+    const drawFrame = () => {
+      if (aborted) return;
+      try { context.drawImage(video, 0, 0, width, height); } catch { /* frame not ready */ }
+      if (duration > 0) onProgress?.(Math.min(0.99, video.currentTime / duration));
+      raf = requestAnimationFrame(drawFrame);
+    };
+
+    const ended = new Promise((resolve) => {
+      video.addEventListener('ended', resolve, { once: true });
+    });
+    recorder.start(1000);
+    drawFrame();
+    try {
+      await video.play();
+    } catch (error) {
+      throw error || new Error('video-play-failed');
+    }
+    await Promise.race([ended, abortPromise]);
+    if (aborted || signal?.aborted) throw abortError();
+    try { recorder.stop(); } catch { /* already stopping */ }
+    await stopped;
+
+    const type = String(mimeType).split(';')[0] || 'video/webm';
+    const blob = new Blob(chunks, { type });
+    if (!blob.size) throw new Error('video-compression-failed');
+    onProgress?.(1);
+    const extension = type === 'video/mp4' ? '.mp4' : '.webm';
+    const baseName = String(file.name || 'video').replace(/\.[^.]+$/, '') || 'video';
+    const compressed = new File([blob], `${baseName}${extension}`, {
+      type,
+      lastModified: file.lastModified || Date.now()
+    });
+    return compressed.size < file.size ? compressed : file;
+  } finally {
+    if (raf) { try { cancelAnimationFrame(raf); } catch { /* ignore */ } }
+    signal?.removeEventListener?.('abort', onAbort);
+    try { video.pause(); } catch { /* ignore */ }
+    try { canvasStream?.getTracks?.().forEach((track) => track.stop()); } catch { /* ignore */ }
+    try { URL.revokeObjectURL(sourceUrl); } catch { /* ignore */ }
+  }
 }
 
 /**

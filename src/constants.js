@@ -129,9 +129,15 @@ export const BOARD_AUDIO_MIME_TYPES = new Set([
 export const VIDEO_UPLOAD_EXTENSIONS = new Set(['.mp4', '.m4v', '.mov', '.webm', '.ogv']);
 export const ARCHIVE_UPLOAD_EXTENSIONS = new Set(['.zip', '.rar', '.7z', '.tar', '.gz']);
 
+// Text-like uploads are always stored and served as plain text, never as
+// executable HTML. The extension is what drives the in-chat preview.
+export const TEXT_UPLOAD_EXTENSIONS = new Set([
+  '.txt', '.md', '.csv', '.html', '.htm', '.json', '.log'
+]);
+
 export const UPLOAD_EXTENSIONS = new Set([
   '.png', '.jpg', '.jpeg', '.gif', '.webp', '.avif',
-  '.pdf', '.txt', '.md', '.csv',
+  '.pdf', ...TEXT_UPLOAD_EXTENSIONS,
   ...ARCHIVE_UPLOAD_EXTENSIONS,
   ...VIDEO_UPLOAD_EXTENSIONS
 ]);

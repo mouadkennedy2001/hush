@@ -69,7 +69,7 @@ test('server upload: multipart channelId read after multer (was always 404)', as
     const textBody = await textUpload.json();
     const downloadedText = await fetch(`${url}${textBody.url}`);
     assert.equal(downloadedText.status, 200);
-    assert.equal(downloadedText.headers.get('content-disposition'), 'attachment');
+    assert.equal(downloadedText.headers.get('content-disposition'), null, 'shared text links open inline as inert text');
     const forged = new FormData();
     forged.append('file', new File(['<script>alert(1)</script>'], 'fake.png', { type: 'image/png' }));
     forged.append('channelId', channel.id);

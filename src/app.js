@@ -20,10 +20,12 @@ import { FeedbackStore, DEFAULT_CYCLE_DAYS, DEFAULT_GRACE_DAYS, DEFAULT_MAX_CHEC
 import { isGiphyConfigured, searchGifs, trendingGifs, randomGif, getGifById } from './giphy.js';
 import { buildIceServers } from './ice.js';
 import {
+  MAX_UPLOAD_BYTES,
   MAX_VIDEO_UPLOAD_BYTES,
   maxUploadBytesForAttachment,
   UPLOAD_EXTENSIONS,
   UPLOAD_MIME_TYPES,
+  TEXT_UPLOAD_EXTENSIONS,
   SOUNDBOARD_IDS,
   CUSTOM_EMOJI_IDS,
   CUSTOM_EMOJI_SET,
@@ -41,6 +43,7 @@ import {
   MAX_ROOM_PASSWORD_LENGTH
 } from './constants.js';
 import { normalizeCustomSound } from './rooms.js';
+import { uploadTtlMsFromEnv } from './upload-cleanup.js';
 
 const ROOT = path.resolve(path.dirname(fileURLToPath(import.meta.url)), '..');
 
@@ -97,10 +100,31 @@ const UPLOAD_MIME_BY_EXTENSION = new Map([
   ['.m4a', ['audio/mp4', 'audio/x-m4a']]
 ]);
 const INLINE_UPLOAD_EXTENSION = /\.(?:png|jpe?g|gif|webp|avif|mp3|wav|ogg|oga|opus|m4a|webm|mp4|m4v|mov|ogv)$/i;
+// Text files are served as inert UTF-8 text and displayed inline. The
+// extension check is what lets a shared link open readably in a browser
+// while still making uploaded HTML/JSON impossible to execute.
+const TEXT_UPLOAD_EXTENSION = /\.(?:txt|md|csv|html?|json|log)$/i;
 
 async function verifiedUploadMime(file, allowedExtensions, allowedMimes) {
   const extension = path.extname(file.originalname).toLowerCase();
   if (!allowedExtensions.has(extension)) return null;
+
+  // Text-like files are validated as UTF-8 text and always reported as
+  // text/plain. That keeps uploaded .html/.json inert: even if a browser
+  // navigates straight to the file, it can never run script in our origin.
+  if (TEXT_UPLOAD_EXTENSIONS.has(extension)) {
+    // The size cap is enforced by the caller's maxUploadBytesForAttachment
+    // check below (413), so oversized text still reports "too large"
+    // rather than "unsupported".
+    const bytes = await fs.readFile(file.path);
+    if (bytes.includes(0)) return null;
+    try {
+      new TextDecoder('utf-8', { fatal: true }).decode(bytes);
+    } catch {
+      return null;
+    }
+    return allowedMimes.has('text/plain') ? 'text/plain' : null;
+  }
 
   const detected = await fileTypeFromFile(file.path);
   if (detected) {
@@ -109,16 +133,7 @@ async function verifiedUploadMime(file, allowedExtensions, allowedMimes) {
     return detected.mime;
   }
 
-  if (!['.txt', '.md', '.csv'].includes(extension)) return null;
-  const bytes = await fs.readFile(file.path);
-  if (bytes.includes(0)) return null;
-  try {
-    new TextDecoder('utf-8', { fatal: true }).decode(bytes);
-  } catch {
-    return null;
-  }
-  const mime = extension === '.md' ? 'text/markdown' : extension === '.csv' ? 'text/csv' : 'text/plain';
-  return allowedMimes.has(mime) ? mime : null;
+  return null;
 }
 
 async function migrateLocalServerFiles(uploadsDir, serverStore) {
@@ -127,7 +142,8 @@ async function migrateLocalServerFiles(uploadsDir, serverStore) {
     ['.png', 'image/png'], ['.jpg', 'image/jpeg'], ['.jpeg', 'image/jpeg'],
     ['.gif', 'image/gif'], ['.webp', 'image/webp'], ['.avif', 'image/avif'],
     ['.pdf', 'application/pdf'], ['.txt', 'text/plain'], ['.md', 'text/markdown'],
-    ['.csv', 'text/csv'], ['.zip', 'application/zip'],
+    ['.csv', 'text/csv'], ['.html', 'text/plain'], ['.htm', 'text/plain'],
+    ['.json', 'text/plain'], ['.log', 'text/plain'], ['.zip', 'application/zip'],
     ['.rar', 'application/x-rar-compressed'], ['.7z', 'application/x-7z-compressed'],
     ['.tar', 'application/x-tar'], ['.gz', 'application/gzip'],
     ['.mp3', 'audio/mpeg'], ['.wav', 'audio/wav'], ['.ogg', 'audio/ogg'],
@@ -181,11 +197,12 @@ export async function createHushServer({
   const serverStore = injectedServerStore === undefined
     ? await createSupabaseServerStore({ log })
     : injectedServerStore;
-  const rooms = new RoomManager({ dataDir, uploadsDir, idleTtlMs, historyTtlMs, log });
+  const uploadTtlMs = uploadTtlMsFromEnv();
+  const rooms = new RoomManager({ dataDir, uploadsDir, idleTtlMs, historyTtlMs, uploadTtlMs, log });
   await rooms.init();
   // Servers are a SEPARATE system from rooms: own manager, own storage,
   // own chat files. No room codes involved.
-  const servers = new ServerManager({ dataDir, uploadsDir, log, serverStore });
+  const servers = new ServerManager({ dataDir, uploadsDir, uploadTtlMs, log, serverStore });
   await servers.init();
   await migrateLocalServerFiles(uploadsDir, serverStore);
   // Public feedback board: bug reports + feature suggestions, stored on the
@@ -225,6 +242,14 @@ export async function createHushServer({
   // PING OP v1.0 hardening: TCP_NODELAY (setNoDelay) + short keep-alive (see PING OP/src/server.js).
   const pingOpServer = createPingServer();
   pingOpServer.applyHardening(server);
+  // Large uploads legitimately take minutes on slow connections. Node's
+  // default 5-minute requestTimeout aborts them mid-body with a 408, which
+  // is a common cause of "large video upload failed". Allow 30 minutes
+  // for the request body. Set these AFTER the PING OP hardening so our
+  // values are not overwritten.
+  server.requestTimeout = 30 * 60 * 1000;
+  server.headersTimeout = 60 * 1000;
+  server.timeout = 0;
   const io = new SocketServer(server, {
     maxHttpBufferSize: 256_000,
     // Faster dead-peer detection = quicker reconnect + fresher ping.
@@ -910,7 +935,7 @@ export async function createHushServer({
       }
       const extension = path.extname(file.originalname).toLowerCase();
       const lowerName = String(file.originalname || '').toLowerCase();
-      const dangerous = /\.(exe|sh|bat|js|html?|svg|php|jsp|py)$/.test(lowerName);
+      const dangerous = /\.(exe|sh|bat|js|svg|php|jsp|py)$/.test(lowerName);
       if (dangerous || lowerName.includes('.exe') || lowerName.includes('.sh')) {
         const error = new Error('unsupported-file-type');
         error.status = 415;
@@ -1068,7 +1093,7 @@ export async function createHushServer({
       const extension = path.extname(file.originalname).toLowerCase();
       // Block double extensions like photo.jpg.exe and script-y names.
       const lowerName = String(file.originalname || '').toLowerCase();
-      const dangerous = /\.(exe|sh|bat|js|html?|svg|php|jsp|py)$/.test(lowerName);
+      const dangerous = /\.(exe|sh|bat|js|svg|php|jsp|py)$/.test(lowerName);
       if (dangerous || lowerName.includes('.exe') || lowerName.includes('.sh')) {
         const error = new Error('unsupported-file-type');
         error.status = 415;
@@ -1145,7 +1170,7 @@ export async function createHushServer({
     fileFilter(req, file, callback) {
       const extension = path.extname(file.originalname).toLowerCase();
       const lowerName = String(file.originalname || '').toLowerCase();
-      const dangerous = /\.(exe|sh|bat|js|html?|svg|php|jsp|py)$/.test(lowerName);
+      const dangerous = /\.(exe|sh|bat|js|svg|php|jsp|py)$/.test(lowerName);
       if (file.fieldname === 'image') {
         if (dangerous || !BOARD_IMAGE_EXTENSIONS.has(extension) || !BOARD_IMAGE_MIME_TYPES.has(file.mimetype)) {
           const error = new Error('unsupported-file-type');
@@ -1264,7 +1289,7 @@ export async function createHushServer({
     fileFilter(req, file, callback) {
       const extension = path.extname(file.originalname).toLowerCase();
       const lowerName = String(file.originalname || '').toLowerCase();
-      const dangerous = /\.(exe|sh|bat|js|html?|svg|php|jsp|py)$/.test(lowerName);
+      const dangerous = /\.(exe|sh|bat|js|svg|php|jsp|py)$/.test(lowerName);
       if (dangerous || !BOARD_IMAGE_EXTENSIONS.has(extension) || !BOARD_IMAGE_MIME_TYPES.has(file.mimetype)) {
         const error = new Error('unsupported-file-type');
         error.status = 415;
@@ -1421,9 +1446,12 @@ export async function createHushServer({
     try {
       const file = await serverStore.downloadFile(match[1].slice('server-'.length), relativePath);
       if (!file) return res.status(404).end();
-      res.setHeader('Content-Type', file.contentType);
+      const isText = TEXT_UPLOAD_EXTENSION.test(relativePath);
+      // Text-like files are always inert plain text, whatever content type
+      // may have been recorded when they were stored.
+      res.setHeader('Content-Type', isText ? 'text/plain; charset=utf-8' : file.contentType);
       res.setHeader('Content-Length', file.buffer.length);
-      if (!INLINE_UPLOAD_EXTENSION.test(relativePath)) res.setHeader('Content-Disposition', 'attachment');
+      if (!INLINE_UPLOAD_EXTENSION.test(relativePath) && !isText) res.setHeader('Content-Disposition', 'attachment');
       res.setHeader('Cache-Control', 'private, max-age=3600');
       res.setHeader('X-Content-Type-Options', 'nosniff');
       res.setHeader(
@@ -1444,7 +1472,12 @@ export async function createHushServer({
       maxAge: '1h',
       setHeaders(res, filePath) {
         res.setHeader('X-Content-Type-Options', 'nosniff');
-        if (!INLINE_UPLOAD_EXTENSION.test(filePath)) {
+        if (TEXT_UPLOAD_EXTENSION.test(filePath)) {
+          // Force inert text: send() honours an existing Content-Type, so
+          // .html/.json/.log are never served as executable documents.
+          res.setHeader('Content-Type', 'text/plain; charset=utf-8');
+        }
+        if (!INLINE_UPLOAD_EXTENSION.test(filePath) && !TEXT_UPLOAD_EXTENSION.test(filePath)) {
           res.setHeader('Content-Disposition', 'attachment');
         }
         res.setHeader(
@@ -1504,6 +1537,7 @@ export async function createHushServer({
   let started = false;
   let cleanupStarted = false;
   let serverCleanupTimer = null;
+  let uploadCleanupTimer = null;
   let feedbackTimer = null;
 
   return {
@@ -1543,6 +1577,26 @@ export async function createHushServer({
         serverCleanupTimer = setInterval(runFileCleanup, 24 * 60 * 60 * 1000);
         serverCleanupTimer.unref?.();
       }
+      if (!uploadCleanupTimer) {
+        // Hourly sweep of orphaned room/server uploads: files that no
+        // message or board references and that are older than
+        // HUSH_UPLOAD_TTL_DAYS (default 7 days) are deleted.
+        const runUploadCleanup = () => {
+          Promise.allSettled([
+            rooms.pruneOrphanUploads(),
+            servers.pruneOrphanUploads()
+          ]).then((results) => {
+            for (const result of results) {
+              if (result.status === 'rejected') {
+                log.error?.('Orphan upload cleanup failed:', result.reason);
+              }
+            }
+          });
+        };
+        runUploadCleanup();
+        uploadCleanupTimer = setInterval(runUploadCleanup, 60 * 60 * 1000);
+        uploadCleanupTimer.unref?.();
+      }
       if (feedback && typeof feedback.maintain === 'function' && !feedbackTimer) {
         const runFeedbackMaintenance = () => {
           Promise.resolve(feedback.maintain()).catch((error) => {
@@ -1563,6 +1617,8 @@ export async function createHushServer({
       cleanupStarted = false;
       if (serverCleanupTimer) clearInterval(serverCleanupTimer);
       serverCleanupTimer = null;
+      if (uploadCleanupTimer) clearInterval(uploadCleanupTimer);
+      uploadCleanupTimer = null;
       if (feedbackTimer) clearInterval(feedbackTimer);
       feedbackTimer = null;
       if (started) {

@@ -12,8 +12,13 @@ import { searchGifs, trendingGifs, randomGif, giphyThumb } from './giphy.js';
 import { isGifUrl } from './emoji.js';
 import {
   listCustomStickers, getCustomStickerUrl, deleteCustomSticker,
-  addCustomSticker, validateStickerFile, cleanCustomStickerName, customStickerImg
+  addCustomSticker, validateStickerFile, cleanCustomStickerName, customStickerImg,
+  markCustomStickerUsed, pruneCustomStickers, startCustomStickerCleanup
 } from './custom-stickers.js';
+
+// Start the on-device unused-sticker timer once per page. It removes
+// stickers that have not been sent in CUSTOM_STICKER_UNUSED_TTL_MS.
+startCustomStickerCleanup();
 
 function el(tag, cls, text) {
   const n = document.createElement(tag);
@@ -201,7 +206,11 @@ export function setStickerMenuDeps(deps) { stickerMenuDeps = deps; }
 export async function renderMine(container, { t, toast, onSendCustomSticker } = {}) {
   container.replaceChildren(el('p', 'emoji-empty', pickText(t, 'sticker.mineLoading')));
   let mine = [];
-  try { mine = await listCustomStickers(); } catch { mine = []; }
+  try {
+    // Opening the sticker shelf is a natural moment to prune unused ones.
+    await pruneCustomStickers();
+    mine = await listCustomStickers();
+  } catch { mine = []; }
   container.replaceChildren();
   if (!mine.length) {
     container.append(el('p', 'emoji-empty', pickText(t, 'sticker.mineEmpty')));
@@ -222,6 +231,8 @@ export async function renderMine(container, { t, toast, onSendCustomSticker } = 
         if (!blob) throw new Error('missing');
         const file = new File([blob], `${record.id}.${(record.type || 'image/png').split('/')[1] || 'png'}`, { type: record.type || blob.type || 'image/png' });
         await onSendCustomSticker?.(file, record);
+        // Successful send resets the unused timer for this sticker.
+        await markCustomStickerUsed(record.id);
       } catch { toast?.(pickText(t, 'sticker.sendFailed'), 'error', 3000); }
     });
     const del = el('button', 'custom-sticker-del', '×');
