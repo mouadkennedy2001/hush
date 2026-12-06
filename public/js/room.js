@@ -33,7 +33,6 @@ import {
 } from './mobile.js';
 import {
   UPLOAD_EXTENSIONS,
-  validateUploadFile,
   shouldCompressImage,
   compressImage,
   uploadFormData,
@@ -46,6 +45,7 @@ import {
   MAX_VIDEO_UPLOAD_BYTES,
   extensionOf
 } from './upload-utils.js';
+import { inspectClientUpload, safeClientAttachmentUrl } from './hush-guard-client.js';
 import { createTextAttachmentPreview } from './attachment-preview.js';
 
 const $ = (selector, root = document) => root.querySelector(selector);
@@ -2237,9 +2237,7 @@ function formatBytes(size) {
 }
 
 function safeAttachmentUrl(url) {
-  return typeof url === 'string' && url.startsWith('/uploads/') && !url.includes('..')
-    ? url
-    : null;
+  return safeClientAttachmentUrl(url);
 }
 
 /* ---------------- Chat search ---------------- */
@@ -3392,7 +3390,7 @@ async function uploadFile(file) {
   }
   hideComposerHint();
 
-  const problem = validateUploadFile(file);
+  const problem = inspectClientUpload(file).problem;
   const videoNeedsCompression = problem === 'video-too-large' && shouldCompressVideo(file);
   if (problem && !videoNeedsCompression) {
     toast(uploadProblemText(problem), 'error', 4200);
@@ -3448,7 +3446,7 @@ async function uploadFile(file) {
     bindCancel();
   }
 
-  const preparedProblem = validateUploadFile(prepared);
+  const preparedProblem = inspectClientUpload(prepared).problem;
   if (preparedProblem) {
     toast(uploadProblemText(preparedProblem), 'error', 4200);
     bar?.finish(itemId, t('upload.failedShown'), false);
@@ -3494,6 +3492,10 @@ function uploadErrorKey(code, status) {
       return 'error.uploadRoomGone';
     case 'unsupported-file-type':
       return 'error.uploadUnsupported';
+    case 'hush-guard-blocked':
+      return 'error.uploadGuardBlocked';
+    case 'hush-guard-unavailable':
+      return 'error.uploadGuardUnavailable';
     case 'LIMIT_FILE_SIZE':
     case 'limit_file_size':
       return 'error.uploadTooLarge';

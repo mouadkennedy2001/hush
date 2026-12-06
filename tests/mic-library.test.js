@@ -28,10 +28,9 @@ test('mic library: mic_ev1 ships a complete fail-safe enhancer', async () => {
   assert.match(worklet, /registerProcessor/, 'AudioWorklet processor registered');
 
   for (const v of ['mic_ev1.1', 'mic_ev1.4', 'mic_ev1.5', 'mic_ev1.6', 'mic_ev1.7', 'mic_ev1.8', 'mic_ev1.9']) {
-    const st = await stat(path.join(MIC, v, 'README.md'));
-    assert.ok(st.isFile(), `${v} has a README`);
-    const ver = JSON.parse(await readFile(path.join(MIC, v, 'version.json'), 'utf8'));
-    assert.equal(ver.status, 'planned', `${v} is planned`);
+    for (const file of ['README.md', 'version.json']) {
+      await assert.rejects(stat(path.join(MIC, v, file)), { code: 'ENOENT' }, `${v}/${file} was removed`);
+    }
   }
   // ev2 is live (real STFT suppression inside the AudioWorklet chain).
   const ev2 = JSON.parse(await readFile(path.join(MIC, 'mic_ev2', 'version.json'), 'utf8'));

@@ -136,6 +136,8 @@ export const ui = {
     'عدد كبير من عمليات الرفع. انتظر دقيقة وحاول مرة أخرى.'
   ],
   'error.uploadFailed': ['The upload failed. Try again.', 'فشل الرفع. حاول مرة أخرى.'],
+  'error.uploadGuardBlocked': ['Hush Guard blocked this file as unsafe.', 'منع Hush Guard هذا الملف لاشتباهه بأنه ضار.'],
+  'error.uploadGuardUnavailable': ['Hush Guard could not scan this file. Try again later.', 'تعذّر على Hush Guard فحص الملف. حاول لاحقًا.'],
   'error.passwordRequired': [
     'This room is protected. Enter the room password to join.',
     'هذه الغرفة محمية. أدخل كلمة مرور الغرفة للانضمام.'

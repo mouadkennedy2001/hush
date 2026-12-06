@@ -67,6 +67,11 @@ to the browser.
 | `HOST` | `0.0.0.0` | Bind address |
 | `DATA_DIR` | `./data` | Chat history JSON files |
 | `UPLOADS_DIR` | `./uploads` | Uploaded files |
+| `HUSH_GUARD_MODE` | `off` unless a ClamAV host is configured; then `enforce` | Set to `enforce` to reject files when ClamAV detects a threat or cannot scan; `off` disables server AV scanning |
+| `HUSH_GUARD_CLAMD_HOST` | `127.0.0.1` | Private host where the ClamAV `clamd` service listens; setting it enables enforcement by default |
+| `HUSH_GUARD_CLAMD_PORT` | `3310` | ClamAV TCP port; do not expose it to the public internet |
+| `HUSH_GUARD_TIMEOUT_MS` | `30000` | Maximum time allowed for one ClamAV scan |
+| `HUSH_GUARD_MAX_SCAN_BYTES` | `125829120` (120 MiB) | Maximum byte count streamed to ClamAV |
 | `HUSH_TRUST_PROXY` | `0` | Set to `1` only behind a known reverse proxy; otherwise `X-Forwarded-For` is spoofable |
 | `HUSH_UPLOAD_TTL_DAYS` | `7` | How long unreferenced room/server upload files are kept before the orphan sweep deletes them |
 | `UPLOAD_QUOTA_BYTES` | `536870912` (512 MB) | Per-server upload storage budget |
@@ -87,6 +92,17 @@ to the browser.
 | `HUSH_FEEDBACK_GRACE_DAYS` | `2` | Grace period after review before unchecked suggestions are deleted |
 | `HUSH_FEEDBACK_MAX_CHECKED` | `1` | How many top-voted open suggestions carry the ✓ |
 | `HUSH_FEEDBACK_ADMIN_TOKEN` | *(none — admin routes disabled)* | Secret for `/api/feedback/admin`, sent as the `X-Feedback-Token` header. Actions: `fix-report`, `reopen-report`, `approve-suggestion`, `reopen-suggestion`, `delete-suggestion`, `run-maintenance`. |
+
+Hush Guard Server scans profile images, room/server attachments, server icons,
+and soundboard audio/covers before storage. Install and run ClamAV `clamd`
+on the same host or a private network, configure its stream/file/scan limits
+for at least 130 MB (for example `StreamMaxLength 130M`, `MaxFileSize 130M`,
+`MaxScanSize 512M`, `TCPSocket 3310`, `TCPAddr 127.0.0.1`), then set `HUSH_GUARD_MODE=enforce` and
+`HUSH_GUARD_CLAMD_HOST`. Enforcement rejects uploads if the scanner is
+unavailable. The browser-side Hush Guard checks filenames, allowed types,
+sizes, and attachment URLs; it cannot inspect other operating-system
+processes and is not an antivirus engine. Encrypted E2EE attachments remain
+opaque to the server, so they are logged as intentionally skipped.
 
 ### Supabase server storage
 

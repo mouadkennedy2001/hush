@@ -1,8 +1,8 @@
 # Hush Mic — مكتبة تصفية وتحسين المايك (المجلد `mic/`)
 
 > مكتبة كاملة من الصفر لتصفية المايك وتقليل الضجيج وتحسين جودة الصوت بأقل موارد ممكنة.
-> تُبنى على إصدارات متطوّرة: **`mic_ev1` → `mic_ev1.1` → … → `mic_ev1.9` → `mic_ev2`** (نفس النمط يتكرر بعد ev2).
-> الإصدار العامل الآن هو **`mic_ev2` (2.0.1)**: قامع STFT حقيقي داخل سلسلة الـ AudioWorklet، بسياق صوتي مشترك واحد وبفشل آمن (انظر `mic/mic_ev2/README.md` و`mic/CHANGELOG.md`). بقية الإصدارات موثقة كخطة تطوّر.
+> الإصدارات العاملة الموثقة: **`mic_ev1` → `mic_ev1.2` → `mic_ev1.3` → `mic_ev2`**.
+> الإصدار العامل الآن هو **`mic_ev2` (2.0.1)**: قامع STFT حقيقي داخل سلسلة الـ AudioWorklet، بسياق صوتي مشترك واحد وبفشل آمن (انظر `mic/mic_ev2/README.md` و`mic/CHANGELOG.md`). أزيلت مجلدات الإصدارات المخططة غير المستخدمة؛ بقي تاريخها في سجل التغييرات.
 
 ## كيف يعمل؟ (طريقة عملها كاملة)
 
@@ -48,7 +48,8 @@ mic/
     src/spectral.js              (محرك القامع الطيفي)
     src/gate-agc.js              (بوابة + ضاغط + AGC)
     worklet/noise-suppress-processor.js  (AudioWorkletProcessor)
-  mic_ev1.1/ … mic_ev1.9/        ← إضافات تراكمية (README + CHANGELOG لكل إصدار)
+  mic_ev1.2/                     ← بيانات الإصدار العامل
+  mic_ev1.3/                     ← بيانات الإصدار العامل
   mic_ev2/                     ← الإصدار العامل الآن: STFT (512/128) + Worklet في السلسلة
     src/mic-dsp.js             (FFT + StftNoiseSuppressor نقي وقابل للاختبار)
     src/mic-enhancer.js        (واجهة الإدماج + fallback)

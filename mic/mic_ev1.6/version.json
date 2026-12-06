@@ -1,6 +1,0 @@
-{
-  "version": "",
-  "status": "planned",
-  "basedOn": "1.6",
-  "entrypoint": "src/mic-enhancer.js"
-}

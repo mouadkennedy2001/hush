@@ -44,6 +44,7 @@ import {
 } from './constants.js';
 import { normalizeCustomSound } from './rooms.js';
 import { uploadTtlMsFromEnv } from './upload-cleanup.js';
+import { createHushGuard } from './hush-guard-server.js';
 
 const ROOT = path.resolve(path.dirname(fileURLToPath(import.meta.url)), '..');
 
@@ -79,8 +80,15 @@ function rateLimiter({ windowMs, max, sweepMs = Math.max(windowMs * 4, 60_000) }
 function cleanUploadName(name) {
   return String(name ?? 'File')
     .replace(/[\u0000-\u001f\u007f]/g, '')
+    .replace(/[\u200B-\u200F\u202A-\u202E\u2066-\u2069\uFEFF]/g, '')
     .trim()
     .slice(0, 120) || 'File';
+}
+
+function hushGuardHttpFailure(result) {
+  if (result?.status === 'infected') return { status: 422, error: 'hush-guard-blocked' };
+  if (result?.status === 'unavailable') return { status: 503, error: 'hush-guard-unavailable' };
+  return null;
 }
 
 const UPLOAD_MIME_BY_EXTENSION = new Map([
@@ -189,7 +197,9 @@ export async function createHushServer({
   historyTtlMs,
   log = console,
   serverStore: injectedServerStore,
-  feedbackStore: injectedFeedbackStore
+  feedbackStore: injectedFeedbackStore,
+  hushGuardMode,
+  hushGuardScanner
 } = {}) {
   await fs.mkdir(dataDir, { recursive: true });
   await fs.mkdir(uploadsDir, { recursive: true });
@@ -197,6 +207,7 @@ export async function createHushServer({
   const serverStore = injectedServerStore === undefined
     ? await createSupabaseServerStore({ log })
     : injectedServerStore;
+  const hushGuard = createHushGuard({ mode: hushGuardMode, scanner: hushGuardScanner || undefined, log });
   const uploadTtlMs = uploadTtlMsFromEnv();
   const rooms = new RoomManager({ dataDir, uploadsDir, idleTtlMs, historyTtlMs, uploadTtlMs, log });
   await rooms.init();
@@ -517,6 +528,8 @@ export async function createHushServer({
   app.post('/api/profiles/:id/picture', profileUploadLimit, profileUpload, async (req, res, next) => {
     try {
       if (!req.file) return res.status(400).json({ error: 'missing-file' });
+      const guardFailure = hushGuardHttpFailure(await hushGuard.inspectBuffer(req.file.buffer, { route: 'profile-picture' }));
+      if (guardFailure) return res.status(guardFailure.status).json({ error: guardFailure.error });
       const id = String(req.params.id || '');
       const detected = await fileTypeFromBuffer(req.file.buffer);
       const allowed = new Map([
@@ -1011,6 +1024,10 @@ export async function createHushServer({
       if (!isValidChannelId(channelId)) { await cleanup(); return res.status(404).json({ error: 'channel-not-found' }); }
       const channel = server.channels.find((c) => c.id === channelId && c.type === 'text');
       if (!channel) { await cleanup(); return res.status(404).json({ error: 'channel-not-found' }); }
+      if (req.serverE2ee && !server.e2ee?.enabled) {
+        await cleanup();
+        return res.status(400).json({ error: 'encryption-not-enabled' });
+      }
       if (server.e2ee?.enabled && !req.serverE2ee) {
         // Once a server is encrypted, plaintext uploads would leak the file
         // and its metadata to the server. Refuse them outright.
@@ -1054,6 +1071,10 @@ export async function createHushServer({
         return next(error);
       }
       if (used + req.file.size > UPLOAD_QUOTA_BYTES) { await cleanup(); return res.status(413).json({ error: 'upload-quota-exceeded' }); }
+      const guardFailure = hushGuardHttpFailure(await hushGuard.inspectFile(req.file.path, {
+        route: 'server-attachment', encrypted: req.serverE2ee
+      }));
+      if (guardFailure) { await cleanup(); return res.status(guardFailure.status).json({ error: guardFailure.error }); }
       try {
         await persistServerUpload(serverId, `${channelId}/${req.file.filename}`, req.file);
       } catch (error) {
@@ -1138,6 +1159,11 @@ export async function createHushServer({
       if (req.file.size > maxUploadBytesForAttachment({ mime: verifiedMime, name: req.file.originalname })) {
         await fs.unlink(req.file.path);
         return res.status(413).json({ error: 'limit_file_size' });
+      }
+      const guardFailure = hushGuardHttpFailure(await hushGuard.inspectFile(req.file.path, { route: 'room-attachment' }));
+      if (guardFailure) {
+        await fs.unlink(req.file.path);
+        return res.status(guardFailure.status).json({ error: guardFailure.error });
       }
       res.status(201).json({
         url: `/uploads/${code}/${req.file.filename}`,
@@ -1224,6 +1250,16 @@ export async function createHushServer({
         try { await fs.unlink(req.file.path); } catch {}
         try { if (imageFile) await fs.unlink(imageFile.path); } catch {}
         return res.status(415).json({ error: 'unsupported-file-type' });
+      }
+      const audioGuardFailure = hushGuardHttpFailure(await hushGuard.inspectFile(req.file.path, { route: 'room-soundboard-audio' }));
+      const imageGuardFailure = imageFile
+        ? hushGuardHttpFailure(await hushGuard.inspectFile(imageFile.path, { route: 'room-soundboard-cover' }))
+        : null;
+      const guardFailure = audioGuardFailure || imageGuardFailure;
+      if (guardFailure) {
+        try { await fs.unlink(req.file.path); } catch {}
+        try { if (imageFile) await fs.unlink(imageFile.path); } catch {}
+        return res.status(guardFailure.status).json({ error: guardFailure.error });
       }
       req.file.mimetype = audioMime;
       if (imageFile) imageFile.mimetype = imageMime;
@@ -1321,6 +1357,11 @@ export async function createHushServer({
         await fs.unlink(req.file.path);
         return res.status(415).json({ error: 'unsupported-file-type' });
       }
+      const guardFailure = hushGuardHttpFailure(await hushGuard.inspectFile(req.file.path, { route: 'server-icon' }));
+      if (guardFailure) {
+        await fs.unlink(req.file.path);
+        return res.status(guardFailure.status).json({ error: guardFailure.error });
+      }
       req.file.mimetype = verifiedMime;
       // Remove a previous icon with a different extension.
       try {
@@ -1390,6 +1431,12 @@ export async function createHushServer({
         await cleanup();
         return res.status(415).json({ error: 'unsupported-file-type' });
       }
+      const audioGuardFailure = hushGuardHttpFailure(await hushGuard.inspectFile(req.file.path, { route: 'server-soundboard-audio' }));
+      const imageGuardFailure = imageFile
+        ? hushGuardHttpFailure(await hushGuard.inspectFile(imageFile.path, { route: 'server-soundboard-cover' }))
+        : null;
+      const guardFailure = audioGuardFailure || imageGuardFailure;
+      if (guardFailure) { await cleanup(); return res.status(guardFailure.status).json({ error: guardFailure.error }); }
       req.file.mimetype = audioMime;
       if (imageFile) imageFile.mimetype = imageMime;
       if ((server.customSounds || []).length >= MAX_CUSTOM_SOUNDS_PER_SERVER) { await cleanup(); return res.status(409).json({ error: 'board-full' }); }

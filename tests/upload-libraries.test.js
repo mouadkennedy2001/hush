@@ -70,6 +70,14 @@ test('server upload: multipart channelId read after multer (was always 404)', as
     const downloadedText = await fetch(`${url}${textBody.url}`);
     assert.equal(downloadedText.status, 200);
     assert.equal(downloadedText.headers.get('content-disposition'), null, 'shared text links open inline as inert text');
+    const forgedEncrypted = new FormData();
+    forgedEncrypted.append('file', new File(['unscanned payload'], 'encrypted.bin', { type: 'application/octet-stream' }));
+    forgedEncrypted.append('channelId', channel.id);
+    const e2eeBypass = await fetch(`${url}/api/servers/${server.id}/upload?deviceId=device-upload-1&channelId=${channel.id}&e2ee=1`, {
+      method: 'POST', body: forgedEncrypted, headers
+    });
+    assert.equal(e2eeBypass.status, 400, 'plaintext servers reject forged E2EE mode before file verification or scanning');
+    assert.equal((await e2eeBypass.json()).error, 'encryption-not-enabled');
     const forged = new FormData();
     forged.append('file', new File(['<script>alert(1)</script>'], 'fake.png', { type: 'image/png' }));
     forged.append('channelId', channel.id);

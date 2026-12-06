@@ -30,7 +30,6 @@ import { initViewportVars, supportsPictureInPicture, togglePictureInPicture } fr
 import { loadProfile, saveProfile, uploadProfilePicture, renderProfileAvatar } from './profile-store.js';
 import {
   UPLOAD_EXTENSIONS,
-  validateUploadFile,
   shouldCompressImage,
   compressImage,
   uploadFormData,
@@ -44,6 +43,7 @@ import {
   MAX_VIDEO_UPLOAD_BYTES,
   extensionOf
 } from './upload-utils.js';
+import { inspectClientUpload, safeClientAttachmentUrl } from './hush-guard-client.js';
 import { createTextAttachmentPreview } from './attachment-preview.js';
 
 const $ = (s, r = document) => r.querySelector(s);
@@ -1889,9 +1889,7 @@ function renderMessageText(container, text) {
 }
 
 function safeAttachmentUrl(url) {
-  if (typeof url !== 'string') return null;
-  if (url.startsWith('blob:')) return url;
-  return url.startsWith('/uploads/server-') && !url.includes('..') ? url : null;
+  return safeClientAttachmentUrl(url, '/uploads/server-');
 }
 
 function buildAttachmentContent({ url, name, mime, size }) {
@@ -2300,7 +2298,7 @@ async function uploadFile(file) {
   const channelAtStart = state.channelId;
   if (!channelAtStart) { toast(t('error.notConnected'), 'error', 3600); return; }
 
-  const problem = validateUploadFile(file);
+  const problem = inspectClientUpload(file).problem;
   const videoNeedsCompression = problem === 'video-too-large' && shouldCompressVideo(file);
   if (problem && !videoNeedsCompression) { toast(uploadProblemText(problem), 'error', 4200); return; }
   if (isEncryptedServer() && !hasServerKey()) {
@@ -2357,7 +2355,7 @@ async function uploadFile(file) {
     bindCancel();
   }
 
-  const preparedProblem = validateUploadFile(prepared);
+  const preparedProblem = inspectClientUpload(prepared).problem;
   if (preparedProblem) {
     toast(uploadProblemText(preparedProblem), 'error', 4200);
     bar?.finish(itemId, t('upload.failedShown'), false);
@@ -2406,6 +2404,8 @@ async function uploadFile(file) {
     if (!result.ok) {
       const err = data.error || 'upload-failed';
       if (err === 'unsupported-file-type') toast(t('upload.unsupported'), 'error', 4200);
+      else if (err === 'hush-guard-blocked') toast(t('error.uploadGuardBlocked'), 'error', 4800);
+      else if (err === 'hush-guard-unavailable') toast(t('error.uploadGuardUnavailable'), 'error', 4800);
       else if (err === 'limit_file_size') toast(t('upload.tooLarge'), 'error', 4200);
       else if (err === 'upload-quota-exceeded') toast(t('upload.quota'), 'error', 4200);
       else if (err === 'not-member') toast(t('server.notMember'), 'error', 4200);
