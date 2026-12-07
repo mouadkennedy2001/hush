@@ -3,6 +3,174 @@
   "entries": [
     {
       "date": "2026-12-06",
+      "ts": 1796581800000,
+      "kind": "security",
+      "kindEn": "Security",
+      "kindAr": "أمان",
+      "titleEn": "v15.8: Hush Guard — ClamAV upload scanning and fail-closed protection",
+      "titleAr": "v15.8: Hush Guard — فحص الرفوعات بـ ClamAV ورفضها عند الشك",
+      "pointsEn": [
+        "NEW Hush Guard Server scans profile pictures, room/server attachments, server icons and soundboard audio/covers with ClamAV clamd before storing them. Encrypted E2EE server attachments are logged as intentionally skipped because their bytes are opaque to the server.",
+        "SECURITY in enforce mode an infected file is rejected with 422 hush-guard-blocked, and scanner errors, timeouts or invalid replies fail closed with 503 hush-guard-unavailable; clean files proceed and rejected temporary files are deleted.",
+        "NEW Hush Guard Client pre-checks filenames for control and bidi-override characters, reuses type/size validation, and allows attachment URLs only from local uploads or blob: URLs (with repeated decoding) to block traversal and javascript: links. The server stays authoritative.",
+        "NEW configuration: HUSH_GUARD_MODE, HUSH_GUARD_CLAMD_HOST, HUSH_GUARD_CLAMD_PORT, HUSH_GUARD_TIMEOUT_MS and HUSH_GUARD_MAX_SCAN_BYTES (120 MiB). Setting the host enables enforcement by default; the README documents the required clamd stream/scan limits.",
+        "NEW bilingual error toasts explain blocked and unscannable files; tests cover clean/EICAR scans, fail-closed behavior, encrypted skips and client-side URL/filename checks."
+      ],
+      "pointsAr": [
+        "جديد: خادم Hush Guard يفحص صور الملفات الشخصية ومرفقات الغرف والخوادم وأيقونات الخوادم وملفات لوحة الأصوات وأغلفتها بـ ClamAV clamd قبل حفظها. تُسجَّل مرفقات الخوادم المشفّرة E2EE كتخطٍ مقصود لأن بايتاتها غير قابلة للقراءة على الخادم.",
+        "أمان: في وضع enforce تُرفض الملفات المصابة بخطأ 422 hush-guard-blocked، وتُرفض أعطال الفاحص أو انتهاء مهلته أو ردوده غير الصالحة بخطأ 503 hush-guard-unavailable (فشل آمن). الملف النظيف يكمل، والملفات المؤقتة المرفوضة تُحذف.",
+        "جديد: عميل Hush Guard يفحص أسماء الملفات بحثًا عن أحرف التحكم والاتجاه، ويعيد استخدام تحقق النوع والحجم، ويسمح بروابط المرفقات فقط من مسار الرفع المحلي أو blob: (مع فك ترميز متكرر) لمنع الاختراق وروابط javascript:. الخادم يبقى المرجع النهائي.",
+        "جديد إعدادات: HUSH_GUARD_MODE وHUSH_GUARD_CLAMD_HOST وHUSH_GUARD_CLAMD_PORT وHUSH_GUARD_TIMEOUT_MS وHUSH_GUARD_MAX_SCAN_BYTES (120 م.ب). ضبط المضيف يفعّل الفرض تلقائيًا، وREADME يشرح حدود clamd المطلوبة.",
+        "جديد: رسائل خطأ ثنائية اللغة تشرح الملفات الممنوعة والتي تعذّر فحصها؛ وتغطي الاختبارات الفحص النظيف وEICAR والفشل الآمن وتخطي التشفير وفحص الروابط والأسماء في المتصفح."
+      ]
+    },
+    {
+      "date": "2026-12-06",
+      "ts": 1796579100000,
+      "kind": "update",
+      "kindEn": "Update",
+      "kindAr": "تحديث",
+      "titleEn": "v15.7: oversized videos get transcoded, text/HTML previews stay inert, uploads get a TTL",
+      "titleAr": "v15.7: ضغط الفيديوهات الكبيرة، معاينات نصوص/HTML آمنة، وعمر محدد للرفوعات",
+      "pointsEn": [
+        "NEW videos above the 100 MB budget are transcoded in the browser with canvas + MediaRecorder (bitrate based on duration, live progress and cancel) before upload; the server HTTP timeout was raised to 30 minutes so slow uploads are not aborted.",
+        "SECURITY .txt/.md/.csv/.html/.htm/.json/.log files are stored and served as inert text/plain with nosniff; chat shows an escaped preview via textContent with a copy-link action — HTML is never executed.",
+        "NEW hourly orphan sweep for room and server uploads with HUSH_UPLOAD_TTL_DAYS (default 7 days); referenced files are always kept, and unused local stickers are pruned after 30 days.",
+        "Docs and tests updated for video compression, inert text/HTML previews, upload retention and the new timeout settings."
+      ],
+      "pointsAr": [
+        "جديد: الفيديوهات الأكبر من حد 100 م.ب تُعاد ترميزها في المتصفح بـ canvas + MediaRecorder (معدل بت حسب المدة، مع تقدّم وإلغاء) قبل الرفع، ورُفعت مهلة طلب HTTP على الخادم إلى 30 دقيقة حتى لا تُقطع الرفوعات البطيئة.",
+        "أمان: ملفات txt/md/csv/html/htm/json/log تُحفظ وتُقدَّم كنص عادي غير قابل للتنفيذ مع nosniff، وتعرض المحادثة معاينة مُهرَّبة عبر textContent مع زر نسخ الرابط — ولا يُنفَّذ HTML أبدًا.",
+        "جديد: تنظيف ساعي كل ساعة لملفات غرف/الخوادم غير المُشار إليها عبر HUSH_UPLOAD_TTL_DAYS (افتراضي 7 أيام) مع الإبقاء على الملفات المستخدمة، وتُحذف الستيكرات المحلية غير المستخدمة بعد 30 يومًا.",
+        "تحديث الوثائق والاختبارات لتغطية ضغط الفيديو والمعاينات الآمنة وفترة الاحتفاظ وإعدادات المهلة الجديدة."
+      ]
+    },
+    {
+      "date": "2026-12-04",
+      "ts": 1796414400000,
+      "kind": "fix",
+      "kindEn": "Fix",
+      "kindAr": "إصلاح",
+      "titleEn": "v15.6: profiles no longer reset on join; server avatars update reliably",
+      "titleAr": "v15.6: الملفات الشخصية لا تُعاد تهيئتها عند الدخول وصور الخوادم تتحدّث بثقة",
+      "pointsEn": [
+        "FIX a race where joining saved a profile before IndexedDB restore finished: room and server pages now await profileReady before writing the name or picture, so a saved profile is never overwritten.",
+        "FIX avatar fallback: styled initials now always render, including after an image load error, and tile avatars keep their full-tile positioning.",
+        "FIX server owners' display name and picture now propagate on rejoin even when only the picture or only the name changed.",
+        "Removed an invalid boot call to a missing ensureEncryptionSettings() initializer and added regression assertions for these paths."
+      ],
+      "pointsAr": [
+        "إصلاح تسابق كان يحفظ الملف الشخصي قبل اكتمال استرجاع IndexedDB عند الدخول: صفحتا الغرفة والخادم تنتظران profileReady قبل كتابة الاسم أو الصورة، فلا تُكتب فوق ملف محفوظ.",
+        "إصلاح بديل الصورة: الأحرف الأولى تظهر دائمًا بتنسيقها حتى بعد فشل تحميل الصورة، وصور البلاطات تحتفظ بموضعها الكامل داخل البلاطة.",
+        "إصلاح تحديث اسم مالك الخادم وصورته عند إعادة الانضمام حتى إذا تغيّرت الصورة وحدها أو الاسم وحده.",
+        "إزالة استدعاء غير صالح عند الإقلاع لدالة ensureEncryptionSettings() غير الموجودة، وإضافة تأكيدات اختبار تمنع عودة المشاكل."
+      ]
+    },
+    {
+      "date": "2026-12-04",
+      "ts": 1796407200000,
+      "kind": "feature",
+      "kindEn": "Feature",
+      "kindAr": "ميزة",
+      "titleEn": "v15.5: encrypted rooms + persistent profiles across rooms and servers",
+      "titleAr": "v15.5: غرف مشفّرة + ملفات شخصية دائمة في الغرف والخوادم",
+      "pointsEn": [
+        "NEW room E2EE: the first compatible browser creates a random AES-256-GCM key; new messages and edits are encrypted in-browser and invitations carry the key in a #key=... fragment. Locked messages show placeholders, and plaintext sends/edits are rejected.",
+        "NEW persistent profiles: display name and a picture (PNG/JPEG/WebP/GIF, up to 2 MB) live in IndexedDB with a localStorage fallback and appear in chat, member lists and voice tiles in both rooms and servers.",
+        "HARDENED server: profile picture paths are validated against the device ID, avatars travel with stored and broadcast messages, and tests verify that encrypted history is stored as ciphertext only.",
+        "Honest privacy scope: room attachments and history saved before encryption remain server-readable, and metadata (names, timing, sizes, reactions) is still visible."
+      ],
+      "pointsAr": [
+        "جديد تشفير الغرف: أول متصفح متوافق ينشئ مفتاح AES-256-GCM عشوائيًا؛ تُشفّر الرسائل الجديدة والتعديلات في المتصفح وتحمل الدعوات المفتاح في جزء الرابط #key=.... الرسائل المقفلة تظهر كعبارات بديلة، وتُرفض النصوص الصريحة.",
+        "جديد ملفات شخصية دائمة: الاسم وصورة (PNG/JPEG/WebP/GIF حتى 2 م.ب) تُحفظ في IndexedDB مع بديل localStorage، وتظهر في المحادثة وقائمة الأعضاء وبلاطات الصوت في الغرف والخوادم.",
+        "تقوية الخادم: يُتحقق من مسار صورة الملف الشخصي مقابل معرّف الجهاز، وتُمرَّر الصورة مع الرسائل المخزّنة والمُذاعة، وتثبت الاختبارات أن السجل المشفّر يُحفظ كنص مشفّر فقط.",
+        "نطاق الخصوصية بوضوح: مرفقات الغرف والرسائل المحفوظة قبل التفعيل تبقى قابلة للقراءة على الخادم، وتبقى البيانات الوصفية (الأسماء والتوقيت والأحجام والتفاعلات) مرئية."
+      ]
+    },
+    {
+      "date": "2026-12-04",
+      "ts": 1796400000000,
+      "kind": "update",
+      "kindEn": "Update",
+      "kindAr": "تحديث",
+      "titleEn": "v15.4: corrected privacy docs, dependency hardening and storage limit fix",
+      "titleAr": "v15.4: تصحيح وثائق الخصوصية، تقوية التبعيات وإصلاح حد التخزين",
+      "pointsEn": [
+        "FIX docs: room chat (/r/<code>) is stored on the Hush server, not Supabase; the incorrect claim was removed from both READMEs.",
+        "FIX the Supabase private bucket file-size limit was raised to 8388641 bytes so an AES-GCM envelope fits.",
+        "HARDENED dependencies: ws pinned through an override to ^8.23.1 and engine.io/socket.io-adapter updated; npm audit is clean and the full suite passes (149/149).",
+        "Documented TURN_LABEL and the feedback-cycle variables, corrected the emoji count (108), mic ev2 version (2.0.1) and OpenMoji CC BY-SA 4.0 attribution."
+      ],
+      "pointsAr": [
+        "إصلاح الوثائق: محادثة الغرف (/r/<code>) تُحفظ على خادم Hush وليس Supabase؛ وحُذف الادعاء الخاطئ من README باللغتين.",
+        "إصلاح حد حجم الملف في حاوية Supabase الخاصة إلى 8388641 بايت ليتسع لغلاف AES-GCM.",
+        "تقوية التبعيات: تثبيت ws عبر override إلى ^8.23.1 وتحديث engine.io/socket.io-adapter؛ تدقيق npm نظيف ومجموعة الاختبارات كلها ناجحة (149/149).",
+        "توثيق TURN_LABEL ومتغيرات دورة الملاحظات، وتصحيح عدد الإيموجي (108) وإصدار المايك ev2 (2.0.1) وإسناد OpenMoji بترخيص CC BY-SA 4.0."
+      ]
+    },
+    {
+      "date": "2026-12-04",
+      "ts": 1796392800000,
+      "kind": "feature",
+      "kindEn": "Feature",
+      "kindAr": "ميزة",
+      "titleEn": "v15.3: TURN relay fallback and Supabase server storage migration",
+      "titleAr": "v15.3: مرحّل TURN احتياطي وترحيل تخزين الخوادم إلى Supabase",
+      "pointsEn": [
+        "NEW WebRTC relay: /api/ice serves rate-limited STUN/TURN config (Open Relay static-auth by default with short-lived coturn REST credentials), browsers cache it for 45 minutes with a built-in STUN fallback, and TURN_DISABLED=1 restores STUN-only mode.",
+        "NEW env vars STUN_URLS, TURN_URLS, TURN_SECRET, TURN_TTL_SECONDS, TURN_USERNAME, TURN_CREDENTIAL and TURN_DISABLED; docs note the public relay is best-effort and production should use self-hosted coturn or static credentials.",
+        "NEW Supabase migration with RLS-enabled hush_server_state, hush_server_messages and hush_server_files tables plus a private hush-server-files bucket for encrypted uploads.",
+        "Room media and E2EE key exchange use the fetched ICE config; upload/board tests were stabilized with a tracked fixture asset."
+      ],
+      "pointsAr": [
+        "جديد مرحّل WebRTC: نقطة /api/ice تقدّم إعدادات STUN/TURN مع تحديد معدل الطلبات (Open Relay افتراضيًا مع بيانات coturn قصيرة العمر)، ويخزّن المتصفح النتيجة 45 دقيقة مع قائمة STUN احتياطية، وTURN_DISABLED=1 يعيد الوضع إلى STUN فقط.",
+        "جديد متغيرات البيئة STUN_URLS وTURN_URLS وTURN_SECRET وTURN_TTL_SECONDS وTURN_USERNAME وTURN_CREDENTIAL وTURN_DISABLED؛ وتُحذّر الوثائق من أن المرحّل العام غير مضمون وأن الإنتاج يحتاج coturn خاصًا أو بيانات ثابتة.",
+        "جديد ترحيل Supabase مع جداول تفعل RLS: hush_server_state وhush_server_messages وhush_server_files، وحاوية خاصة hush-server-files للرفوعات المشفّرة.",
+        "وسائط الغرف وتبادل مفاتيح التشفير تستخدم إعدادات ICE المُجلَبة، واستُقررت اختبارات الرفع ولوحة الأصوات باستخدام أصل ثابت مُتتبّع."
+      ]
+    },
+    {
+      "date": "2026-12-04",
+      "ts": 1796378400000,
+      "kind": "security",
+      "kindEn": "Security",
+      "kindAr": "أمان",
+      "titleEn": "v15.2: end-to-end encryption for permanent servers",
+      "titleAr": "v15.2: تشفير من طرف إلى طرف للخوادم الدائمة",
+      "pointsEn": [
+        "NEW AES-256-GCM encryption in the browser for permanent-server text, replies, edits, forwards, file bytes and file names/MIME; the server stores only ciphertext plus a public SHA-256 key fingerprint (kid), and new UI servers enable it by default when WebCrypto is available.",
+        "NEW key sharing via the invite-link fragment (removed from the URL bar), a manual hush-e2ee:1:<serverId>:<key> code, or a WebRTC Data Channel between online members; Socket.IO relays signalling only and the kid is checked before a key is accepted.",
+        "NEW owner E2EE toggle, encrypted/locked chip, key dialog, locked message/file placeholders and copy key/invite actions, with bilingual status and error strings.",
+        "HARDENED plaintext sends/edits/forwards and unencrypted uploads are rejected, files are stored as opaque .bin, and AES-GCM AAD binds envelopes to the server ID and context. README documents the limits: one shared group key, no rotation, recovery or forward secrecy."
+      ],
+      "pointsAr": [
+        "جديد تشفير AES-256-GCM في المتصفح لنصوص الخوادم الدائمة والردود والتعديلات وإعادة التوجيه وبايتات الملفات وأسمائها وأنواع MIME؛ لا يخزّن الخادم سوى النص المشفّر وبصمة مفتاح عامة (kid)، ويُفعّل تلقائيًا للخوادم الجديدة عبر الواجهة عند توفر WebCrypto.",
+        "جديد مشاركة المفاتيح عبر جزء رابط الدعوة (يُحذف من شريط العنوان)، أو رمز يدوي hush-e2ee:1:<serverId>:<key>، أو قناة بيانات WebRTC بين الأعضاء المتصلين؛ وSocket.IO يمرّر الإشارات فقط، وتُتحقق البصمة قبل قبول المفتاح.",
+        "جديد مفتاح تفعيل للمالك وشارة «مشفّر/مقفل» ونافذة مفتاح وعبارات بديلة للرسائل والملفات المقفلة وأزرار نسخ المفتاح أو الدعوة، مع نصوص حالات وأخطاء عربية وإنجليزية.",
+        "تقوية: تُرفض النصوص الصريحة والتعديلات وإعادة التوجيه والرفوعات غير المشفّرة، وتُحفظ الملفات كبايتات .bin، وترتبط الأغلفة بمعرّف الخادم وسياقها عبر AAD. ويوثّق README القيود: مفتاح جماعي واحد، بلا تدوير أو استعادة أو سرية أمامية."
+      ]
+    },
+    {
+      "date": "2026-11-14",
+      "ts": 1794657600000,
+      "kind": "feature",
+      "kindEn": "Feature",
+      "kindAr": "ميزة",
+      "titleEn": "v15: server replies, forwards, avatars and chat commands",
+      "titleAr": "v15: ردود وإعادة توجيه وأفاتار وأوامر دردشة في الخوادم",
+      "pointsEn": [
+        "NEW server chat: reply to any message with a quoted preview, forward it to another text channel, and edit or delete your own messages with clearer action buttons.",
+        "NEW chat commands: /help lists commands, /me sends an action message, /shrug appends the shrug emoticon, and /clear clears only your local view; unknown commands show a clear bilingual hint.",
+        "NEW avatars and author names on server messages, with self-highlighting and drafts preserved while switching channels."
+      ],
+      "pointsAr": [
+        "جديد دردشة الخوادم: الرد على أي رسالة مع معاينة مقتبسة، وإعادة توجيهها إلى قناة نصية أخرى، وتعديل رسائلك أو حذفها بأزرار أوضح.",
+        "جديد أوامر الدردشة: /help يعرض الأوامر، و/me يرسل رسالة فعل، و/shrug يضيف الإيموجي، و/clear يمسح عرضك المحلي فقط؛ والأمر غير المعروف يعرض تنبيهًا واضحًا باللغتين.",
+        "جديد صور وأسماء المؤلفين على رسائل الخوادم، مع تمييز رسائلك والحفاظ على المسودة عند تبديل القنوات."
+      ]
+    },
+    {
+      "date": "2026-12-06",
       "ts": 1796578422531,
       "kind": "feature",
       "kindEn": "Feature",
