@@ -1,7 +1,26 @@
 {
-  "version": "libraries-3.4.0",
-  "updated": "2026-11-11",
+  "version": "libraries-3.5.0",
+  "updated": "2026-12-11",
   "entries": [
+    {
+      "date": "2026-12-11",
+      "ts": 1797000000000,
+      "library": "hush-guard",
+      "version": "bot-v1",
+      "kind": "feature",
+      "titleEn": "Hush Guard bot: disclosure messages + /help,/play commands in rooms and servers",
+      "titleAr": "بوت Hush Guard: رسائل إفصاح + أوامر /help و /play في الغرف والخوادم",
+      "pointsEn": [
+        "Guard messages disclose uploaded file metadata in room/server chats.",
+        "Slash commands /help and /play <url> respond via guard messages (rooms + servers).",
+        "Guard participant injected into join responses for UI visibility (shield/protection hints)."
+      ],
+      "pointsAr": [
+        "رسائل الحارس تفصح عن بيانات الملفات المرفوعة في غرف/خوادم الدردشة.",
+        "أوامر /help و /play <رابط> تُجاب عبر رسائل الحارس (غرف + خوادم).",
+        "حقن مشارك الحارس في ردود الانضمام لزيادة وضوح الحماية في الواجهة."
+      ]
+    },
     {
       "date": "2026-11-11",
       "ts": 1763887300000,

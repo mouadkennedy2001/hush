@@ -446,3 +446,4 @@
 .server-key-fingerprint[hidden],
 .server-key-error[hidden] { display: none !important; }
 
+[data-guard=" true\] .name::before { content: \??? \; }

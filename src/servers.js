@@ -1139,7 +1139,8 @@ export class ServerManager {
               createdAt: Number.isFinite(m.createdAt) ? m.createdAt : this.now(),
               editedAt: Number.isFinite(m.editedAt) ? m.editedAt : undefined,
               reactions: this.#cleanStoredReactions(m.reactions),
-              channelId: typeof m.channelId === 'string' ? m.channelId : channelId
+              channelId: typeof m.channelId === 'string' ? m.channelId : channelId,
+              isGuard: m.isGuard === true || m.authorId === 'hush-guard' || m.authorDeviceId === 'hush-guard'
             };
           })
           .slice(-MAX_SERVER_MESSAGES);

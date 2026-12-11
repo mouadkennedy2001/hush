@@ -193,7 +193,8 @@ function normalizeStoredMessage(raw, code) {
     authorDeviceType: ['phone', 'pc', 'tablet'].includes(raw.authorDeviceType) ? raw.authorDeviceType : '',
     createdAt: Number.isFinite(raw.createdAt) ? raw.createdAt : Date.now(),
     editedAt: Number.isFinite(raw.editedAt) ? raw.editedAt : undefined,
-    reactions
+    reactions,
+    isGuard: raw.isGuard === true || raw.authorId === 'hush-guard'
   };
 }
 

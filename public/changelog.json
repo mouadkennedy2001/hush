@@ -2,6 +2,25 @@
   "version": "15.0.0",
   "entries": [
     {
+      "date": "2026-12-11",
+      "ts": 1797000000000,
+      "kind": "feature",
+      "kindEn": "Feature",
+      "kindAr": "ميزة",
+      "titleEn": "Hush Guard: protection user, file disclosures and slash commands (rooms + servers)",
+      "titleAr": "Hush Guard: مستخدم حماية، إفصاح عن المرفوعات وأوامر سلاش (غرف + خوادم)",
+      "pointsEn": [
+        "NEW Hush Guard appears as a user (with shield/protection indicator) in room participant lists and server member/online lists.",
+        "NEW automatic disclosure messages when files are uploaded: Hush Guard posts details (name, type, size, uploader) in chat (rooms and servers).",
+        "NEW slash commands: /help and /play <url> work in rooms and servers; unknown commands return a helpful guard reply."
+      ],
+      "pointsAr": [
+        "جديد يظهر Hush Guard كمستخدم (مع مؤشر حماية/درع) في قوائم المشاركين بالغرف وقوائم الأعضاء/المتصلين في الخوادم.",
+        "جديد رسائل إفصاح تلقائية عند رفع الملفات: ينشر Hush Guard التفاصيل (الاسم، النوع، الحجم، الرافع) في الدردشة (الغرف والخوادم).",
+        "جديد أوامر سلاش: /help و /play <رابط> تعمل في الغرف والخوادم؛ والأوامر غير المعروفة تُرجع ردًا إرشاديًا من الحارس."
+      ]
+    },
+    {
       "date": "2026-12-06",
       "ts": 1796581800000,
       "kind": "security",

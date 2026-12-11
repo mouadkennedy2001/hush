@@ -507,6 +507,7 @@ export function attachRealtime(io, { rooms, servers, sessions = null, maxPartici
           participant: publicParticipant(participant)
         });
 
+        const guardParticipant = { id: 'hush-guard', name: 'Hush Guard', micOn: false, cameraOn: false, screenOn: false, handRaised: false, deafened: false, joinedAt: 0, deviceType: 'shield', pictureUrl: '', isGuard: true };
         safeAck(ack, {
           ok: true,
           self: { id: participant.id, name: participant.name, isHost: room.hostId === socket.id },
@@ -517,7 +518,7 @@ export function attachRealtime(io, { rooms, servers, sessions = null, maxPartici
             name: room.name ?? '',
             e2ee: room.e2ee ?? { enabled: false, kid: '' },
             hasPassword: rooms.hasPassword(room),
-            participants: [...room.participants.values()].map(publicParticipant),
+            participants: [...room.participants.values().map(publicParticipant), guardParticipant],
             messages: room.messages,
             pinnedMessageId: room.pinnedMessageId ?? null,
             customSounds: room.customSounds ?? []
@@ -698,6 +699,34 @@ export function attachRealtime(io, { rooms, servers, sessions = null, maxPartici
       if (text.length > MAX_MESSAGE_LENGTH) {
         return safeAck(ack, { ok: false, error: 'message-too-long' });
       }
+      // Slash commands (basic): /play, /help
+      if (text.startsWith('/')) {
+        const cmd = text.split(/\s+/)[0].toLowerCase();
+        if (cmd === '/help') {
+          const helpMsg = { id: randomUUID(), type: 'text', text: '🛡️ Hush Guard commands: /play <url> - play/open a media link, /help - show this help. Owner/host has all commands.', authorId: 'hush-guard', authorName: 'Hush Guard', createdAt: Date.now(), reactions: {}, isGuard: true };
+          await rooms.addMessage(room, helpMsg);
+          io.to(channelFor(room.code)).emit('chat:message', helpMsg);
+          return safeAck(ack, { ok: true, id: helpMsg.id, createdAt: helpMsg.createdAt });
+        }
+        if (cmd === '/play') {
+          const url = text.slice(5).trim();
+          if (!url) {
+            const errMsg = { id: randomUUID(), type: 'text', text: '🛡️ Usage: /play <audio|video|image url>', authorId: 'hush-guard', authorName: 'Hush Guard', createdAt: Date.now(), reactions: {}, isGuard: true };
+            await rooms.addMessage(room, errMsg);
+            io.to(channelFor(room.code)).emit('chat:message', errMsg);
+            return safeAck(ack, { ok: true, id: errMsg.id, createdAt: errMsg.createdAt });
+          }
+          const playMsg = { id: randomUUID(), type: 'text', text: `🛡️ Hush Guard playing: ${url}`, authorId: 'hush-guard', authorName: 'Hush Guard', createdAt: Date.now(), reactions: {}, isGuard: true, playUrl: url };
+          await rooms.addMessage(room, playMsg);
+          io.to(channelFor(room.code)).emit('chat:message', playMsg);
+          return safeAck(ack, { ok: true, id: playMsg.id, createdAt: playMsg.createdAt });
+        }
+        // Unknown command
+        const unkMsg = { id: randomUUID(), type: 'text', text: `🛡️ Unknown command: ${cmd}. Type /help for commands.`, authorId: 'hush-guard', authorName: 'Hush Guard', createdAt: Date.now(), reactions: {}, isGuard: true };
+        await rooms.addMessage(room, unkMsg);
+        io.to(channelFor(room.code)).emit('chat:message', unkMsg);
+        return safeAck(ack, { ok: true, id: unkMsg.id, createdAt: unkMsg.createdAt });
+      }
 
       // Burst + interval anti-spam
       const now = Date.now();
@@ -747,6 +776,23 @@ export function attachRealtime(io, { rooms, servers, sessions = null, maxPartici
       try {
         await rooms.addMessage(room, message);
         io.to(channelFor(room.code)).emit('chat:message', message);
+        // Hush Guard disclosure for uploaded files
+        if (message.attachment) {
+          const guardMsg = {
+            id: randomUUID(),
+            type: 'text',
+            text: `🛡️ Hush Guard disclosed upload: "${message.attachment.name}" (${message.attachment.mime || 'file'}, ${Math.round((message.attachment.size || 0) / 1024)} KB) by ${message.authorName}.`,
+            authorId: 'hush-guard',
+            authorName: 'Hush Guard',
+            authorPictureUrl: '',
+            authorDeviceType: '',
+            createdAt: Date.now(),
+            reactions: {},
+            isGuard: true
+          };
+          await rooms.addMessage(room, guardMsg);
+          io.to(channelFor(room.code)).emit('chat:message', guardMsg);
+        }
         safeAck(ack, { ok: true, id: message.id, createdAt: message.createdAt });
       } catch (error) {
         console.error('chat:send failed', error);
@@ -1036,11 +1082,17 @@ export function attachRealtime(io, { rooms, servers, sessions = null, maxPartici
       socket.to(serverChannelFor(serverId)).emit('server:peer:joined', { participant: { id: participant.id, name: participant.name, pictureUrl: participant.pictureUrl, memberId: servers.memberIdFor(deviceId || '') } });
       // A1: issue a session token bound to this device+server for REST calls.
       const sessionToken = sessions && deviceId ? sessions.issue(deviceId, serverId) : '';
+      const guardOnline = { id: 'hush-guard', name: 'Hush Guard', pictureUrl: '', memberId: 'guard', isGuard: true, roleLabel: 'Protection' };
+      const serverSummary = servers.publicSummary(server, deviceId || null);
+      // Inject virtual guard member into summary for display
+      if (serverSummary && Array.isArray(serverSummary.members)) {
+        serverSummary.members = [...serverSummary.members, { memberId: 'guard', name: 'Hush Guard', pictureUrl: '', joinedAt: 0, isOwner: false, isYou: false, roleIds: ['guard'], isGuard: true, roleLabel: 'Protection' }];
+      }
       safeAck(ack, {
         ok: true,
         self: { id: socket.id, name: participant.name, deviceId: deviceId || '', memberId: servers.memberIdFor(deviceId || '') },
-        server: servers.publicSummary(server, deviceId || null),
-        membersOnline: serverOnlineList(serverId, deviceId),
+        server: serverSummary,
+        membersOnline: [...serverOnlineList(serverId, deviceId), guardOnline],
         tempRooms: listTempRooms(serverId),
         voiceOccupancy: voiceOccupancySnapshot(serverId),
         tempOccupancy: tempOccupancySnapshot(serverId),
@@ -1162,6 +1214,41 @@ export function attachRealtime(io, { rooms, servers, sessions = null, maxPartici
       // never has the key and cannot inspect the plaintext.
       const e2ee = cleanE2eeEnvelope(payload.e2ee);
       const text = e2ee ? '' : cleanMessageText(stripInvisible(payload.text));
+      // Server slash commands (non-E2EE)
+      if (!e2ee && text.startsWith('/')) {
+        const cmd = text.split(/\s+/)[0].toLowerCase();
+        if (cmd === '/help') {
+          const helpMsg = { id: randomUUID(), type: 'text', text: '🛡️ Hush Guard (Server): /play <url> - play/open media link, /help - this help. Owner/Assistant have extended controls in UI.', attachment: null, authorId: 'hush-guard', authorDeviceId: 'hush-guard', authorName: 'Hush Guard', authorPictureUrl: '', createdAt: Date.now(), reactions: {}, channelId, replyTo: null, isGuard: true };
+          await servers.addMessage(server.id, channelId, helpMsg);
+          const roomChan = serverChannelFor(server.id);
+          io.to(roomChan).except(socket.id).emit('server:chat:message', servers.publicMessage(helpMsg, ''));
+          socket.emit('server:chat:message', servers.publicMessage(helpMsg, deviceId));
+          return safeAck(ack, { ok: true, id: helpMsg.id });
+        }
+        if (cmd === '/play') {
+          const url = text.slice(5).trim();
+          if (!url) {
+            const errMsg = { id: randomUUID(), type: 'text', text: '🛡️ Usage: /play <audio|video|image url>', attachment: null, authorId: 'hush-guard', authorDeviceId: 'hush-guard', authorName: 'Hush Guard', authorPictureUrl: '', createdAt: Date.now(), reactions: {}, channelId, replyTo: null, isGuard: true };
+            await servers.addMessage(server.id, channelId, errMsg);
+            const roomChan = serverChannelFor(server.id);
+            io.to(roomChan).except(socket.id).emit('server:chat:message', servers.publicMessage(errMsg, ''));
+            socket.emit('server:chat:message', servers.publicMessage(errMsg, deviceId));
+            return safeAck(ack, { ok: true, id: errMsg.id });
+          }
+          const playMsg = { id: randomUUID(), type: 'text', text: `🛡️ Hush Guard playing: ${url}`, attachment: null, authorId: 'hush-guard', authorDeviceId: 'hush-guard', authorName: 'Hush Guard', authorPictureUrl: '', createdAt: Date.now(), reactions: {}, channelId, replyTo: null, isGuard: true, playUrl: url };
+          await servers.addMessage(server.id, channelId, playMsg);
+          const roomChan = serverChannelFor(server.id);
+          io.to(roomChan).except(socket.id).emit('server:chat:message', servers.publicMessage(playMsg, ''));
+          socket.emit('server:chat:message', servers.publicMessage(playMsg, deviceId));
+          return safeAck(ack, { ok: true, id: playMsg.id });
+        }
+        const unkMsg = { id: randomUUID(), type: 'text', text: `🛡️ Unknown command: ${cmd}. Type /help`, attachment: null, authorId: 'hush-guard', authorDeviceId: 'hush-guard', authorName: 'Hush Guard', authorPictureUrl: '', createdAt: Date.now(), reactions: {}, channelId, replyTo: null, isGuard: true };
+        await servers.addMessage(server.id, channelId, unkMsg);
+        const roomChan = serverChannelFor(server.id);
+        io.to(roomChan).except(socket.id).emit('server:chat:message', servers.publicMessage(unkMsg, ''));
+        socket.emit('server:chat:message', servers.publicMessage(unkMsg, deviceId));
+        return safeAck(ack, { ok: true, id: unkMsg.id });
+      }
       const attachment = cleanServerAttachment(payload.attachment, server.id, channelId);
       if (freshServer.e2ee?.enabled) {
         if ((text && !e2ee) || (attachment && !attachment.e2ee) || (!e2ee && !attachment?.e2ee)) {
@@ -1226,6 +1313,27 @@ export function attachRealtime(io, { rooms, servers, sessions = null, maxPartici
         const room = serverChannelFor(server.id);
         io.to(room).except(socket.id).emit('server:chat:message', servers.publicMessage(message, ''));
         socket.emit('server:chat:message', servers.publicMessage(message, deviceId));
+        // Hush Guard disclosure for uploaded files
+        if (message.attachment) {
+          const guardMsg = {
+            id: randomUUID(),
+            type: 'text',
+            text: `🛡️ Hush Guard disclosed upload: "${message.attachment.name}" (${message.attachment.mime || 'file'}, ${Math.round((message.attachment.size || 0) / 1024)} KB) by ${message.authorName}.`,
+            attachment: null,
+            authorId: 'hush-guard',
+            authorDeviceId: 'hush-guard',
+            authorName: 'Hush Guard',
+            authorPictureUrl: '',
+            createdAt: Date.now(),
+            reactions: {},
+            channelId,
+            replyTo: null,
+            isGuard: true
+          };
+          await servers.addMessage(server.id, channelId, guardMsg);
+          io.to(room).except(socket.id).emit('server:chat:message', servers.publicMessage(guardMsg, ''));
+          socket.emit('server:chat:message', servers.publicMessage(guardMsg, deviceId));
+        }
         safeAck(ack, { ok: true, id: message.id });
       } catch (error) {
         console.error('server:chat:send failed', error);
