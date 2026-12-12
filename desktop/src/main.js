@@ -3,16 +3,27 @@
  *
  * The native window loads this tiny local page first. It:
  * 1. asks Rust for a pending deep link (hush://r/CODE, server invites…),
- * 2. probes the configured Hush server (saved, default http://localhost:3000),
+ * 2. picks a Hush server: the two official deployments are tried in order
+ *    (Render first, Vercel second) with a real HTTP health probe, so a
+ *    rate-limited (429) or still-booting (503) host automatically fails
+ *    over to the other one; a locally running server is the last resort,
+ *    and a custom server address typed by the user always wins,
  * 3. navigates the webview into the real Hush web app at that server —
  *    the same app, inside a feather-light native window (no Electron).
  *
- * If the server is unreachable it shows a friendly setup form in the
+ * If nothing is reachable it shows a friendly setup form in the
  * visitor's browser language (Arabic when the browser/OS is Arabic).
  */
 (function () {
   var SERVER_KEY = 'hush:desktop-server';
-  var DEFAULT_SERVER = 'http://localhost:3000';
+  // Official Hush deployments, in failover order. The Rust probe_http
+  // command performs a real GET /api/health, so rate limits and slow
+  // cold starts are detected, not just dead hosts.
+  var OFFICIAL_SERVERS = [
+    'https://hush-u0w6.onrender.com',
+    'https://hush-five-chi.vercel.app'
+  ];
+  var LOCAL_SERVER = 'http://localhost:3000';
   var isAr = String(navigator.language || 'en').toLowerCase().indexOf('ar') === 0;
   document.documentElement.lang = isAr ? 'ar' : 'en';
   document.documentElement.dir = isAr ? 'rtl' : 'ltr';
@@ -21,19 +32,21 @@
     ? {
         title: 'جارٍ فتح Hush…',
         connecting: 'جارٍ الاتصال بالخادم…',
-        notFound: 'تعذّر الوصول إلى خادم Hush على هذا العنوان. شغّل خادم Hush أو أدخل عنوان الخادم الذي تثق به:',
+        switching: 'الخادم الرسمي الأول مشغول أو بطيء — نبدّل إلى الخادم الرسمي الثاني…',
+        notFound: 'تعذّر الوصول إلى أي خادم Hush. شغّل خادم Hush على هذا الجهاز أو أدخل عنوان خادم تثق به:',
         label: 'عنوان خادم Hush الخاص بك',
         submit: 'اتصال',
-        hint: 'شغّل Hush على هذا الجهاز بـ npm start، أو وجّه التطبيق إلى أي خادم Hush تثق به.',
+        hint: 'افتراضيًا يتصل التطبيق تلقائيًا بخوادم Hush الرسمية ويبدّل بينها عند الانشغال. يمكنك أيضًا تشغيل Hush محليًا بـ npm start.',
         pendingLink: 'وصل رابط دعوة — سنفتحه فور ضبط الخادم.'
       }
     : {
         title: 'Opening Hush…',
         connecting: 'Connecting to your server…',
-        notFound: 'Could not reach a Hush server at that address. Start Hush or enter the address of a server you trust:',
+        switching: 'The first official server is busy — switching to the other official server…',
+        notFound: 'Could not reach any Hush server. Start Hush on this computer or enter the address of a server you trust:',
         label: 'Your Hush server address',
         submit: 'Connect',
-        hint: 'Run Hush on this computer with npm start, or point the app at any Hush server you trust.',
+        hint: 'By default the app auto-connects to the official Hush servers and switches between them when one is busy. You can also run Hush locally with npm start.',
         pendingLink: 'An invite link arrived — it will open as soon as the server is set.'
       };
 
@@ -55,7 +68,18 @@
       var saved = localStorage.getItem(SERVER_KEY);
       if (saved) return saved.replace(/\/+$/, '');
     } catch (e) { /* storage unavailable */ }
-    return DEFAULT_SERVER;
+    return '';
+  }
+
+  // Ordered server candidates. A custom address saved by the user is used
+  // alone; otherwise the official pair (with automatic failover) is tried
+  // first and a local server last.
+  function candidateServers() {
+    var saved = savedServer();
+    if (saved && OFFICIAL_SERVERS.indexOf(saved) === -1 && saved !== LOCAL_SERVER) {
+      return [saved];
+    }
+    return OFFICIAL_SERVERS.concat([LOCAL_SERVER]);
   }
 
   function normalizeServer(value) {
@@ -66,42 +90,73 @@
   }
 
   function probe(server) {
-    // Rust probe: plain TCP reachability (works for http and https servers,
-    // no CORS involved). Falls back to a no-cors fetch outside Tauri.
+    // Preferred: Rust probe_http performs a real GET /api/health and only
+    // accepts 2xx, so a rate-limited (429) or booting (503) deployment is
+    // reported unreachable and the next candidate takes over. The plain
+    // TCP probe remains as a fallback if the HTTP probe itself errors.
     if (tauri && tauri.core && typeof tauri.core.invoke === 'function') {
-      return tauri.core.invoke('probe_server', { url: server })
+      return tauri.core.invoke('probe_http', { url: server })
         .then(function (ok) { return Boolean(ok); })
-        .catch(function () { return false; });
+        .catch(function () {
+          return tauri.core.invoke('probe_server', { url: server })
+            .then(function (ok) { return Boolean(ok); })
+            .catch(function () { return false; });
+        });
     }
+    // Outside Tauri (plain browser preview): an opaque no-cors fetch can
+    // only tell reachability, never the status code.
     return fetch(server + '/api/health', { mode: 'no-cors', cache: 'no-store' })
       .then(function () { return true; })
       .catch(function () { return false; });
   }
 
-  function oneShot(url, ms) {
+  function oneShot(promise, ms) {
     return Promise.race([
-      url,
+      promise,
       new Promise(function (resolve) { setTimeout(function () { resolve(false); }, ms); })
     ]);
   }
 
-  function navigate() {
-    var server = savedServer();
-    input.value = server;
+  // Mark the URL so the web app knows it is already inside the desktop
+  // app (suppresses the "open in app?" suggestion there). The app removes
+  // the parameter from the address bar right after boot.
+  function targetUrl(server, path) {
+    var p = path || '/';
+    if (/^\/(r|s)\//.test(p) && p.indexOf('desktop=1') === -1) {
+      var hash = '';
+      var hashIndex = p.indexOf('#');
+      if (hashIndex >= 0) { hash = p.slice(hashIndex); p = p.slice(0, hashIndex); }
+      p += (p.indexOf('?') >= 0 ? '&' : '?') + 'desktop=1' + hash;
+    }
+    return server + p;
+  }
+
+  function showSetupForm(candidates) {
+    statusEl.textContent = STR.notFound;
+    form.hidden = false;
+    if (!input.value && candidates.length) input.value = candidates[0];
+    if (pendingPath) {
+      linkHint.hidden = false;
+      linkHint.textContent = STR.pendingLink;
+    }
+  }
+
+  async function navigate() {
+    var candidates = candidateServers();
+    input.value = savedServer() || candidates[0] || OFFICIAL_SERVERS[0];
     statusEl.textContent = STR.connecting;
     form.hidden = true;
-    return oneShot(probe(server), 3500).then(function (reachable) {
-      if (!reachable) {
-        statusEl.textContent = STR.notFound;
-        form.hidden = false;
-        if (pendingPath) {
-          linkHint.hidden = false;
-          linkHint.textContent = STR.pendingLink;
-        }
+    for (var i = 0; i < candidates.length; i += 1) {
+      if (i > 0) statusEl.textContent = STR.switching;
+      // Sequential failover: a healthy server short-circuits the list.
+      // eslint-disable-next-line no-await-in-loop
+      var reachable = await oneShot(probe(candidates[i]), 6000);
+      if (reachable) {
+        window.location.assign(targetUrl(candidates[i], pendingPath || '/'));
         return;
       }
-      window.location.assign(server + (pendingPath || '/'));
-    });
+    }
+    showSetupForm(candidates);
   }
 
   form.addEventListener('submit', function (event) {

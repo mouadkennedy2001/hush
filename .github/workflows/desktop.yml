@@ -1,26 +1,20 @@
-name: desktop
+name: desktop-release
 
 # Builds the feather-light Tauri shell (no Electron) for Windows, Linux and
-# macOS. Runs on changes under desktop/, manually, and on v* tags (which also
-# publish a GitHub Release with the installers attached).
+# macOS and attaches the installers to a GitHub Release. Triggered by v*
+# tags (e.g. v15.4.0) or manually (workflow_dispatch builds artifacts only,
+# plus a release when a tag ref is selected).
 
 on:
   workflow_dispatch:
   push:
     tags: ['v*']
-    paths:
-      - 'desktop/**'
-      - '.github/workflows/desktop.yml'
-  pull_request:
-    paths:
-      - 'desktop/**'
-      - '.github/workflows/desktop.yml'
 
 permissions:
   contents: read
 
 concurrency:
-  group: desktop-${{ github.ref }}
+  group: desktop-release-${{ github.ref }}
   cancel-in-progress: true
 
 jobs:
@@ -35,7 +29,7 @@ jobs:
           - platform: macos-latest
     runs-on: ${{ matrix.platform }}
     permissions:
-      contents: write # only used by the tag release step below
+      contents: write # used by the GitHub Release step below
     steps:
       - uses: actions/checkout@v4
 
@@ -79,7 +73,7 @@ jobs:
             desktop/src-tauri/target/release/bundle/**/*.app.tar.gz
           if-no-files-found: error
 
-      - name: Attach installers to the GitHub Release (tags only)
+      - name: Attach installers to the GitHub Release
         if: startsWith(github.ref, 'refs/tags/')
         uses: softprops/action-gh-release@v2
         with:

@@ -62,8 +62,8 @@ npm.cmd test       # اختبارات الوحدات وتكامل Socket.IO
 يأتي Hush مع غلاف سطح مكتب خفيف مبني بـ [Tauri v2](https://tauri.app) في [`desktop/`](./desktop/README.md) — بدون Electron وبدون Chromium مدمج (يستخدم WebView النظام؛ والملف التنفيذي على Windows بنحو 11MB). يعرض الغلاف صفحة بدء صغيرة تتحقق من إمكانية الوصول إلى خادمك، ثم يفتح تطبيق ويب Hush العادي داخل النافذة.
 
 - **روابط عميقة** — فتح `hush://r/<code>` أو دعوة خادم (`hush://s/<id>?invite=...`) يشغّل Hush على الغرفة/السيرفر الصحيح. روابط `https://your-host/r/<code>` الكاملة تعمل أيضًا؛ يُستخدم المسار فقط، فلا يستطيع رابط مُصنّع توجيه التطبيق إلى أصل آخر. والنقر على رابط ثانٍ يركّز النافذة القائمة.
-- **أي خادم؟** — يتصل الغلاف بخادم Hush الخاص بك (الافتراضي `http://localhost:3000`، قابل للتغيير من صفحة البدء).
-- **ابنِه بنفسك** — `npm --prefix desktop install` ثم `npm --prefix desktop run build` (يحتاج Node.js وRust؛ وWindows يحتاج WebView2 المثبّت مسبقًا على Windows 11). المثبّتات الجاهزة مرفقة بتشغيلات سير عمل `desktop` في GitHub Actions على هذا المستودع.
+- **أي خادم؟** — افتراضيًا يتصل الغلاف تلقائيًا بمواقع Hush الرسمية — <https://hush-u0w6.onrender.com> أولًا ثم <https://hush-five-chi.vercel.app> — مع فحص `/api/health` عبر HTTP حقيقي، فعندما يكون أحد المضيفين مشغولًا (429) أو ما زال يُقلع (503) يبدّل التطبيق إلى الآخر تلقائيًا. ويُجرّب خادم محلي (`http://localhost:3000`) أخيرًا، وأي عنوان مخصص تكتبه في صفحة البدء له الأولوية دائمًا. تطبيق الويب المستضاف يطبّق نفس التبديل عند وصول رابط غرفة أو سيرفر إلى مضيف رسمي مشغول.
+- **ابنِه بنفسك** — `npm --prefix desktop install` ثم `npm --prefix desktop run build` (يحتاج Node.js وRust؛ وWindows يحتاج WebView2 المثبّت مسبقًا على Windows 11). المثبّتات الجاهزة منشورة في [إصدارات GitHub](https://github.com/mouadkennedy2001/hush/releases) (`.exe` من NSIS و`.msi` لـ Windows؛ ومثبّتات Linux/macOS تُرفق عبر CI عند وسوم الإصدار).
 - **Linux وAndroid لاحقًا** — نفس الغلاف يستهدف Linux وAndroid من قاعدة كود واحدة؛ راجع [`desktop/README.md`](./desktop/README.md).
 
 ## الإعداد

@@ -53,6 +53,8 @@ import { mountCommandFx } from './command-fx.js';
 import { parseClientActionCommand, applyClientCommandAction } from './command-actions.js';
 import { attachCommandMenu } from './command-menu.js';
 import { initOnboarding } from './onboarding.js';
+import { initServerFailover } from './server-failover.js';
+import { initAppPrompt } from './app-prompt.js';
 import { MediaPlaybackController } from './media-play.js';
 
 const $ = (selector, root = document) => root.querySelector(selector);
@@ -703,6 +705,8 @@ function bindEvents() {
     }
   });
   initOnboarding('room');
+  initServerFailover();
+  initAppPrompt(`hush://${window.location.pathname.slice(1)}${window.location.search}${window.location.hash}`);
   els.roomReplyCancel?.addEventListener('click', clearReply);
 
   els.messageInput.addEventListener('input', handleDraftInput);

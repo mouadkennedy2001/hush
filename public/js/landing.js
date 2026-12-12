@@ -8,6 +8,7 @@ import { CUSTOM_EMOJIS, customEmojiImage } from './emoji.js';
 import { fetchServers, createServer, serverIconUrl, serverUrl, inviteUrl, lookupInvite, uploadServerIcon, getDeviceId } from './servers.js';
 import { animateDiceRoll, isValidRoomPassword } from './dice-password.js';
 import { initOnboarding } from './onboarding.js';
+import { initServerFailover } from './server-failover.js';
 
 const $ = (selector, root = document) => root.querySelector(selector);
 const $$ = (selector, root = document) => [...root.querySelectorAll(selector)];
@@ -27,6 +28,7 @@ initChangelog();
 initLibraries();
 initFeedback();
 initOnboarding('landing');
+initServerFailover();
 applyPageMeta();
 
 // Installed-PWA protocol handler: hush://r/CODE and hush://s/ID?invite=…

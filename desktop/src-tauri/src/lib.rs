@@ -152,6 +152,24 @@ fn probe_server(url: String) -> bool {
     TcpStream::connect_timeout(&addr, Duration::from_secs(2)).is_ok()
 }
 
+/// HTTP health probe: GET {url}/api/health and report whether the server
+/// answered with a 2xx. Unlike the TCP probe this distinguishes a healthy
+/// Hush from a rate-limited (429) or still-booting (503) deployment, which
+/// is what the official-server failover in the start page needs.
+#[tauri::command]
+fn probe_http(url: String) -> bool {
+    let target = format!("{}/api/health", url.trim_end_matches('/'));
+    match ureq::get(&target)
+        .timeout(Duration::from_secs(5))
+        .set("User-Agent", "HushDesktop/0.2")
+        .call()
+    {
+        Ok(response) => (200..300).contains(&response.status()),
+        Err(ureq::Error::Status(code, _)) => (200..300).contains(&code),
+        Err(_) => false,
+    }
+}
+
 fn server_socket_addr(url: &str) -> Option<std::net::SocketAddr> {
     let (scheme, rest) = url.split_once("://")?;
     let authority = rest.split('/').next()?;
@@ -188,7 +206,8 @@ pub fn run() {
         .manage(PendingLink(Mutex::new(None)))
         .invoke_handler(tauri::generate_handler![
             get_pending_deep_link,
-            probe_server
+            probe_server,
+            probe_http
         ])
         .setup(|app| {
             #[cfg(desktop)]

@@ -15,7 +15,9 @@
         "NEW device and appearance commands (/mic, /cam, /screen, /hand, /deafen, /focus, /night, /day, /large, /small, /lang, /pin, /unpin, /search, /copy, /export) run locally in the browser before anything is sent, so they work inside E2EE rooms and servers; the server still returns the same clientAction as a fallback.",
         "NEW visual command menu: press the slash button in the composer or hit / on an empty composer to browse and search all 41 commands with Arabic/English summaries, then click to insert.",
         "NEW first-visit tour: a short bilingual, big-and-simple walkthrough highlights the composer, commands, mic/camera and settings, can be replayed from the tour buttons, and offers a one-tap large-text mode.",
-        "NEW \"Open in desktop app\" link on the room invite card, plus a Progressive Web App protocol handler so hush:// links also reach an installed PWA."
+        "NEW \"Open in desktop app\" link on the room invite card, plus a Progressive Web App protocol handler so hush:// links also reach an installed PWA.",
+        "NEW official-server failover: the desktop app and the hosted web app treat https://hush-u0w6.onrender.com and https://hush-five-chi.vercel.app as mirrors. Startup now uses a real HTTP health probe (Rust probe_http), so a rate-limited (429) or still-booting (503) host automatically switches to the twin; a local server is tried last and a custom address always wins.",
+        "NEW when a room code or server invite link is opened in a browser and the Hush desktop app is detected on the device, a small banner asks whether to continue in the website (remembered) or open the conversation in the desktop app; it never appears inside the app itself."
       ],
       "pointsAr": [
         "جديد: تطبيق سطح مكتب في desktop/ مبني بـ Tauri v2 (WebView النظام، ملف تنفيذي ~11MB — بدون Electron وبدون تنزيل Chromium): صفحة بدء صغيرة تتحقق من خادم Hush ثم تفتح تطبيق الويب الحقيقي داخل النافذة. روابط الغرف (/r/CODE) ودعوات السيرفرات تُفتح مباشرة داخل التطبيق عبر مخطط hush:// (hush://r/CODE وhush://s/ID?invite=...)، بما في ذلك روابط https:// الكاملة التي يُتجاهل مضيّفها أمنيًا؛ والنقر الثاني يركّز النافذة القائمة بدل فتح نافذة جديدة. ابنِه بـ npm --prefix desktop run build أو حمّل المثبّتات من سير عمل desktop في GitHub Actions.",
@@ -23,7 +25,9 @@
         "جديد: أوامر الجهاز والمظهر (/mic و/cam و/screen و/hand و/deafen و/focus و/night و/day و/large و/small و/lang و/pin و/unpin و/search و/copy و/export) تُنفّذ محليًا في المتصفح قبل إرسال أي شيء، فتعمل داخل الغرف والسيرفرات المشفرة E2EE؛ والخادم ما زال يعيد نفس clientAction كاحتياطي.",
         "جديد: قائمة أوامر بصرية: اضغط زر الأوامر في المحرر أو / في محرر فارغ لتصفح كل الأوامر الـ41 والبحث فيها مع ملخصات عربية/إنجليزية ثم النقر للإدراج.",
         "جديد: جولة أول زيارة: شرح قصير ثنائي اللغة بسيط وكبير يبرز المحرر والأوامر والميكروفون/الكاميرا والإعدادات، ويمكن إعادته من أزرار الجولة، مع زر خط كبير بضغطة واحدة.",
-        "جديد: رابط \"افتح في تطبيق سطح المكتب\" في بطاقة دعوة الغرفة، ومعالج بروتوكول في تطبيق الويب التقدمي PWA لتصل روابط hush:// أيضًا إلى التطبيق المثبت."
+        "جديد: رابط \"افتح في تطبيق سطح المكتب\" في بطاقة دعوة الغرفة، ومعالج بروتوكول في تطبيق الويب التقدمي PWA لتصل روابط hush:// أيضًا إلى التطبيق المثبت.",
+        "جديد: تبديل تلقائي بين الخوادم الرسمية: تطبيق سطح المكتب وتطبيق الويب المستضاف يعاملان https://hush-u0w6.onrender.com وhttps://hush-five-chi.vercel.app كمرآتين لبعضهما. بدء التشغيل يستخدم الآن فحص صحة HTTP حقيقيًا (probe_http في Rust)، فالمضيف المشغول (429) أو الذي ما زال يُقلع (503) يُبدّل تلقائيًا إلى التوأم؛ والخادم المحلي يُجرّب أخيرًا والعنوان المخصص له الأولوية دائمًا.",
+        "جديد: عند فتح رابط رمز غرفة أو دعوة سيرفر في المتصفح واكتشاف تطبيق Hush لسطح المكتب على الجهاز، يظهر شريط صغير يسأل: المتابعة في الموقع (يُتذكّر الاختيار) أم فتح المحادثة في التطبيق؟ ولا يظهر أبدًا داخل التطبيق نفسه."
       ]
     },
     {

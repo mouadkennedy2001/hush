@@ -20,7 +20,9 @@ Clicking a Hush link opens the app directly on the right room or server:
 
 ## Which server?
 
-The shell connects to **your own** Hush server — default `http://localhost:3000`, changeable on the start page (stored locally). The Hush Node.js server is unchanged; run it exactly as documented in the [root README](../README.md):
+By default the shell auto-connects to the **official Hush deployments** — <https://hush-u0w6.onrender.com> first, then <https://hush-five-chi.vercel.app>. Startup uses a real HTTP health probe (`probe_http` in Rust calls `GET /api/health`), so a rate-limited (429) or still-booting (503) host is detected and the shell automatically switches to the other official server; a local server on `http://localhost:3000` is tried last, and a custom address typed on the start page always wins (stored locally). The hosted web app mirrors the same pair and redirects room/server links to the twin host when its own health check fails.
+
+To self-host instead, run the unchanged Hush Node.js server exactly as documented in the [root README](../README.md):
 
 ```powershell
 npm.cmd install
@@ -37,11 +39,11 @@ npm --prefix desktop run dev     # live dev window
 npm --prefix desktop run build   # release installers in src-tauri/target/release/bundle/
 ```
 
-On Windows `build` produces `Hush_0.1.0_x64-setup.exe` (NSIS) and `Hush_0.1.0_x64_en-US.msi`; on Linux `.deb`/AppImage; on macOS `.dmg`. The bare executable (no installer) is at `src-tauri/target/release/hush-desktop.exe` (`.exe` suffix on Windows).
+On Windows `build` produces `Hush_0.2.0_x64-setup.exe` (NSIS) and `Hush_0.2.0_x64_en-US.msi`; on Linux `.deb`/AppImage; on macOS `.dmg`. The bare executable (no installer) is at `src-tauri/target/release/hush-desktop.exe` (`.exe` suffix on Windows).
 
 ## CI builds
 
-The [`desktop` workflow](../.github/workflows/desktop.yml) builds Windows, Linux and macOS installers on every change under `desktop/` (and on demand). Download them from the run's **Artifacts** section; pushing a `v*` tag also attaches them to a GitHub Release.
+Every change under `desktop/` is built by the [`desktop` CI workflow](../.github/workflows/desktop-ci.yml) (Windows, Linux, macOS installers as run artifacts). Pushing a `v*` tag runs [`desktop-release`](../.github/workflows/desktop.yml), which attaches the installers to the GitHub Release — see [Releases](https://github.com/mouadkennedy2001/hush/releases).
 
 ## Icons
 

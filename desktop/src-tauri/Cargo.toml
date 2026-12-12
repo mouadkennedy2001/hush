@@ -1,6 +1,6 @@
 [package]
 name = "hush-desktop"
-version = "0.1.0"
+version = "0.2.0"
 description = "Hush desktop app: a feather-light Tauri shell (no Electron) with hush:// deep links for rooms and server invites."
 authors = ["Zerouki Ahmed Mouad"]
 edition = "2021"
@@ -18,3 +18,7 @@ tauri-plugin-deep-link = "2"
 tauri-plugin-single-instance = "2"
 serde = { version = "1", features = ["derive"] }
 serde_json = "1"
+# Tiny HTTP client (rustls) used only for the startup health probe: it can
+# tell a real 200 apart from a rate-limited / spinning-up 429 or 503, which a
+# bare TCP connect cannot. Redirects are followed by default.
+ureq = { version = "2", features = ["tls"] }
