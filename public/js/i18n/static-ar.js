@@ -466,6 +466,8 @@ export const staticAr = {
   Theme: 'السمة',
   Language: 'اللغة',
   'Install app': 'تثبيت التطبيق',
+  'Download app': 'حمّل التطبيق',
+  'Download desktop app': 'حمّل تطبيق سطح المكتب',
   'Share invite': 'شارك الدعوة',
   'Flip camera': 'تبديل الكاميرا',
   'Raise hand': 'رفع اليد',

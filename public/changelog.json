@@ -1,6 +1,31 @@
 {
-  "version": "15.4.0",
+  "version": "15.5.0",
   "entries": [
+    {
+      "date": "2026-12-12",
+      "ts": 1797200001000,
+      "kind": "feature",
+      "kindEn": "Feature",
+      "kindAr": "ميزة",
+      "titleEn": "v15.5: smarter desktop-app detection from the website, a Download app button on every page, automatic desktop updates, tray minimize, start-with-system and native mention notifications",
+      "titleAr": "v15.5: كشف أذكى لتطبيق سطح المكتب من الموقع، وزر «حمّل التطبيق» في كل الصفحات، وتحديثات تلقائية للتطبيق، وتصغير للصينية، وتشغيل مع بدء الجهاز، وإشعارات منشن أصلية",
+      "pointsEn": [
+        "IMPROVED the website now recognizes the installed Hush desktop app much more reliably: after the silent probe it retries once on your first click or key press (the user gesture browsers require), and remembers the install afterwards.",
+        "NEW a Download app button (down-arrow icon, like the screenshot) sits in the top bar of the landing page, rooms and servers. It downloads the installer for your own OS — Windows setup.exe, macOS .dmg, Linux .deb — from the latest GitHub Release.",
+        "NEW automatic desktop updates: the app checks GitHub Releases shortly after startup, and when a newer version exists a banner offers one-tap Update now (downloads and installs, then restarts) or Later. A manual Check for updates button lives on the app start page too.",
+        "NEW closing the desktop window now minimizes it to the system tray instead of quitting (calls keep running); reopen from the tray icon or truly quit from its menu.",
+        "NEW optional Start with your computer toggle on the app start page, and native OS notifications for mentions that arrive while the window is hidden or unfocused.",
+        "FIXED release workflows now attach only Hush_* installers (per bundle folder), so helper files like linuxdeploy-* can no longer pollute GitHub Releases."
+      ],
+      "pointsAr": [
+        "تحسين: الموقع يتعرّف الآن على تطبيق Hush لسطح المكتب المثبّت بشكل أوثق بكثير: بعد المحاولة الصامتة يعيد المحاولة مرة عند أول نقرة أو ضغطة مفتاح منك (إيماءة المستخدم التي تشترطها المتصفحات)، ويتذكّر التثبيت بعدها.",
+        "جديد: زر «حمّل التطبيق» (أيقونة سهم تنزيل كما في الصورة) في الشريط العلوي بالصفحة الرئيسية والغرف والسيرفرات. ينزّل مثبت نظام جهازك — Windows setup.exe وmacOS .dmg وLinux .deb — من أحدث إصدار في GitHub Releases.",
+        "جديد: تحديثات تلقائية لتطبيق سطح المكتب: يتحقق التطبيق من GitHub Releases بعد بدء التشغيل بوقت قصير، وعند وجود إصدار أحدث يعرض شريطًا [حدّث الآن] بضغطة واحدة (ينزّل ويثبّت ثم يعيد التشغيل) أو [لاحقًا]. ويوجد أيضًا زر يدوي «التحقق من التحديثات» في صفحة بدء التطبيق.",
+        "جديد: إغلاق نافذة التطبيق يصغّرها الآن إلى صينية النظام بدل الخروج (تستمر المكالمات)؛ أعد فتحها من أيقونة الصينية أو اخرج نهائيًا من قائمتها.",
+        "جديد: خيار اختياري «التشغيل مع بدء الجهاز» في صفحة بدء التطبيق، وإشعارات نظام أصلية لمنشن يصل أثناء إخفاء النافذة أو عدم تركيزها.",
+        "إصلاح: سير عمل الإصدارات يرفق الآن مثبتات Hush_* فقط (حسب مجلد الحزمة)، فلا تتسلل ملفات مساعدة مثل linuxdeploy-* إلى إصدارات GitHub بعد الآن."
+      ]
+    },
     {
       "date": "2026-12-12",
       "ts": 1797108472527,

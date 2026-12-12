@@ -65,12 +65,11 @@ jobs:
         with:
           name: hush-desktop-${{ matrix.platform }}
           path: |
-            desktop/src-tauri/target/release/bundle/**/*.exe
-            desktop/src-tauri/target/release/bundle/**/*.msi
-            desktop/src-tauri/target/release/bundle/**/*.dmg
-            desktop/src-tauri/target/release/bundle/**/*.deb
-            desktop/src-tauri/target/release/bundle/**/*.AppImage
-            desktop/src-tauri/target/release/bundle/**/*.app.tar.gz
+            desktop/src-tauri/target/release/bundle/nsis/Hush_*.exe
+            desktop/src-tauri/target/release/bundle/msi/Hush_*.msi
+            desktop/src-tauri/target/release/bundle/dmg/Hush_*.dmg
+            desktop/src-tauri/target/release/bundle/deb/Hush_*.deb
+            desktop/src-tauri/target/release/bundle/appimage/Hush_*.AppImage
           if-no-files-found: error
 
       - name: Attach installers to the GitHub Release
@@ -79,8 +78,8 @@ jobs:
         with:
           generate_release_notes: true
           files: |
-            desktop/src-tauri/target/release/bundle/**/*.exe
-            desktop/src-tauri/target/release/bundle/**/*.msi
-            desktop/src-tauri/target/release/bundle/**/*.dmg
-            desktop/src-tauri/target/release/bundle/**/*.deb
-            desktop/src-tauri/target/release/bundle/**/*.AppImage
+            desktop/src-tauri/target/release/bundle/nsis/Hush_*.exe
+            desktop/src-tauri/target/release/bundle/msi/Hush_*.msi
+            desktop/src-tauri/target/release/bundle/dmg/Hush_*.dmg
+            desktop/src-tauri/target/release/bundle/deb/Hush_*.deb
+            desktop/src-tauri/target/release/bundle/appimage/Hush_*.AppImage

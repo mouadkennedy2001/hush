@@ -37,7 +37,17 @@
         label: 'عنوان خادم Hush الخاص بك',
         submit: 'اتصال',
         hint: 'افتراضيًا يتصل التطبيق تلقائيًا بخوادم Hush الرسمية ويبدّل بينها عند الانشغال. يمكنك أيضًا تشغيل Hush محليًا بـ npm start.',
-        pendingLink: 'وصل رابط دعوة — سنفتحه فور ضبط الخادم.'
+        pendingLink: 'وصل رابط دعوة — سنفتحه فور ضبط الخادم.',
+        checkUpdates: 'التحقق من التحديثات',
+        updateNow: 'حدّث الآن',
+        checking: 'جارٍ التحقق من أحدث إصدار…',
+        upToDate: 'أنت على أحدث إصدار.',
+        updateFound: 'يوجد إصدار أحدث — اضغط «حدّث الآن» لتثبيته.',
+        downloading: 'جارٍ تنزيل التحديث…',
+        installing: 'جارٍ التثبيت… سيُعاد تشغيل Hush.',
+        updateFailed: 'تعذّر التحديث التلقائي. افتح صفحة الإصدارات للتنزيل اليدوي.',
+        autostart: 'تشغيل Hush مع تشغيل الجهاز',
+        releasesPage: 'https://github.com/mouadkennedy2001/hush/releases/latest'
       }
     : {
         title: 'Opening Hush…',
@@ -47,7 +57,17 @@
         label: 'Your Hush server address',
         submit: 'Connect',
         hint: 'By default the app auto-connects to the official Hush servers and switches between them when one is busy. You can also run Hush locally with npm start.',
-        pendingLink: 'An invite link arrived — it will open as soon as the server is set.'
+        pendingLink: 'An invite link arrived — it will open as soon as the server is set.',
+        checkUpdates: 'Check for updates',
+        updateNow: 'Update now',
+        checking: 'Checking for the latest version…',
+        upToDate: 'You are on the latest version.',
+        updateFound: 'A newer version is available — tap "Update now" to install it.',
+        downloading: 'Downloading the update…',
+        installing: 'Installing… Hush will restart.',
+        updateFailed: 'Automatic update failed. Opening the releases page for a manual download.',
+        autostart: 'Start Hush with your computer',
+        releasesPage: 'https://github.com/mouadkennedy2001/hush/releases/latest'
       };
 
   var titleEl = document.getElementById('title');
@@ -59,6 +79,14 @@
   document.getElementById('server-label').textContent = STR.label;
   document.getElementById('server-submit').textContent = STR.submit;
   document.getElementById('hint').textContent = STR.hint;
+  var updateCheckBtn = document.getElementById('update-check-btn');
+  var updateNowBtn = document.getElementById('update-now-btn');
+  var updateStatusEl = document.getElementById('update-status');
+  var autostartToggle = document.getElementById('autostart-toggle');
+  if (updateCheckBtn) updateCheckBtn.textContent = STR.checkUpdates;
+  if (updateNowBtn) updateNowBtn.textContent = STR.updateNow;
+  var autostartLabel = document.getElementById('autostart-label');
+  if (autostartLabel) autostartLabel.textContent = STR.autostart;
 
   var tauri = window.__TAURI__ || null;
   var pendingPath = '';
@@ -122,7 +150,7 @@
   // the parameter from the address bar right after boot.
   function targetUrl(server, path) {
     var p = path || '/';
-    if (/^\/(r|s)\//.test(p) && p.indexOf('desktop=1') === -1) {
+    if (p.indexOf('desktop=1') === -1) {
       var hash = '';
       var hashIndex = p.indexOf('#');
       if (hashIndex >= 0) { hash = p.slice(hashIndex); p = p.slice(0, hashIndex); }
@@ -174,6 +202,68 @@
       pendingPath = String(event.payload || '');
       navigate();
     }).catch(function () { /* event bridge unavailable */ });
+  }
+
+  // Manual update check (also available on the web pages in-app via the
+  // hush:update-available banner). Falls back to the releases page when
+  // the Tauri bridge cannot run the installer.
+  var pendingUpdate = null;
+  function invoke(name, args) {
+    if (tauri && tauri.core && typeof tauri.core.invoke === 'function') {
+      return tauri.core.invoke(name, args || {});
+    }
+    return Promise.reject(new Error('no tauri bridge'));
+  }
+  function setUpdateStatus(text) {
+    if (!updateStatusEl) return;
+    updateStatusEl.textContent = text;
+    updateStatusEl.hidden = !text;
+  }
+  if (updateCheckBtn) {
+    updateCheckBtn.addEventListener('click', function () {
+      setUpdateStatus(STR.checking);
+      invoke('check_for_update')
+        .then(function (info) {
+          if (info && info.version) {
+            pendingUpdate = info;
+            if (updateNowBtn) updateNowBtn.hidden = false;
+            setUpdateStatus(STR.updateFound.replace('%v', info.version) + ' (' + info.version + ')');
+          } else {
+            pendingUpdate = null;
+            if (updateNowBtn) updateNowBtn.hidden = true;
+            setUpdateStatus(STR.upToDate);
+          }
+        })
+        .catch(function () {
+          setUpdateStatus(STR.updateFailed);
+          window.open(STR.releasesPage, '_blank');
+        });
+    });
+  }
+  if (updateNowBtn) {
+    updateNowBtn.addEventListener('click', function () {
+      if (!pendingUpdate) return;
+      setUpdateStatus(STR.downloading);
+      invoke('download_update', { url: pendingUpdate.assetUrl, name: pendingUpdate.assetName || '' })
+        .then(function (filePath) {
+          setUpdateStatus(STR.installing);
+          return invoke('launch_installer', { path: String(filePath || '') });
+        })
+        .catch(function () {
+          setUpdateStatus(STR.updateFailed);
+          window.open(STR.releasesPage, '_blank');
+        });
+    });
+  }
+  // "Start with the system" toggle (tauri-plugin-autostart via Rust).
+  if (autostartToggle) {
+    invoke('get_autostart')
+      .then(function (enabled) { autostartToggle.checked = Boolean(enabled); })
+      .catch(function () { /* bridge unavailable: leave unchecked */ });
+    autostartToggle.addEventListener('change', function () {
+      invoke('set_autostart', { enabled: autostartToggle.checked })
+        .catch(function () { autostartToggle.checked = !autostartToggle.checked; });
+    });
   }
 
   // Cold-start deep link stored by Rust, then connect.

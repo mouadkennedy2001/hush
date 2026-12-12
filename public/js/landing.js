@@ -9,6 +9,8 @@ import { fetchServers, createServer, serverIconUrl, serverUrl, inviteUrl, lookup
 import { animateDiceRoll, isValidRoomPassword } from './dice-password.js';
 import { initOnboarding } from './onboarding.js';
 import { initServerFailover } from './server-failover.js';
+import { initDesktopDownload } from './desktop-download.js';
+import { initAppUpdate } from './app-update.js';
 
 const $ = (selector, root = document) => root.querySelector(selector);
 const $$ = (selector, root = document) => [...root.querySelectorAll(selector)];
@@ -29,6 +31,8 @@ initLibraries();
 initFeedback();
 initOnboarding('landing');
 initServerFailover();
+initDesktopDownload();
+initAppUpdate();
 applyPageMeta();
 
 // Installed-PWA protocol handler: hush://r/CODE and hush://s/ID?invite=…

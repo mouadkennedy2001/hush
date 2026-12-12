@@ -789,3 +789,5 @@ html[data-lang="ar"] .theme-toggle {
 }
 .app-prompt-note { margin: 10px 0 0; line-height: 1.5; }
 .app-prompt-download { color: var(--color-signal-blue); font-weight: 700; }
+.app-update { bottom: 16px; }
+.app-prompt ~ .app-update, .app-update ~ .app-prompt { bottom: 150px; }

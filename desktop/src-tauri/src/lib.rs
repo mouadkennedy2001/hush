@@ -12,15 +12,153 @@
 //! (`/r/…` or `/s/…`); the host part is discarded, so a crafted link can
 //! never steer the window to an arbitrary origin.
 
+use std::io::Write;
 use std::net::{TcpStream, ToSocketAddrs};
+use std::sync::atomic::{AtomicBool, Ordering};
 use std::sync::Mutex;
 use std::time::Duration;
 
-use tauri::{AppHandle, Emitter, Manager, State};
+use serde::Serialize;
+use tauri::{
+    menu::{Menu, MenuItem},
+    tray::{MouseButton, MouseButtonState, TrayIconBuilder, TrayIconEvent},
+    AppHandle, Emitter, Manager, State, WindowEvent,
+};
+use tauri_plugin_autostart::ManagerExt;
 use tauri_plugin_deep_link::DeepLinkExt;
+use tauri_plugin_notification::NotificationExt;
 
 /// The most recent deep-link path waiting for the shell page to consume.
 pub struct PendingLink(pub Mutex<Option<String>>);
+
+/// Latest available update, cached so the web page and the startup check
+/// share one GitHub API call.
+pub struct UpdateCache(pub Mutex<Option<UpdateInfo>>);
+
+/// Set when the user chooses Quit (tray menu / installer restart) so the
+/// close-to-tray handler lets the window actually close.
+static QUIT_REQUESTED: AtomicBool = AtomicBool::new(false);
+
+const RELEASES_API: &str =
+    "https://api.github.com/repos/mouadkennedy2001/hush/releases/latest";
+/// A newer desktop build found on GitHub Releases.
+#[derive(Debug, Clone, Serialize)]
+pub struct UpdateInfo {
+    pub version: String,
+    #[serde(rename = "assetUrl")]
+    pub asset_url: String,
+    #[serde(rename = "assetName")]
+    pub asset_name: String,
+}
+
+/// Parse `v15.5.0` / `15.5.0` into numeric parts for comparison.
+fn version_parts(version: &str) -> Vec<u64> {
+    version
+        .trim()
+        .trim_start_matches('v')
+        .split(|c: char| !c.is_ascii_digit())
+        .filter_map(|part| part.parse::<u64>().ok())
+        .collect()
+}
+
+/// True when `candidate` is a strictly newer version than `current`.
+pub fn is_newer_version(candidate: &str, current: &str) -> bool {
+    let a = version_parts(candidate);
+    let b = version_parts(current);
+    let len = a.len().max(b.len());
+    for i in 0..len {
+        let x = a.get(i).copied().unwrap_or(0);
+        let y = b.get(i).copied().unwrap_or(0);
+        if x != y {
+            return x > y;
+        }
+    }
+    false
+}
+
+/// Pick the installer asset for an OS (`windows`/`macos`/`linux`) from the
+/// GitHub release assets JSON. Windows prefers the NSIS setup exe.
+pub fn select_update_asset(
+    assets: &serde_json::Value,
+    os: &str,
+) -> Option<(String, String)> {
+    let list = assets.as_array()?;
+    let find = |suffixes: &[&str]| -> Option<(String, String)> {
+        for suffix in suffixes {
+            for asset in list {
+                let name = asset.get("name")?.as_str()?.to_string();
+                if name.to_lowercase().ends_with(suffix) {
+                    let url = asset
+                        .get("browser_download_url")?
+                        .as_str()?
+                        .to_string();
+                    return Some((name, url));
+                }
+            }
+        }
+        None
+    };
+    match os {
+        "macos" => find(&[".dmg"]),
+        "linux" => find(&[".deb", ".appimage"]),
+        _ => find(&["-setup.exe", ".exe", ".msi"]),
+    }
+}
+
+fn current_os() -> &'static str {
+    if cfg!(target_os = "macos") {
+        "macos"
+    } else if cfg!(target_os = "linux") {
+        "linux"
+    } else {
+        "windows"
+    }
+}
+
+/// Fetch the latest GitHub release and return update info when it is
+/// newer than this build. Pure network + parsing; never panics.
+fn fetch_latest_update() -> Option<UpdateInfo> {
+    let response = ureq::get(RELEASES_API)
+        .timeout(Duration::from_secs(10))
+        .set("User-Agent", "HushDesktop/15.5")
+        .set("Accept", "application/vnd.github+json")
+        .call()
+        .ok()?;
+    let body = response.into_string().ok()?;
+    let release: serde_json::Value = serde_json::from_str(&body).ok()?;
+    let tag = release.get("tag_name")?.as_str()?.trim().to_string();
+    let version = tag.trim_start_matches('v').to_string();
+    if !is_newer_version(&version, env!("CARGO_PKG_VERSION")) {
+        return None;
+    }
+    let (asset_name, asset_url) =
+        select_update_asset(release.get("assets")?, current_os())?;
+    Some(UpdateInfo {
+        version,
+        asset_url,
+        asset_name,
+    })
+}
+
+/// Safe temp file name for a downloaded installer.
+fn installer_file_name(name: &str) -> String {
+    let base = name.rsplit(['/', '\\']).next().unwrap_or("");
+    let safe: String = base
+        .chars()
+        .filter(|c| c.is_ascii_alphanumeric() || "._-".contains(*c))
+        .collect();
+    if safe.is_empty() || !safe.contains('.') {
+        if cfg!(target_os = "macos") {
+            "Hush.dmg".to_string()
+        } else if cfg!(target_os = "linux") {
+            "Hush.deb".to_string()
+        } else {
+            "Hush-setup.exe".to_string()
+        }
+    } else {
+        safe
+    }
+}
 
 fn percent_decode(input: &str) -> String {
     let bytes = input.as_bytes();
@@ -161,13 +299,131 @@ fn probe_http(url: String) -> bool {
     let target = format!("{}/api/health", url.trim_end_matches('/'));
     match ureq::get(&target)
         .timeout(Duration::from_secs(5))
-        .set("User-Agent", "HushDesktop/0.2")
+        .set("User-Agent", "HushDesktop/15.5")
         .call()
     {
         Ok(response) => (200..300).contains(&response.status()),
         Err(ureq::Error::Status(code, _)) => (200..300).contains(&code),
         Err(_) => false,
     }
+}
+
+/// Check GitHub Releases for a newer desktop build. Returns the cached
+/// result when the startup check already found one.
+#[tauri::command]
+fn check_for_update(state: State<'_, UpdateCache>) -> Option<UpdateInfo> {
+    if let Ok(cache) = state.0.lock() {
+        if let Some(info) = cache.clone() {
+            return Some(info);
+        }
+    }
+    let info = fetch_latest_update()?;
+    if let Ok(mut cache) = state.0.lock() {
+        *cache = Some(info.clone());
+    }
+    Some(info)
+}
+
+/// Download the update installer to the temp folder and return its path.
+/// Only https URLs are accepted so a remote page cannot steer this to a
+/// local file or an arbitrary scheme.
+#[tauri::command]
+fn download_update(url: String, name: String) -> Result<String, String> {
+    if !url.starts_with("https://") {
+        return Err("update url must be https".to_string());
+    }
+    let file_name = installer_file_name(&name);
+    let target = std::env::temp_dir().join(&file_name);
+    let response = ureq::get(&url)
+        .timeout(Duration::from_secs(600))
+        .set("User-Agent", "HushDesktop/15.5")
+        .call()
+        .map_err(|e| e.to_string())?;
+    let mut reader = response.into_reader();
+    let mut file =
+        std::fs::File::create(&target).map_err(|e| format!("create {}: {e}", target.display()))?;
+    std::io::copy(&mut reader, &mut file).map_err(|e| e.to_string())?;
+    file.flush().map_err(|e| e.to_string())?;
+    target
+        .to_str()
+        .map(|s| s.to_string())
+        .ok_or_else(|| "installer path is not valid UTF-8".to_string())
+}
+
+/// Launch a downloaded installer. Windows NSIS runs silently (`/S`) and
+/// MSI via msiexec; macOS/Linux open the file with the OS handler. On
+/// Windows the app then quits so the installer can replace its files.
+#[tauri::command]
+fn launch_installer(app: AppHandle, path: String) -> Result<(), String> {
+    let installer = std::path::Path::new(&path);
+    if !installer.is_file() {
+        return Err(format!("installer not found: {path}"));
+    }
+    let lower = path.to_lowercase();
+    let mut command;
+    #[cfg(target_os = "windows")]
+    {
+        if lower.ends_with(".msi") {
+            command = std::process::Command::new("msiexec");
+            command.arg("/i").arg(&path);
+        } else {
+            command = std::process::Command::new(&path);
+            if lower.ends_with(".exe") {
+                command.arg("/S");
+            }
+        }
+    }
+    #[cfg(target_os = "macos")]
+    {
+        command = std::process::Command::new("open");
+        command.arg(&path);
+    }
+    #[cfg(all(not(target_os = "windows"), not(target_os = "macos")))]
+    {
+        command = std::process::Command::new("xdg-open");
+        command.arg(&path);
+    }
+    command
+        .spawn()
+        .map_err(|e| format!("launch installer: {e}"))?;
+    if cfg!(target_os = "windows") {
+        QUIT_REQUESTED.store(true, Ordering::SeqCst);
+        std::thread::spawn(move || {
+            std::thread::sleep(Duration::from_millis(800));
+            app.exit(0);
+        });
+    }
+    Ok(())
+}
+
+/// Show a native OS notification for a mention received while the app
+/// window is hidden in the tray or unfocused (called from the web app).
+#[tauri::command]
+fn notify_message(app: AppHandle, title: String, body: String) {
+    let _ = app
+        .notification()
+        .builder()
+        .title(title)
+        .body(body)
+        .show();
+}
+
+/// Whether Hush starts automatically with the operating system.
+#[tauri::command]
+fn get_autostart(app: AppHandle) -> bool {
+    app.autolaunch().is_enabled().unwrap_or(false)
+}
+
+/// Enable or disable "start with the system".
+#[tauri::command]
+fn set_autostart(app: AppHandle, enabled: bool) -> Result<(), String> {
+    let autolaunch = app.autolaunch();
+    let result = if enabled {
+        autolaunch.enable()
+    } else {
+        autolaunch.disable()
+    };
+    result.map_err(|e| e.to_string())
 }
 
 fn server_socket_addr(url: &str) -> Option<std::net::SocketAddr> {
@@ -203,12 +459,34 @@ pub fn run() {
             }
         }))
         .plugin(tauri_plugin_deep_link::init())
+        .plugin(tauri_plugin_notification::init())
+        .plugin(tauri_plugin_autostart::init(
+            tauri_plugin_autostart::MacosLauncher::LaunchAgent,
+            Some(vec![]),
+        ))
         .manage(PendingLink(Mutex::new(None)))
+        .manage(UpdateCache(Mutex::new(None)))
         .invoke_handler(tauri::generate_handler![
             get_pending_deep_link,
             probe_server,
-            probe_http
+            probe_http,
+            check_for_update,
+            download_update,
+            launch_installer,
+            notify_message,
+            get_autostart,
+            set_autostart
         ])
+        // Closing the window minimizes to the tray instead of quitting;
+        // the tray Quit item (QUIT_REQUESTED) is the way out.
+        .on_window_event(|window, event| {
+            if let WindowEvent::CloseRequested { api, .. } = event {
+                if !QUIT_REQUESTED.load(Ordering::SeqCst) {
+                    api.prevent_close();
+                    let _ = window.hide();
+                }
+            }
+        })
         .setup(|app| {
             #[cfg(desktop)]
             {
@@ -227,6 +505,60 @@ pub fn run() {
                     handle_url(&handle, url.as_str());
                 }
             });
+
+            // System tray: left-click (or the Open item) brings the window
+            // back; Quit really exits. The window's close button hides to
+            // the tray (see on_window_event) so calls keep running.
+            #[cfg(desktop)]
+            {
+                let open_item =
+                    MenuItem::with_id(app, "open", "Open Hush", true, None::<&str>)?;
+                let quit_item =
+                    MenuItem::with_id(app, "quit", "Quit Hush", true, None::<&str>)?;
+                let menu = Menu::with_items(app, &[&open_item, &quit_item])?;
+                let mut tray = TrayIconBuilder::with_id("main")
+                    .tooltip("Hush")
+                    .menu(&menu)
+                    .on_menu_event(|app_handle, event| match event.id.as_ref() {
+                        "quit" => {
+                            QUIT_REQUESTED.store(true, Ordering::SeqCst);
+                            app_handle.exit(0);
+                        }
+                        _ => focus_main_window(app_handle),
+                    })
+                    .on_tray_icon_event(|tray, event| {
+                        if let TrayIconEvent::Click {
+                            button: MouseButton::Left,
+                            button_state: MouseButtonState::Up,
+                            ..
+                        } = event
+                        {
+                            focus_main_window(tray.app_handle());
+                        }
+                    });
+                if let Some(icon) = app.default_window_icon() {
+                    tray = tray.icon(icon.clone());
+                }
+                tray.build(app)?;
+            }
+
+            // Startup update check: a few seconds after launch, look at
+            // the latest GitHub release; when a newer build exists, cache
+            // it and tell any loaded page (the web app shows a banner).
+            {
+                let update_handle = app.handle().clone();
+                std::thread::spawn(move || {
+                    std::thread::sleep(Duration::from_secs(4));
+                    if let Some(info) = fetch_latest_update() {
+                        if let Some(cache) = update_handle.try_state::<UpdateCache>() {
+                            if let Ok(mut guard) = cache.0.lock() {
+                                *guard = Some(info.clone());
+                            }
+                        }
+                        let _ = update_handle.emit("hush:update-available", info);
+                    }
+                });
+            }
             Ok(())
         })
         .run(tauri::generate_context!())
@@ -235,7 +567,7 @@ pub fn run() {
 
 #[cfg(test)]
 mod tests {
-    use super::parse_deep_link;
+    use super::{is_newer_version, parse_deep_link, select_update_asset};
 
     #[test]
     fn parses_hush_room_and_server_links() {
@@ -255,6 +587,37 @@ mod tests {
         assert_eq!(
             parse_deep_link("hush://open?url=https%3A%2F%2Fh.example%2Fs%2Fx%3Finvite%3DC"),
             Some("/s/x?invite=C".into())
+        );
+    }
+
+    #[test]
+    fn compares_release_versions() {
+        assert!(is_newer_version("15.5.0", "15.4.1"));
+        assert!(is_newer_version("v16.0.0", "15.5.0"));
+        assert!(!is_newer_version("15.5.0", "15.5.0"));
+        assert!(!is_newer_version("15.4.9", "15.5.0"));
+    }
+
+    #[test]
+    fn picks_the_installer_for_each_os() {
+        let assets = serde_json::json!([
+            {"name": "Hush_15.5.0_x64-setup.exe", "browser_download_url": "https://x/setup.exe"},
+            {"name": "Hush_15.5.0_x64_en-US.msi", "browser_download_url": "https://x/app.msi"},
+            {"name": "Hush_15.5.0_aarch64.dmg", "browser_download_url": "https://x/app.dmg"},
+            {"name": "Hush_15.5.0_amd64.deb", "browser_download_url": "https://x/app.deb"},
+            {"name": "Hush_15.5.0_amd64.AppImage", "browser_download_url": "https://x/app.AppImage"}
+        ]);
+        assert_eq!(
+            select_update_asset(&assets, "windows").unwrap().1,
+            "https://x/setup.exe"
+        );
+        assert_eq!(
+            select_update_asset(&assets, "macos").unwrap().1,
+            "https://x/app.dmg"
+        );
+        assert_eq!(
+            select_update_asset(&assets, "linux").unwrap().1,
+            "https://x/app.deb"
         );
     }
 

@@ -53,6 +53,8 @@ import { attachCommandMenu } from './command-menu.js';
 import { initOnboarding } from './onboarding.js';
 import { initServerFailover } from './server-failover.js';
 import { initAppPrompt } from './app-prompt.js';
+import { initDesktopDownload } from './desktop-download.js';
+import { initAppUpdate } from './app-update.js';
 import { MediaPlaybackController } from './media-play.js';
 
 const $ = (s, r = document) => r.querySelector(s);
@@ -433,6 +435,8 @@ function bindEvents() {
   initOnboarding('server');
   initServerFailover();
   initAppPrompt(`hush://${window.location.pathname.slice(1)}${window.location.search}${window.location.hash}`);
+  initDesktopDownload();
+  initAppUpdate();
   els.replyCancel?.addEventListener('click', clearReply);
   els.messageInput.addEventListener('keydown', (e) => {
     if (e.key === 'Enter' && !e.shiftKey && !e.isComposing) { e.preventDefault(); sendFromComposer(); }
@@ -3482,15 +3486,30 @@ async function handleEditedServerMessage({ messageId, text, e2ee, editedAt } = {
 function maybeNotifyMention(message) {
   try {
     if (message.isOwn) return;
-    if (!getSettings().notifications || !('Notification' in window) || Notification.permission !== 'granted' || !document.hidden) return;
+    if (!getSettings().notifications) return;
     const self = String(state.selfName || '').toLowerCase();
     const text = String(message?.text || '');
     if (!self || !text.toLowerCase().includes(`@${self}`)) return;
-    new Notification(`Hush — ${state.server?.name || 'server'} · ${message.authorName || ''}`, {
-      body: text.slice(0, 140),
-      tag: `hush-server-mention-${message.id || Date.now()}`,
-      silent: !getSoundsEnabled()
-    });
+    const title = `Hush — ${state.server?.name || 'server'} · ${message.authorName || ''}`;
+    const body = text.slice(0, 140);
+    const browserNotify = () => {
+      if (!('Notification' in window) || Notification.permission !== 'granted' || !document.hidden) return;
+      new Notification(title, {
+        body,
+        tag: `hush-server-mention-${message.id || Date.now()}`,
+        silent: !getSoundsEnabled()
+      });
+    };
+    // Inside the desktop app, prefer a native OS notification (works
+    // when the window is hidden in the tray or simply unfocused).
+    const invoke = window.__TAURI__?.core?.invoke;
+    const away = document.hidden || (typeof document.hasFocus === 'function' && !document.hasFocus());
+    if (typeof invoke === 'function' && away) {
+      invoke('notify_message', { title, body })
+        .catch(() => browserNotify());
+      return;
+    }
+    browserNotify();
   } catch (error) {
     console.warn('Desktop notification failed:', error);
   }
