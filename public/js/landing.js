@@ -7,6 +7,7 @@ import { initFeedback } from './feedback.js';
 import { CUSTOM_EMOJIS, customEmojiImage } from './emoji.js';
 import { fetchServers, createServer, serverIconUrl, serverUrl, inviteUrl, lookupInvite, uploadServerIcon, getDeviceId } from './servers.js';
 import { animateDiceRoll, isValidRoomPassword } from './dice-password.js';
+import { initOnboarding } from './onboarding.js';
 
 const $ = (selector, root = document) => root.querySelector(selector);
 const $$ = (selector, root = document) => [...root.querySelectorAll(selector)];
@@ -25,7 +26,23 @@ startPing();
 initChangelog();
 initLibraries();
 initFeedback();
+initOnboarding('landing');
 applyPageMeta();
+
+// Installed-PWA protocol handler: hush://r/CODE and hush://s/ID?invite=…
+// arrive here as ?app-link=<decoded url> (see manifest protocol_handlers).
+(function followAppLink() {
+  const raw = new URLSearchParams(window.location.search).get('app-link');
+  if (!raw) return;
+  let target = '';
+  try {
+    const parsed = new URL(raw);
+    if (/^\/(r|s)\/[A-Za-z0-9_-]+/.test(parsed.pathname)) {
+      target = parsed.pathname + parsed.search + parsed.hash;
+    }
+  } catch { /* not a URL we produced; ignore */ }
+  if (target && target !== window.location.pathname) window.location.replace(target);
+})();
 onLanguageChange(applyPageMeta);
 
 function applyPageMeta() {

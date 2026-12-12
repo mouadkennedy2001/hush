@@ -10,6 +10,12 @@
   "display": "standalone",
   "display_override": ["window-controls-overlay", "standalone", "minimal-ui"],
   "orientation": "any",
+  "protocol_handlers": [
+    {
+      "protocol": "hush",
+      "url": "/?app-link=%s"
+    }
+  ],
   "background_color": "#f6f6f6",
   "theme_color": "#f6f6f6",
   "categories": ["social", "communication", "productivity"],

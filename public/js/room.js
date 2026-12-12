@@ -50,6 +50,9 @@ import { handleLocalCommand, parseLocalCommand } from './chat-commands.js';
 import { createTextAttachmentPreview } from './attachment-preview.js';
 import { attachCommandAutocomplete } from './command-autocomplete.js';
 import { mountCommandFx } from './command-fx.js';
+import { parseClientActionCommand, applyClientCommandAction } from './command-actions.js';
+import { attachCommandMenu } from './command-menu.js';
+import { initOnboarding } from './onboarding.js';
 import { MediaPlaybackController } from './media-play.js';
 
 const $ = (selector, root = document) => root.querySelector(selector);
@@ -516,6 +519,11 @@ function init() {
   els.gateCode.textContent = formatted || '—';
   els.roomCode.textContent = formatted || '—';
   els.inviteCode.textContent = formatted || '—';
+  const inviteAppLink = $('#invite-app-link');
+  if (inviteAppLink && state.code) {
+    inviteAppLink.href = `hush://r/${state.code}`;
+    inviteAppLink.hidden = false;
+  }
 
   let savedName = '';
   try {
@@ -684,6 +692,17 @@ function bindEvents() {
     sendFromComposer();
   });
   attachCommandAutocomplete({ input: els.messageInput, menu: els.commandMenu, getLang: () => locale() });
+  attachCommandMenu({
+    button: $('#commands-btn'),
+    input: els.messageInput,
+    onPick: (command, immediate) => {
+      els.messageInput.value = immediate ? `/${command.name}` : `/${command.name} `;
+      els.messageInput.focus();
+      els.messageInput.dispatchEvent(new Event('input', { bubbles: true }));
+      if (immediate) els.composer?.requestSubmit?.();
+    }
+  });
+  initOnboarding('room');
   els.roomReplyCancel?.addEventListener('click', clearReply);
 
   els.messageInput.addEventListener('input', handleDraftInput);
@@ -3431,6 +3450,50 @@ async function sendChat({ text = '', attachment = null } = {}) {
   }
 }
 
+/** Page effects for device-local slash commands (see command-actions.js). */
+function roomCommandActionDeps() {
+  return {
+    toggleMic: () => toggleMic(),
+    toggleCamera: () => toggleCamera(),
+    toggleScreen: () => toggleScreen(),
+    toggleHand: () => toggleHand(),
+    toggleDeafen: () => toggleDeafen(),
+    toggleFocus: () => toggleFocusMode(),
+    pin: (messageId) => pinMessage(messageId),
+    unpin: () => unpinMessage(),
+    getReplyId: () => state.replyTo?.id || '',
+    search: (query) => {
+      switchTab('chat');
+      state.searchQuery = query;
+      if (els.chatSearchInput) els.chatSearchInput.value = query;
+      renderMessages();
+      els.chatSearchInput?.focus();
+    },
+    getCopyText: () => state.replyTo?.text
+      || [...state.messages].reverse().find((message) => message.text)?.text
+      || '',
+    exportTranscript: () => exportChatTranscript()
+  };
+}
+
+/** Download the visible room history as a plain-text file (/export). */
+function exportChatTranscript() {
+  const lines = (state.messages || []).map((message) => {
+    const when = message.createdAt ? new Date(message.createdAt).toISOString() : '';
+    const body = message.text || (message.attachment ? `[${message.attachment.name || 'file'}]` : '');
+    return `${when} ${message.authorName || ''}: ${body}`.trim();
+  }).filter(Boolean);
+  const blob = new Blob([lines.join('\n')], { type: 'text/plain;charset=utf-8' });
+  const url = URL.createObjectURL(blob);
+  const link = document.createElement('a');
+  link.href = url;
+  link.download = 'hush-chat.txt';
+  document.body.append(link);
+  link.click();
+  link.remove();
+  setTimeout(() => URL.revokeObjectURL(url), 4000);
+}
+
 /** Execute a `/command` in a room (local entries first, then the server). */
 async function sendRoomCommand(rawText) {
   const parsed = parseLocalCommand(rawText);
@@ -3448,6 +3511,16 @@ async function sendRoomCommand(rawText) {
     return true;
   }
 
+  // Device-local commands (mic/cam/theme/search/pin/copy/export…) run here,
+  // so they work in encrypted rooms and never spam the chat.
+  const localAction = parseClientActionCommand(rawText);
+  if (localAction) {
+    const outcome = await applyClientCommandAction(localAction.action, roomCommandActionDeps());
+    toast(outcome.message, outcome.ok ? 'info' : 'error', 3600);
+    clearReply();
+    return true;
+  }
+
   try {
     const response = await emitAck('room:command', {
       text: rawText.slice(0, 400),
@@ -3459,6 +3532,9 @@ async function sendRoomCommand(rawText) {
       if (response.action === 'clear') {
         clearView();
         toast(t('server.clearLocal'), 'info', 3600);
+      } else if (response.clientAction) {
+        const outcome = await applyClientCommandAction(response.clientAction, roomCommandActionDeps());
+        toast(outcome.message, outcome.ok ? 'info' : 'error', 3600);
       }
       return true;
     }
@@ -4520,8 +4596,16 @@ function updateDocumentTitle() {
 
 /* ---------------- Invite, leave, status ---------------- */
 
+function updateInviteAppLink(httpsUrl) {
+  const appLink = $('#invite-app-link');
+  if (!appLink || !state.code) return;
+  appLink.href = httpsUrl.replace(`${window.location.origin}/r/${state.code}`, `hush://r/${state.code}`);
+  appLink.hidden = false;
+}
+
 async function copyInvite() {
   const url = withKeyFragment(`${window.location.origin}/r/${state.code}`, state.roomEncryption.raw);
+  updateInviteAppLink(url);
 
   try {
     await copyText(url);
@@ -4533,6 +4617,7 @@ async function copyInvite() {
 
 async function shareInvite() {
   const url = withKeyFragment(`${window.location.origin}/r/${state.code}`, state.roomEncryption.raw);
+  updateInviteAppLink(url);
   const result = await shareUrl({ title: document.title, url });
   if (result === 'shared') {
     feedback('success');

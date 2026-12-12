@@ -694,6 +694,9 @@
 
           <form class="composer" id="composer">
             <div class="command-menu" id="command-menu" role="listbox" aria-label="Commands" hidden></div>
+            <button class="icon-button composer-attach" id="commands-btn" type="button" title="Commands" aria-label="Commands" aria-haspopup="dialog">
+              <svg class="icon" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="m4 17 6-5-6-5M12 19h8"/></svg>
+            </button>
             <div class="emoji-wrap">
               <button class="icon-button composer-attach" id="emoji-btn" type="button" title="Insert emoji" aria-label="Insert emoji" aria-haspopup="dialog" aria-expanded="false" aria-controls="emoji-menu">
                 <svg class="icon" aria-hidden="true"><use href="#i-smile"></use></svg>
@@ -735,6 +738,10 @@
               <svg class="icon" aria-hidden="true"><use href="#i-share"></use></svg>
               <span>Share invite</span>
             </button>
+            <a class="btn btn-quiet btn-sm invite-share" id="invite-app-link" href="#" hidden>
+              <svg class="icon" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><rect x="2" y="3" width="20" height="14" rx="2"/><path d="M8 21h8M12 17v4"/></svg>
+              <span>Open in desktop app</span>
+            </a>
             <p class="invite-note">Anyone with this link can join the room.</p>
           </div>
 
@@ -838,6 +845,10 @@
               <button class="tool-button" id="mic-settings-btn" type="button">
                 <svg class="icon" aria-hidden="true"><use href="#i-mic"></use></svg>
                 <span>Mic settings</span>
+              </button>
+              <button class="tool-button" id="tour-btn" type="button" data-open-tour>
+                <svg class="icon" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><circle cx="12" cy="12" r="9"/><path d="m15.5 8.5-2 5-5 2 2-5Z"/></svg>
+                <span>Take a tour</span>
               </button>
               <button class="tool-button" id="room-settings-btn" type="button" hidden>
                 <svg class="icon" aria-hidden="true"><use href="#i-pencil"></use></svg>

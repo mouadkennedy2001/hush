@@ -769,14 +769,20 @@ export function attachRealtime(io, {
     }
 
     function roomReplyResolution(replyToId) {
-      if (!replyToId || !membership) return { replyTo: null, playAttachment: null };
+      if (!replyToId || !membership) return { replyTo: null, playAttachment: null, replyMessageId: '', replyText: '' };
       const source = membership.room.messages.find((message) => message.id === String(replyToId));
       if (!source) return { missing: true };
-      return { replyTo: replyQuoteFrom(source), playAttachment: playAttachmentFrom(source) };
+      const replyTo = replyQuoteFrom(source);
+      return {
+        replyTo,
+        playAttachment: playAttachmentFrom(source),
+        replyMessageId: source.id || '',
+        replyText: replyTo?.text || ''
+      };
     }
 
     async function serverReplyResolution(serverId, channelId, replyToId) {
-      if (!replyToId) return { replyTo: null, playAttachment: null };
+      if (!replyToId) return { replyTo: null, playAttachment: null, replyMessageId: '', replyText: '' };
       let source;
       try {
         source = await servers.findMessage(serverId, channelId, String(replyToId));
@@ -785,7 +791,13 @@ export function attachRealtime(io, {
         return { error: 'send-failed' };
       }
       if (!source) return { missing: true };
-      return { replyTo: replyQuoteFrom(source), playAttachment: playAttachmentFrom(source) };
+      const replyTo = replyQuoteFrom(source);
+      return {
+        replyTo,
+        playAttachment: playAttachmentFrom(source),
+        replyMessageId: source.id || '',
+        replyText: replyTo?.text || ''
+      };
     }
 
     async function executeRoomCommand(payload = {}, ack) {
@@ -800,7 +812,12 @@ export function attachRealtime(io, {
         lang: commandLanguage(payload.lang),
         selfName: participant.name,
         isStaff: isHost(),
-        context: { ...roomCommandContext(room), playAttachment: resolved.playAttachment || undefined }
+        context: {
+          ...roomCommandContext(room),
+          playAttachment: resolved.playAttachment || undefined,
+          replyMessageId: resolved.replyMessageId || '',
+          replyText: resolved.replyText || ''
+        }
       });
       if (!outcome) return safeAck(ack, { ok: false, error: 'not-a-command' });
       recordAudit({
@@ -838,6 +855,7 @@ export function attachRealtime(io, {
           createdAt: guardMessage.createdAt,
           command: outcome.name,
           text: outcome.text,
+          ...(outcome.clientAction ? { action: outcome.action, clientAction: outcome.clientAction } : {}),
           ...(playState ? { playState: publicPlayState(playState) } : {})
         });
       } catch (error) {
@@ -859,7 +877,12 @@ export function attachRealtime(io, {
         lang: commandLanguage(payload.lang),
         selfName: participant.name,
         isStaff: servers.hasPermission(fresh, deviceId, 'moderate_members'),
-        context: { ...serverCommandContext(fresh, deviceId), playAttachment: resolved.playAttachment || undefined }
+        context: {
+          ...serverCommandContext(fresh, deviceId),
+          playAttachment: resolved.playAttachment || undefined,
+          replyMessageId: resolved.replyMessageId || '',
+          replyText: resolved.replyText || ''
+        }
       });
       if (!outcome) return safeAck(ack, { ok: false, error: 'not-a-command' });
       recordAudit({
@@ -900,6 +923,7 @@ export function attachRealtime(io, {
           createdAt: guardMessage.createdAt,
           command: outcome.name,
           text: outcome.text,
+          ...(outcome.clientAction ? { action: outcome.action, clientAction: outcome.clientAction } : {}),
           ...(playState ? { playState: publicPlayState(playState) } : {})
         });
       } catch (error) {

@@ -1,0 +1,15 @@
+{
+  "name": "hush-desktop",
+  "version": "0.1.0",
+  "private": true,
+  "description": "Hush desktop app: a feather-light Tauri shell (no Electron) around the Hush web app, with hush:// deep links for rooms and server invites.",
+  "scripts": {
+    "tauri": "tauri",
+    "dev": "tauri dev",
+    "build": "tauri build",
+    "icons": "node scripts/generate-icons.mjs"
+  },
+  "devDependencies": {
+    "@tauri-apps/cli": "^2"
+  }
+}

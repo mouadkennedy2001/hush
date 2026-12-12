@@ -34,6 +34,8 @@ Zerouki Ahmed Mouad (زروقي احمد معاذ)
 - **Microphone processing** — a WebAudio chain documented in [`mic/README.md`](./mic/README.md).
 - **Log and feedback board** — a bilingual changelog dialog and a server-backed board for bug reports and feature suggestions.
 - **Slash commands** — a shared catalog in rooms and servers: `/help`, `/play`, `/me`, `/shrug`, `/roll`, `/flip`, `/8ball`, `/time`, `/ping`, `/stats`, `/who`, `/whois`, `/guard`, `/audit`, `/invite`, `/poll`, `/remind`, `/clear`, and `/version`. Commands travel over dedicated socket events, so they also work in E2EE chats; `/help` is bilingual. The composer autocompletes `/` commands, `/roll`/`/flip`/`/8ball` render animated dice/coin/magic-ball widgets, and `/play` synchronizes a YouTube link for everyone or publishes a replied-to uploaded file as the requester's camera with its audio.
+- **More commands (v15.4)** — 22 new bilingual commands (41 total): fun (`/joke`, `/quote`, `/calc` with a safe evaluator, `/afk`, `/mood`, `/now`), call controls (`/mic`, `/cam`, `/screen`, `/hand`, `/deafen`, `/focus`), appearance (`/night`, `/day`, `/large`, `/small`, `/lang`), and message tools (`/pin`, `/unpin` in rooms, `/search`, `/copy`, `/export`). Device/appearance commands run locally in the page, so they work in E2EE scopes too; a visual command menu (slash button or `/` in an empty composer) makes every command discoverable, and a first-visit tour teaches the basics.
+- **Desktop app** — a feather-light [Tauri](https://tauri.app) shell in [`desktop/`](./desktop/README.md) (no Electron; the Windows executable is ~11 MB). `hush://r/<code>` room links and server invites open straight inside the app; see [Desktop app](#desktop-app).
 - **Voice transport (SFU)** — an integrated mediasoup SFU carries voice/video/screen (one Router per scope, each track produced once) so groups of 6–7+ stay smooth; the WebRTC mesh remains an automatic fallback. Configure with `HUSH_SFU=off`, `HUSH_SFU_WORKERS`, and `HUSH_SFU_ANNOUNCED_IP`; regenerate the browser client bundle with `npm run build:sfu-client`.
 - **Voice channel lifecycle** — temporary voice rooms are deleted as soon as the last member leaves; empty permanent voice channels are removed after 50 hours of inactivity (configurable) so servers do not accumulate dead channels.
 - **Audit log** — joins, kicks, bans, channel/server deletions, upload disclosures, temporary rooms, and Hush Guard actions are kept in a bounded memory ring and appended to `<DATA_DIR>/audit.log`; owners can read `GET /api/servers/:id/audit`.
@@ -57,6 +59,15 @@ npm.cmd run dev    # restart on file changes (Node --watch)
 npm.cmd test       # unit + Socket.IO integration tests
 npm.cmd run build:sfu-client  # rebuild the mediasoup browser bundle
 ```
+
+## Desktop app
+
+Hush ships a lightweight desktop shell built with [Tauri v2](https://tauri.app) in [`desktop/`](./desktop/README.md) — no Electron, no bundled Chromium (it uses the system WebView; the Windows executable is about 11 MB). The shell shows a small start page that checks your server is reachable, then opens the regular Hush web app inside the window.
+
+- **Deep links** — opening `hush://r/<code>` or a server invite (`hush://s/<id>?invite=...`) launches Hush on the right room/server. Full `https://your-host/r/<code>` links work too; only the path is used, so a crafted link can never steer the app to another origin. Clicking a second link focuses the running window.
+- **Which server?** — the shell connects to your own Hush server (default `http://localhost:3000`, changeable on the start page).
+- **Build it yourself** — `npm --prefix desktop install` then `npm --prefix desktop run build` (needs Node.js and Rust; Windows also needs WebView2, preinstalled on Windows 11). Prebuilt installers are attached to the `desktop` GitHub Actions workflow runs on this repository.
+- **Linux/Android later** — the same shell targets Linux and Android from one codebase; see [`desktop/README.md`](./desktop/README.md).
 
 ## Configuration
 
@@ -265,7 +276,7 @@ lost, encrypted history cannot be recovered.
 
 | Key | Action |
 | --- | --- |
-| `/` | Jump to chat search |
+| `/` | Jump to chat search (inside an empty composer: open the command menu) |
 | `?` | Open the shortcuts dialog |
 | `M` | Mute / unmute microphone |
 | `V` | Camera on / off |

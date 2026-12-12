@@ -1,0 +1,16 @@
+{
+  "$schema": "../gen/schemas/desktop-schema.json",
+  "identifier": "default",
+  "description": "Hush desktop shell: main window, deep-link handling, and event listening (also on the remote Hush server pages the window navigates to).",
+  "windows": ["main"],
+  "remote": {
+    "urls": ["http://*/*", "https://*/*"]
+  },
+  "permissions": [
+    "core:default",
+    "core:event:allow-listen",
+    "deep-link:default",
+    "deep-link:allow-register",
+    "deep-link:allow-get-current"
+  ]
+}
