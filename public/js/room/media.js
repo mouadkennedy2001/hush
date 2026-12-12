@@ -1,6 +1,7 @@
 import { MicFx, loadMicSettings, saveMicSettings } from './mic-fx.js';
 import { createMicEnhancer } from './mic-enhancer.js';
 import { getIceServers } from '../ice.js';
+import { Device } from '../vendor/mediasoup-client.js';
 
 const CHANNEL_KINDS = {
   media: ['audio', 'camera'],
@@ -108,7 +109,35 @@ export class MediaMesh {
     // Front ("user") or rear ("environment") camera on phones.
     this.facingMode = VIDEO_CONSTRAINTS.facingMode;
 
+    // ---- SFU (mediasoup) transport, v15.3 ----
+    // Preferred path: one producer per track to the server SFU, one
+    // consumer per remote track. The mesh below stays as a fallback when
+    // the server has no SFU (or joining it fails), so old servers and
+    // exotic networks keep working exactly as before.
+    this.sfuDevice = null;
+    this.sfuSendTransport = null;
+    this.sfuRecvTransport = null;
+    this.sfuMode = false;
+    this.sfuProducers = new Map(); // slot -> Producer
+    this.sfuConsumers = new Map(); // producerId -> { peerId, consumer, slot }
+    this.sfuStreams = new Map(); // peerId -> { audio, camera, screen } MediaStreams
+    this._sfuJoinPromise = null;
+    this._sfuLastFailAt = 0;
+    this._sfuWasConnected = false;
+    // /play publishing state: the played file rides the camera slot (and a
+    // playAudio producer for its sound) until stopPlayMedia() restores the
+    // real camera/mic producers.
+    this.play = {
+      active: false,
+      videoTrack: null,
+      audioTrack: null,
+      savedCameraTrack: null,
+      savedAudioTrack: null,
+      meshReplaced: false
+    };
+
     this.#bindSignaling();
+    this.#bindSfuSignaling();
   }
 
   /* ---------------- Public media controls ---------------- */
@@ -259,6 +288,10 @@ export class MediaMesh {
       if (media) this.#attachRemoteAudio(peer, media);
       peer.audioEl?.play?.().catch(() => {});
     }
+    for (const [peerId, streams] of this.sfuStreams) {
+      const peer = this.peers.get(peerId);
+      if (peer) this.#attachRemoteAudio(peer, { name: 'media', streams: { audio: streams.audio } });
+    }
   }
 
   /* ---------------- Per-peer + master volume ---------------- */
@@ -334,6 +367,338 @@ export class MediaMesh {
     try { node.source.disconnect(); } catch { /* ignore */ }
     try { node.gain.disconnect(); } catch { /* ignore */ }
     this.peerAudio.delete(peerId);
+  }
+
+  /* ---------------- SFU (mediasoup) transport ---------------- */
+
+  _emitAck(event, payload = {}, timeoutMs = 8000) {
+    return new Promise((resolve) => {
+      let settled = false;
+      const timer = setTimeout(() => {
+        if (!settled) { settled = true; resolve(null); }
+      }, timeoutMs);
+      const finish = (value) => {
+        if (settled) return;
+        settled = true;
+        clearTimeout(timer);
+        resolve(value);
+      };
+      try {
+        const chained = this.socket.timeout?.(timeoutMs);
+        if (typeof chained?.emitWithAck === 'function') {
+          chained.emitWithAck(event, payload)
+            .then((value) => finish(value))
+            .catch(() => finish(null));
+          return;
+        }
+      } catch { /* fall through to callback style */ }
+      try {
+        this.socket.emit(event, payload, (value) => finish(value));
+      } catch {
+        finish(null);
+      }
+    });
+  }
+
+  /**
+   * Join the SFU for the current voice scope (the server derives the scope
+   * from this socket's room/voice membership — the client never names it).
+   * Resolves true when the SFU is live; false means "use the mesh".
+   */
+  async joinSfu({ force = false } = {}) {
+    if (this._sfuJoinPromise) return this._sfuJoinPromise;
+    if (this.sfuMode && !force) return true;
+    // A forced join means the voice scope changed (channel switch,
+    // reconnect, or the app just entered voice): the existing transports
+    // belong to the old mediasoup router, so drop them and recreate.
+    if (this.sfuMode && force) this.#closeSfuClient();
+    if (!force && this._sfuLastFailAt && Date.now() - this._sfuLastFailAt < 15_000) return false;
+    this._sfuJoinPromise = this.#joinSfuInner()
+      .catch(() => false)
+      .then((ok) => {
+        if (!ok) this._sfuLastFailAt = Date.now();
+        return ok;
+      })
+      .finally(() => {
+        this._sfuJoinPromise = null;
+      });
+    return this._sfuJoinPromise;
+  }
+
+  async #joinSfuInner() {
+    if (typeof Device !== 'function' || !this.socket?.connected) return false;
+    const res = await this._emitAck('sfu:join', {}, 6000);
+    if (!res?.ok || !res.rtpCapabilities) return false;
+    const device = new Device();
+    await device.load({ routerRtpCapabilities: res.rtpCapabilities });
+    this.sfuDevice = device;
+    try {
+      await this.#createSfuTransport('send');
+      await this.#createSfuTransport('recv');
+    } catch {
+      this.#closeSfuClient();
+      return false;
+    }
+    this.sfuMode = true;
+    for (const kind of ['audio', 'camera', 'screen']) {
+      if (this.tracks[kind]) await this.#produceSlot(kind, this.tracks[kind]).catch(() => {});
+    }
+    if (this.play.active) {
+      if (this.play.videoTrack) await this.#produceSlot('camera', this.play.videoTrack).catch(() => {});
+      if (this.play.audioTrack) await this.#produceSlot('playAudio', this.play.audioTrack).catch(() => {});
+    }
+    // The server returns a FLAT producer list ({peerId, producerId, kind,
+    // appData}); tolerate the older grouped shape too, just in case.
+    for (const peer of (res.peers || [])) {
+      if (peer?.producerId) {
+        await this.#consumeProducer(peer.peerId, peer.producerId, peer.kind, peer.appData).catch(() => {});
+      } else {
+        for (const producer of (peer.producers || [])) {
+          await this.#consumeProducer(peer.peerId, producer.producerId, producer.kind, producer.appData).catch(() => {});
+        }
+      }
+    }
+    return true;
+  }
+
+  async #createSfuTransport(direction) {
+    const params = await this._emitAck('sfu:create-transport', { direction }, 8000);
+    if (!params?.ok || !params.id) throw new Error('sfu-transport-failed');
+    const { ok: _ok, ...transportParams } = params;
+    const connect = async ({ dtlsParameters }, callback, errback) => {
+      const res = await this._emitAck('sfu:connect-transport', { direction, dtlsParameters });
+      if (res?.ok) callback();
+      else errback(new Error('sfu-connect-failed'));
+    };
+    let transport;
+    if (direction === 'send') {
+      transport = this.sfuDevice.createSendTransport({
+        ...transportParams,
+        iceServers: transportParams.iceServers || [],
+        produce: async ({ kind, rtpParameters, appData }, callback, errback) => {
+          const res = await this._emitAck('sfu:produce', { kind, rtpParameters, appData });
+          if (res?.ok && res.id) callback({ id: res.id });
+          else errback(new Error('sfu-produce-failed'));
+        },
+        connect,
+        produceData: (_params, callback, errback) => errback(new Error('unsupported')),
+        connectData: (_params, callback, errback) => errback(new Error('unsupported'))
+      });
+      this.sfuSendTransport = transport;
+    } else {
+      transport = this.sfuDevice.createRecvTransport({
+        ...transportParams,
+        iceServers: transportParams.iceServers || [],
+        connect
+      });
+      this.sfuRecvTransport = transport;
+    }
+    transport.on('@connectionstatechange', (state) => {
+      if (state === 'failed' && direction === 'send') {
+        // One dead transport must not poison future attempts forever.
+        this._sfuLastFailAt = 0;
+      }
+    });
+    return transport;
+  }
+
+  async #produceSlot(slot, track) {
+    if (!this.sfuMode || !this.sfuSendTransport || !track) return null;
+    const existing = this.sfuProducers.get(slot);
+    if (existing && !existing.closed) {
+      await existing.replaceTrack({ track });
+      return existing;
+    }
+    const producer = await this.sfuSendTransport.produce({ track, appData: { slot } });
+    this.sfuProducers.set(slot, producer);
+    producer.on('transportclose', () => {
+      if (this.sfuProducers.get(slot) === producer) this.sfuProducers.delete(slot);
+    });
+    return producer;
+  }
+
+  #closeSlotProducer(slot) {
+    const producer = this.sfuProducers.get(slot);
+    if (!producer) return;
+    this.sfuProducers.delete(slot);
+    try { producer.close(); } catch { /* ignore */ }
+  }
+
+  #sfuStreamsFor(peerId) {
+    let streams = this.sfuStreams.get(peerId);
+    if (!streams) {
+      streams = { audio: new MediaStream(), camera: new MediaStream(), screen: new MediaStream() };
+      this.sfuStreams.set(peerId, streams);
+    }
+    return streams;
+  }
+
+  #streamKindForSlot(slot, kind) {
+    if (slot === 'screen') return 'screen';
+    if (slot === 'camera' || slot === 'play') return 'camera';
+    if (slot === 'audio' || slot === 'playAudio') return 'audio';
+    return kind === 'video' ? 'camera' : 'audio';
+  }
+
+  async #consumeProducer(peerId, producerId, kind = null, appData = null) {
+    if (!peerId || !producerId || !this.sfuDevice || !this.sfuRecvTransport) return;
+    if (this.sfuConsumers.has(producerId)) return;
+    const slot = appData?.slot || (kind === 'audio' ? 'audio' : 'camera');
+    const res = await this._emitAck('sfu:consume', {
+      producerId,
+      rtpCapabilities: this.sfuDevice.rtpCapabilities
+    });
+    if (!res?.ok || !res.params || this.sfuConsumers.has(producerId)) return;
+    const consumer = await this.sfuRecvTransport.consume(res.params);
+    this.sfuConsumers.set(producerId, { peerId, consumer, slot });
+    const streamKind = this.#streamKindForSlot(slot, consumer.kind);
+    const peer = this.#ensurePeer(peerId);
+    const streams = this.#sfuStreamsFor(peerId);
+    const track = consumer.track;
+    if (track && !streams[streamKind].getTracks().includes(track)) {
+      streams[streamKind].addTrack(track);
+    }
+    consumer.on('transportclose', () => this.#removeSfuConsumer(producerId));
+    consumer.on('producerclose', () => this.#removeSfuConsumer(producerId));
+    await this._emitAck('sfu:resume-consumer', { consumerId: consumer.id }).catch(() => null);
+    if (track) this.#watchMuted(track, () => this.onChange(peerId, streamKind));
+    if (streamKind === 'audio') {
+      this.#attachRemoteAudio(peer, { name: 'media', streams: { audio: streams.audio } });
+    }
+    this.onChange(peerId, streamKind);
+  }
+
+  #removeSfuConsumer(producerId) {
+    const entry = this.sfuConsumers.get(producerId);
+    if (!entry) return;
+    this.sfuConsumers.delete(producerId);
+    const streamKind = this.#streamKindForSlot(entry.slot, entry.consumer?.kind);
+    const track = entry.consumer?.track;
+    try { entry.consumer?.close(); } catch { /* ignore */ }
+    const streams = this.sfuStreams.get(entry.peerId);
+    if (streams && track) {
+      try { streams[streamKind].removeTrack(track); } catch { /* ignore */ }
+    }
+    this.onChange(entry.peerId, streamKind);
+  }
+
+  #closeSfuClient() {
+    for (const producer of this.sfuProducers.values()) {
+      try { producer.close(); } catch { /* ignore */ }
+    }
+    this.sfuProducers.clear();
+    for (const entry of this.sfuConsumers.values()) {
+      try { entry.consumer?.close(); } catch { /* ignore */ }
+    }
+    this.sfuConsumers.clear();
+    try { this.sfuSendTransport?.close(); } catch { /* ignore */ }
+    try { this.sfuRecvTransport?.close(); } catch { /* ignore */ }
+    this.sfuSendTransport = null;
+    this.sfuRecvTransport = null;
+    this.sfuDevice = null;
+    this.sfuMode = false;
+    this.sfuStreams.clear();
+  }
+
+  #bindSfuSignaling() {
+    this.socket.on('sfu:new-producer', async (payload = {}) => {
+      const { peerId, producerId, kind, appData } = payload || {};
+      if (!peerId || !producerId) return;
+      if (!this.sfuMode) {
+        const ok = await this.joinSfu({ force: true }).catch(() => false);
+        if (!ok) return;
+      }
+      await this.#consumeProducer(peerId, producerId, kind, appData).catch(() => {});
+    });
+    this.socket.on('sfu:producer-closed', (payload = {}) => {
+      if (payload?.producerId) this.#removeSfuConsumer(payload.producerId);
+    });
+    this.socket.on('connect', () => {
+      const reconnected = this._sfuWasConnected;
+      this._sfuWasConnected = true;
+      if (!reconnected) return;
+      // Socket ids change across reconnects: the old SFU peer session is
+      // dead server-side. Drop the client transports and re-join so fresh
+      // producers/consumers are created for the tracks still on.
+      const hadTracks = Boolean(this.tracks.audio || this.tracks.camera || this.tracks.screen || this.play.active);
+      this.#closeSfuClient();
+      this._sfuLastFailAt = 0;
+      if (hadTracks) this.joinSfu({ force: true }).catch(() => {});
+    });
+  }
+
+  /* ---------------- /play publishing (file as camera) ---------------- */
+
+  isPlayingMedia() {
+    return this.play.active;
+  }
+
+  /**
+   * Publish a played file as this participant's camera (video track) plus
+   * its sound (playAudio producer) through the SFU, or by swapping the
+   * mesh senders when no SFU is available. The real camera/mic tracks are
+   * remembered and restored by stopPlayMedia() — never stopped.
+   */
+  async publishPlayStream({ videoTrack = null, audioTrack = null } = {}) {
+    if (this.play.active) this.stopPlayMedia();
+    this.play = {
+      active: true,
+      videoTrack: videoTrack || null,
+      audioTrack: audioTrack || null,
+      savedCameraTrack: this.tracks.camera || null,
+      savedAudioTrack: this.tracks.audio || null,
+      meshReplaced: false
+    };
+    if (!this.sfuMode) await this.joinSfu({ force: true }).catch(() => false);
+    if (this.sfuMode) {
+      try {
+        if (videoTrack) await this.#produceSlot('camera', videoTrack);
+        if (audioTrack) await this.#produceSlot('playAudio', audioTrack);
+        this.onChange(null, 'camera');
+        return true;
+      } catch { /* fall through to mesh */ }
+    }
+    let replaced = false;
+    for (const peer of this.peers.values()) {
+      const senders = peer.channels?.media?.senders;
+      if (!senders) continue;
+      if (videoTrack && senders.camera) {
+        senders.camera.replaceTrack(videoTrack).catch(() => {});
+        replaced = true;
+      }
+      if (audioTrack && senders.audio) {
+        senders.audio.replaceTrack(audioTrack).catch(() => {});
+        replaced = true;
+      }
+    }
+    this.play.meshReplaced = replaced;
+    if (replaced) this.onChange(null, 'camera');
+    return replaced;
+  }
+
+  stopPlayMedia() {
+    if (!this.play.active) return;
+    const { savedCameraTrack, savedAudioTrack } = this.play;
+    this.play = {
+      active: false,
+      videoTrack: null,
+      audioTrack: null,
+      savedCameraTrack: null,
+      savedAudioTrack: null,
+      meshReplaced: false
+    };
+    if (this.sfuMode) {
+      this.#closeSlotProducer('playAudio');
+      if (savedCameraTrack) this.#produceSlot('camera', savedCameraTrack).catch(() => {});
+      else this.#closeSlotProducer('camera');
+    }
+    for (const peer of this.peers.values()) {
+      const senders = peer.channels?.media?.senders;
+      if (!senders) continue;
+      if (senders.camera && savedCameraTrack) senders.camera.replaceTrack(savedCameraTrack).catch(() => {});
+      if (senders.audio && savedAudioTrack) senders.audio.replaceTrack(savedAudioTrack).catch(() => {});
+    }
+    this.onChange(null, 'camera');
   }
 
   /* ---------------- Mic voice processing (MicFx) ---------------- */
@@ -521,6 +886,10 @@ export class MediaMesh {
   }
 
   getRemoteStream(peerId, kind) {
+    // SFU consumers land in per-peer streams; prefer them when present so
+    // tiles/stage (which ask for 'camera'/'screen'/'audio') work unchanged.
+    const sfuStream = this.sfuStreams.get(peerId)?.[kind];
+    if (sfuStream && sfuStream.getTracks().length) return sfuStream;
     const peer = this.peers.get(peerId);
     if (!peer) return null;
     const channelName = kind === 'screen' ? 'screen' : 'media';
@@ -529,6 +898,7 @@ export class MediaMesh {
   }
 
   isOn(kind) {
+    if (kind === 'play') return this.play.active;
     return Boolean(this.tracks[kind]);
   }
 
@@ -541,12 +911,23 @@ export class MediaMesh {
   async connectToPeer(id) {
     if (!id) return;
     const peer = this.#ensurePeer(id);
+    // SFU first: when the server accepts the join we never open mesh peer
+    // connections at all. Failure (old server, no voice scope yet, SFU
+    // down) falls through to the proven mesh negotiation below.
+    if (!this.sfuMode) {
+      const ok = await this.joinSfu().catch(() => false);
+      if (ok) return;
+    }
     await Promise.allSettled(
       ['media', 'screen'].map((name) => this.#negotiate(peer, name))
     );
   }
 
   closePeer(id) {
+    for (const [producerId, entry] of [...this.sfuConsumers]) {
+      if (entry.peerId === id) this.#removeSfuConsumer(producerId);
+    }
+    this.sfuStreams.delete(id);
     const peer = this.peers.get(id);
     if (!peer) return;
     for (const channel of Object.values(peer.channels)) {
@@ -575,7 +956,10 @@ export class MediaMesh {
   }
 
   dispose() {
+    try { this.socket?.emit?.('sfu:leave', {}); } catch { /* ignore */ }
+    this.stopPlayMedia();
     this.closeAll();
+    this.#closeSfuClient();
     this.#stopAudioPipeline();
     for (const kind of Object.keys(this.tracks)) {
       if (this.tracks[kind]) {
@@ -968,6 +1352,21 @@ export class MediaMesh {
         const sender = channel?.senders?.[kind];
         if (!sender) continue;
         sender.replaceTrack(track).catch(() => {});
+      }
+    }
+
+    // SFU: mirror the same swap on the producer. getUserMedia may run
+    // before the SFU join finished, so kick a lazy join here too — when it
+    // lands, #joinSfuInner produces every live track.
+    if (['audio', 'camera', 'screen'].includes(kind)) {
+      if (this.play.active && (kind === 'camera' || kind === 'audio')) {
+        // A /play file currently owns the camera/playAudio slots; a fresh
+        // webcam/mic swap waits until playback stops and restores it.
+      } else if (this.sfuMode) {
+        if (track) this.#produceSlot(kind, track).catch(() => {});
+        else this.#closeSlotProducer(kind);
+      } else if (track && this.socket?.connected) {
+        this.joinSfu().catch(() => {});
       }
     }
 

@@ -1,6 +1,6 @@
 {
   "name": "hush-rooms",
-  "version": "15.2.0",
+  "version": "15.3.0",
   "license": "MIT",
   "private": true,
   "description": "Self-hosted chat for text, voice, video, and screen sharing.",
@@ -14,6 +14,7 @@
     "start": "node server.js",
     "dev": "node --watch server.js",
     "check:supabase": "node scripts/check-supabase.js",
+    "build:sfu-client": "esbuild scripts/sfu-client-entry.js --bundle --format=esm --minify --outfile=public/js/vendor/mediasoup-client.js",
     "test": "node --test"
   },
   "engines": {
@@ -25,10 +26,13 @@
     "dotenv": "^16.6.1",
     "express": "^5.1.0",
     "file-type": "^22.3.0",
+    "mediasoup": "^3.34.1",
+    "mediasoup-client": "^3.27.0",
     "multer": "^2.0.2",
     "socket.io": "^4.8.4"
   },
   "devDependencies": {
+    "esbuild": "^0.28.2",
     "socket.io-client": "^4.8.4"
   },
   "overrides": {

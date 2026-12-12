@@ -48,6 +48,9 @@ import {
 import { inspectClientUpload, safeClientAttachmentUrl } from './hush-guard-client.js';
 import { handleLocalCommand, parseLocalCommand } from './chat-commands.js';
 import { createTextAttachmentPreview } from './attachment-preview.js';
+import { attachCommandAutocomplete } from './command-autocomplete.js';
+import { mountCommandFx } from './command-fx.js';
+import { MediaPlaybackController } from './media-play.js';
 
 const $ = (selector, root = document) => root.querySelector(selector);
 const $$ = (selector, root = document) => [...root.querySelectorAll(selector)];
@@ -214,6 +217,16 @@ const els = {
   screenVideo: $('#screen-video'),
   screenLabel: $('#screen-label'),
   screenPlaceholder: $('#screen-placeholder'),
+  mediaStage: $('#media-stage'),
+  mediaStageTitle: $('#media-stage-title'),
+  mediaStageBy: $('#media-stage-by'),
+  mediaStageBody: $('#media-stage-body'),
+  mediaStageControls: $('#media-stage-controls'),
+  mediaStageClose: $('#media-stage-close'),
+  roomReplyPreview: $('#room-reply-preview'),
+  roomReplyText: $('#room-reply-text'),
+  roomReplyCancel: $('#room-reply-cancel'),
+  commandMenu: $('#command-menu'),
   micBtn: $('#mic-btn'),
   micLabel: $('#mic-label'),
   cameraBtn: $('#camera-btn'),
@@ -419,6 +432,8 @@ const state = {
   roomKeyFromUrl: '',
   participants: new Map(),
   messages: [],
+  replyTo: null, // message the composer is replying to (v15.3)
+  playback: null, // MediaPlaybackController for /play (v15.3)
   media: { mic: false, camera: false, screen: false },
   handRaised: false,
   joinPayload: null,
@@ -668,6 +683,8 @@ function bindEvents() {
     event.preventDefault();
     sendFromComposer();
   });
+  attachCommandAutocomplete({ input: els.messageInput, menu: els.commandMenu, getLang: () => locale() });
+  els.roomReplyCancel?.addEventListener('click', clearReply);
 
   els.messageInput.addEventListener('input', handleDraftInput);
   els.messageInput.addEventListener('keydown', (event) => {
@@ -1084,19 +1101,39 @@ function updateRoomEncryptionUi() {
 }
 
 async function decryptRoomMessage(message) {
-  if (!message?.e2ee) return message;
-  if (!state.roomEncryption.key || message.e2ee.kid !== state.roomEncryption.kid) {
-    return { ...message, text: '', e2eeLocked: true };
+  if (!message?.e2ee && !message?.replyTo?.e2ee) return message;
+  const key = state.roomEncryption.key;
+  const kidOk = (envelope) => Boolean(key && envelope && envelope.kid === state.roomEncryption.kid);
+  const out = { ...message };
+  if (message.e2ee) {
+    if (!kidOk(message.e2ee)) {
+      out.text = '';
+      out.e2eeLocked = true;
+    } else {
+      try {
+        out.text = await decryptText(key, message.e2ee, { serverId: state.code });
+        out.e2eeLocked = false;
+      } catch {
+        out.text = '';
+        out.e2eeLocked = true;
+      }
+    }
   }
-  try {
-    return {
-      ...message,
-      text: await decryptText(state.roomEncryption.key, message.e2ee, { serverId: state.code }),
-      e2eeLocked: false
-    };
-  } catch {
-    return { ...message, text: '', e2eeLocked: true };
+  if (message.replyTo?.e2ee) {
+    out.replyTo = { ...message.replyTo };
+    if (!kidOk(message.replyTo.e2ee)) {
+      out.replyTo.text = '';
+      out.replyTo.e2eeLocked = true;
+    } else {
+      try {
+        out.replyTo.text = await decryptText(key, message.replyTo.e2ee, { serverId: state.code });
+      } catch {
+        out.replyTo.text = '';
+        out.replyTo.e2eeLocked = true;
+      }
+    }
   }
+  return out;
 }
 
 async function restoreProfile() {
@@ -1152,6 +1189,24 @@ function ensureSocket() {
     onChange: handleMeshChange,
     onSpeaking: handleSpeaking,
     onError: (message) => toast(message, 'error', 4800)
+  });
+
+  state.playback = new MediaPlaybackController({
+    panel: els.mediaStage,
+    titleEl: els.mediaStageTitle,
+    byEl: els.mediaStageBy,
+    bodyEl: els.mediaStageBody,
+    controlsEl: els.mediaStageControls,
+    closeBtn: els.mediaStageClose,
+    getSelfId: () => state.selfId,
+    getSelfName: () => state.selfName,
+    getMesh: () => state.mesh,
+    emitStop: (payload) => { try { socket.emit('media:play:stop', payload); } catch { /* ignore */ } },
+    emitControl: (payload) => {
+      try { socket.emit('media:play:control', { ...payload, playStateId: state.playback?.current?.state?.id || '' }); } catch { /* ignore */ }
+    },
+    translate: (key) => t(key),
+    onStateChange: () => { updatePresence(); }
   });
 
   bindRoomEvents(socket);
@@ -1248,6 +1303,9 @@ async function applyJoinState(response, roomKey) {
   renderAll();
   renderPinned();
   updateDocumentTitle();
+  const activePlay = response.playState || response.room?.playState || null;
+  if (activePlay) state.playback?.handlePlay(activePlay);
+  else state.playback?.stop({ broadcast: false });
 }
 
 function syncMasterVolume() {
@@ -1329,6 +1387,9 @@ async function initMedia() {
   syncLocalMediaState();
   if (result.warning) toast(result.warning, 'error', 5200);
   updatePresence();
+  // SFU-first (v15.3): (re)join the mediasoup router for this socket scope
+  // up front so voice entry never depends on a peer appearing first.
+  void state.mesh?.joinSfu({ force: true })?.catch(() => {});
 }
 
 function syncLocalMediaState() {
@@ -1584,6 +1645,19 @@ function bindRoomEvents(socket) {
     appendMessage(opened);
     refreshFilterUi();
     notifyNewMessage(message);
+    if (message.playState) state.playback?.handlePlay(message.playState);
+  });
+
+  socket.on('media:play', (playState) => {
+    state.playback?.handlePlay(playState);
+  });
+
+  socket.on('media:play:stop', (payload = {}) => {
+    state.playback?.handleStop(payload);
+  });
+
+  socket.on('media:play:control', (control = {}) => {
+    state.playback?.onControl(control);
   });
 
   socket.on('chat:pinned', ({ pinnedMessageId } = {}) => {
@@ -1737,15 +1811,18 @@ function handleSpeaking(id, speaking) {
 function updatePresence() {
   if (!state.socket?.connected || !state.selfId) return;
   const self = state.participants.get(state.selfId);
+  // A running /play publishes the file AS the camera, so presence must
+  // claim cameraOn while it is active or tiles stay blank for everyone.
+  const cameraOn = Boolean(state.media.camera || state.mesh?.isOn('play'));
   if (self) {
     self.micOn = state.media.mic;
-    self.cameraOn = state.media.camera;
+    self.cameraOn = cameraOn;
     self.screenOn = state.media.screen;
     self.handRaised = state.handRaised;
   }
   state.socket.emit('presence:update', {
     micOn: state.media.mic,
-    cameraOn: state.media.camera,
+    cameraOn,
     screenOn: state.media.screen,
     handRaised: state.handRaised,
     deafened: state.deafened
@@ -2390,6 +2467,7 @@ function createMessageNode(message) {
   head.append(el('time', 'message-time', formatTime(message.createdAt)));
 
   const bubble = el('div', 'message-bubble');
+  appendReplyQuote(bubble, message);
   if (message.text) {
     const paragraph = el('p', 'message-text');
     renderMessageText(paragraph, message.text);
@@ -2400,11 +2478,24 @@ function createMessageNode(message) {
 
   const attachment = renderAttachment(message.attachment);
   if (attachment) bubble.append(attachment);
+  mountCommandFx(message, bubble);
 
   body.append(head, bubble, buildMessageMeta(message));
 
   article.append(avatar, body);
   return article;
+}
+
+function appendReplyQuote(bubble, message) {
+  if (!bubble || !message?.replyTo) return;
+  const quote = el('div', 'server-message-quote');
+  quote.append(el('strong', '', t('server.replyingTo', { name: message.replyTo.authorName || t('chat.guest') })));
+  if (message.replyTo.text) quote.append(el('span', '', message.replyTo.text));
+  else if (message.replyTo.e2ee) quote.append(el('span', 'server-e2ee-locked-text', t('room.e2eeLocked')));
+  if (message.replyTo.hasAttachment && message.replyTo.attachmentName) {
+    quote.append(el('span', '', message.replyTo.attachmentName));
+  }
+  bubble.append(quote);
 }
 
 function renderMessageText(container, text) {
@@ -2599,6 +2690,14 @@ function buildMessageMeta(message = {}) {
   pin.append(icon('i-pin'));
   meta.append(pin);
 
+  const reply = el('button', 'message-copy');
+  reply.type = 'button';
+  reply.dataset.action = 'reply';
+  reply.title = t('server.reply');
+  reply.setAttribute('aria-label', t('server.reply'));
+  reply.append(icon('i-reply'));
+  meta.append(reply);
+
   if (isSelf) {
     const edit = el('button', 'message-copy');
     edit.type = 'button';
@@ -2636,6 +2735,7 @@ function refreshMessageNode(messageId) {
   const bubble = $('.message-bubble', node);
   if (bubble) {
     bubble.replaceChildren();
+    appendReplyQuote(bubble, message);
     if (message.text) {
       const paragraph = el('p', 'message-text');
       renderMessageText(paragraph, message.text);
@@ -2643,6 +2743,7 @@ function refreshMessageNode(messageId) {
     }
     const attachment = renderAttachment(message.attachment);
     if (attachment) bubble.append(attachment);
+    mountCommandFx(message, bubble);
   }
   const meta = $('.message-meta', node);
   if (meta) meta.replaceWith(buildMessageMeta(message));
@@ -2785,6 +2886,23 @@ function handleMessagesScroll() {
 
 /* ---------------- Message reactions ---------------- */
 
+function setReplyTarget(message) {
+  state.replyTo = message;
+  if (els.roomReplyPreview && els.roomReplyText) {
+    const quoted = message.text || message.attachment?.name || '';
+    els.roomReplyText.textContent = t('server.replyingTo', {
+      name: message.authorName || t('chat.guest')
+    }) + (quoted ? ` — ${quoted}` : '');
+    els.roomReplyPreview.hidden = false;
+  }
+  els.messageInput?.focus();
+}
+
+function clearReply() {
+  state.replyTo = null;
+  if (els.roomReplyPreview) els.roomReplyPreview.hidden = true;
+}
+
 function handleMessagesClick(event) {
   const imageButton = event.target.closest('.message-image');
   if (imageButton?.dataset.imageUrl) {
@@ -2814,6 +2932,14 @@ function handleMessagesClick(event) {
   if (pinButton) {
     const node = pinButton.closest('.message');
     if (node?.dataset.messageId) pinMessage(node.dataset.messageId);
+    return;
+  }
+
+  const replyButton = event.target.closest('[data-action="reply"]');
+  if (replyButton) {
+    const node = replyButton.closest('.message');
+    const target = state.messages.find((item) => item.id === node?.dataset.messageId);
+    if (target) setReplyTarget(target);
     return;
   }
 
@@ -3287,10 +3413,17 @@ async function sendChat({ text = '', attachment = null } = {}) {
     return sendRoomCommand(text);
   }
 
+  const replyToId = state.replyTo?.id || '';
   try {
     const e2ee = await encryptText(state.roomEncryption.key, text, { serverId: state.code, kid: state.roomEncryption.kid });
-    const response = await emitAck('chat:send', { text: '', e2ee, attachment });
+    const response = await emitAck('chat:send', {
+      text: '',
+      e2ee,
+      attachment,
+      ...(replyToId ? { replyToId } : {})
+    });
     if (!response?.ok) throw new Error(joinErrorKey(response?.error));
+    clearReply();
     return true;
   } catch (error) {
     toast(errorText(error, 'error.sendFailed'), 'error', 4200);
@@ -3310,6 +3443,7 @@ async function sendRoomCommand(rawText) {
 
   if (parsed.name === 'clear') {
     clearView();
+    clearReply();
     toast(t('server.clearLocal'), 'info', 3600);
     return true;
   }
@@ -3317,9 +3451,11 @@ async function sendRoomCommand(rawText) {
   try {
     const response = await emitAck('room:command', {
       text: rawText.slice(0, 400),
-      lang: locale()
+      lang: locale(),
+      replyToId: state.replyTo?.id || ''
     });
     if (response?.ok) {
+      clearReply();
       if (response.action === 'clear') {
         clearView();
         toast(t('server.clearLocal'), 'info', 3600);
@@ -3348,6 +3484,7 @@ async function sendRoomCommand(rawText) {
   });
   if (local.handled) {
     if (local.text) return sendChat({ text: local.text });
+    clearReply();
     return true;
   }
   toast(t('server.unknownCommand', { command: `/${parsed.name}` }), 'error', 3600);

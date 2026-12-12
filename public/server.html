@@ -277,6 +277,19 @@
             <p class="board-add-note" id="board-my-note">Stored in IndexedDB on this device (5 MB max, 30 sounds). Use “Share to server” on a sound to upload it here.</p>
           </form>
         </div>
+        <div class="media-stage" id="server-media-stage" hidden>
+          <div class="media-stage-head">
+            <div class="media-stage-meta">
+              <span class="media-stage-title" id="server-media-stage-title"></span>
+              <span class="media-stage-by" id="server-media-stage-by"></span>
+            </div>
+            <div class="media-stage-controls" id="server-media-stage-controls" hidden></div>
+            <button class="icon-button" id="server-media-stage-close" type="button" aria-label="Stop playback" title="Stop playback">
+              <svg class="icon" aria-hidden="true"><use href="#i-x"></use></svg>
+            </button>
+          </div>
+          <div class="media-stage-body" id="server-media-stage-body"></div>
+        </div>
         <div class="messages" id="messages" role="log" aria-live="polite" aria-label="Server messages"></div>
         <div class="typing" id="typing" aria-live="polite"></div>
         <div class="server-reply-preview" id="server-reply-preview" role="status" hidden>
@@ -287,6 +300,7 @@
         </div>
         <div class="upload-bar" id="upload-bar" hidden aria-live="polite"></div>
         <form class="composer" id="composer">
+          <div class="command-menu" id="server-command-menu" role="listbox" aria-label="Commands" hidden></div>
           <div class="emoji-wrap">
             <button class="icon-button composer-attach" id="emoji-btn" type="button" title="Insert emoji" aria-label="Insert emoji" aria-haspopup="true" aria-expanded="false">
               <svg class="icon" aria-hidden="true"><use href="#i-smile"></use></svg>

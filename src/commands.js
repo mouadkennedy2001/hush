@@ -15,7 +15,7 @@
  *   the audited admin buttons. Chat commands are safe, reversible actions.
  */
 
-export const COMMAND_VERSION = '1.1.0';
+export const COMMAND_VERSION = '1.2.0';
 export const MAX_COMMAND_TEXT = 1800;
 export const MAX_REMIND_MS = 24 * 60 * 60 * 1000;
 export const MIN_REMIND_MS = 10_000;
@@ -41,9 +41,9 @@ const CATALOG = Object.freeze([
   },
   {
     name: 'play', aliases: [], scope: ['room', 'server'],
-    usage: '/play <url>',
-    summaryEn: 'Share a safe http(s) audio, video or image link.',
-    summaryAr: 'شارك رابط صوت/فيديو/صورة آمن عبر http(s).'
+    usage: '/play <url> (or reply to a file with /play)',
+    summaryEn: 'Play a YouTube link or media file for everyone — as the camera, with its sound.',
+    summaryAr: 'شغّل رابط يوتيوب أو ملف وسائط للجميع — ككاميرا مع الصوت.'
   },
   {
     name: 'me', aliases: ['emote'], scope: ['room', 'server'],
@@ -196,6 +196,77 @@ export function cleanPlayUrl(value) {
   return url.toString();
 }
 
+const YOUTUBE_HOSTS = new Set([
+  'youtube.com', 'www.youtube.com', 'm.youtube.com', 'music.youtube.com',
+  'youtube-nocookie.com', 'www.youtube-nocookie.com', 'youtu.be'
+]);
+
+/** Extract a YouTube video id from watch/shorts/live/youtu.be links. */
+export function parseYouTubeId(value) {
+  const cleaned = cleanPlayUrl(value);
+  if (!cleaned) return '';
+  let url;
+  try { url = new URL(cleaned); } catch { return ''; }
+  const host = url.hostname.toLowerCase();
+  if (!YOUTUBE_HOSTS.has(host)) return '';
+  const candidate = host === 'youtu.be'
+    ? url.pathname.split('/').filter(Boolean)[0]
+    : (url.searchParams.get('v')
+      || url.pathname.match(/^\/(?:shorts|live|embed|v)\/([\w-]{6,})/)?.[1]
+      || '');
+  return /^[\w-]{6,20}$/.test(candidate || '') ? candidate : '';
+}
+
+const PLAY_VIDEO_EXT = /\.(?:mp4|m4v|mov|webm|ogv|mkv)$/i;
+const PLAY_AUDIO_EXT = /\.(?:mp3|wav|ogg|oga|opus|m4a|flac)$/i;
+const PLAY_IMAGE_EXT = /\.(?:png|jpe?g|gif|webp|avif|bmp)$/i;
+
+/**
+ * Classify a playable URL (or attachment name/mime) as video/audio/image.
+ * YouTube is detected first because it is watched through a synchronized
+ * iframe — browsers can never capture it as a WebRTC track (CORS/DRM).
+ */
+export function classifyPlayUrl(value, mime = '') {
+  const raw = String(value ?? '');
+  if (parseYouTubeId(raw)) return 'youtube';
+  const type = String(mime || '').toLowerCase();
+  if (type.startsWith('video/')) return 'video';
+  if (type.startsWith('audio/')) return 'audio';
+  if (type.startsWith('image/')) return 'image';
+  let pathname = raw;
+  try { pathname = new URL(raw).pathname; } catch { pathname = raw.split(/[?#]/)[0]; }
+  if (PLAY_VIDEO_EXT.test(pathname)) return 'video';
+  if (PLAY_AUDIO_EXT.test(pathname)) return 'audio';
+  if (PLAY_IMAGE_EXT.test(pathname)) return 'image';
+  return 'file';
+}
+
+/**
+ * Validate a replied-to attachment proposed as a /play source. Accepts the
+ * same-origin upload paths assignments already validated (`/uploads/...`)
+ * plus absolute http(s) media URLs; returns a clamped plain object or null.
+ * Playable kinds only: video, image (incl. GIF) and audio.
+ */
+export function cleanPlayAttachment(raw) {
+  if (!raw || typeof raw !== 'object') return null;
+  const url = String(raw.url ?? '').trim().slice(0, 2048);
+  if (!url || url.includes('..') || url.includes('\\')) return null;
+  const isUpload = url.startsWith('/uploads/');
+  const httpUrl = isUpload ? '' : cleanPlayUrl(url);
+  if (!isUpload && !httpUrl) return null;
+  const name = cleanInline(raw.name || 'media', 120) || 'media';
+  const mime = String(raw.mime || '').slice(0, 100);
+  const kind = classifyPlayUrl(isUpload ? name : url, mime);
+  if (!['video', 'audio', 'image'].includes(kind)) return null;
+  return {
+    url: isUpload ? url : httpUrl,
+    name,
+    mime,
+    kind,
+    size: Number.isFinite(Number(raw.size)) ? Math.max(0, Number(raw.size)) : 0
+  };
+}
+
 function formatHelp(scope, lang, focus) {
   const commands = commandsForScope(scope);
   const target = focus ? findCommand(focus) : null;
@@ -311,16 +382,44 @@ export function executeCommand({
     }
     case 'play': {
       const url = cleanPlayUrl(argument);
-      if (!url) {
+      // `/play` with no URL plays the attachment of the replied-to message
+      // (realtime resolves it into context.playAttachment before executing).
+      const attachment = !url ? cleanPlayAttachment(context.playAttachment) : null;
+      if (!url && !attachment) {
         return failure('play', 'usage', pick(lang,
-          'Usage: /play <http(s) audio|video|image url>',
-          'الاستخدام: /play <رابط صوت/فيديو/صورة http(s)>'
+          'Usage: /play <YouTube or http(s) media url> — or reply to a video/image/GIF/audio file with /play',
+          'الاستخدام: /play <رابط يوتيوب أو وسائط http(s)> — أو رد على ملف فيديو/صورة/GIF/صوت بـ/play'
         ));
       }
+      if (attachment) {
+        return result('play', pick(lang,
+          `Hush Guard is playing: ${attachment.name}`,
+          `Hush Guard يشغّل: ${attachment.name}`
+        ), {
+          playUrl: attachment.url,
+          play: {
+            source: 'attachment',
+            kind: attachment.kind,
+            url: attachment.url,
+            name: attachment.name,
+            mime: attachment.mime
+          }
+        });
+      }
+      const youtubeId = parseYouTubeId(url);
+      const kind = youtubeId ? 'youtube' : classifyPlayUrl(url);
       return result('play', pick(lang,
         `Hush Guard is playing: ${url}`,
         `Hush Guard يشغّل: ${url}`
-      ), { playUrl: url });
+      ), {
+        playUrl: url,
+        play: {
+          source: youtubeId ? 'youtube' : 'url',
+          kind,
+          url,
+          ...(youtubeId ? { youtubeId } : {})
+        }
+      });
     }
     case 'me': {
       if (!argument) {
@@ -340,13 +439,15 @@ export function executeCommand({
       return result('roll', pick(lang,
         `${count}d${sides}: ${rolls.join(' + ')} = ${total}`,
         `${count}d${sides}: ${rolls.join(' + ')} = ${total}`
-      ));
+      ), { commandFx: { name: 'roll', count, sides, rolls, total } });
     }
-    case 'flip':
+    case 'flip': {
+      const heads = random() < 0.5;
       return result('flip', pick(lang,
-        `Coin: ${random() < 0.5 ? 'Heads' : 'Tails'}`,
-        `العملة: ${random() < 0.5 ? 'وجه' : 'ظهر'}`
-      ));
+        `Coin: ${heads ? 'Heads' : 'Tails'}`,
+        `العملة: ${heads ? 'وجه' : 'ظهر'}`
+      ), { commandFx: { name: 'flip', result: heads ? 'heads' : 'tails' } });
+    }
     case '8ball': {
       if (!argument) {
         return failure('8ball', 'usage', pick(lang,
@@ -359,7 +460,7 @@ export function executeCommand({
       return result('8ball', pick(lang,
         `Question: ${cleanInline(argument, 240)}\nAnswer: ${answer}`,
         `السؤال: ${cleanInline(argument, 240)}\nالجواب: ${answer}`
-      ));
+      ), { commandFx: { name: '8ball', question: cleanInline(argument, 240), answer } });
     }
     case 'time':
       return result('time', pick(lang,
@@ -506,5 +607,8 @@ export default {
   findCommand,
   commandsForScope,
   executeCommand,
-  cleanPlayUrl
+  cleanPlayUrl,
+  cleanPlayAttachment,
+  classifyPlayUrl,
+  parseYouTubeId
 };

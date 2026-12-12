@@ -20,6 +20,47 @@ const HELP = Object.freeze([
 ]);
 
 export const LOCAL_COMMAND_HELP = HELP;
+
+/**
+ * Full client-side catalog used by the composer autocomplete (v15.3).
+ * Mirrors src/commands.js — names, aliases and usages must stay in sync
+ * (tests/v153-sfu-play.test.js enforces parity with the server catalog).
+ */
+export const COMMAND_SUGGESTIONS = Object.freeze([
+  { name: 'help', aliases: ['commands'], usage: '/help [command]', en: 'Show every command.', ar: 'اعرض كل الأوامر.' },
+  { name: 'play', aliases: [], usage: '/play <url>', en: 'Play a YouTube link or a replied-to file as camera + sound.', ar: 'شغّل يوتيوب أو ملفًا ترد عليه ككاميرا + صوت.' },
+  { name: 'me', aliases: ['emote'], usage: '/me <action>', en: 'Send an action in the third person.', ar: 'أرسل فعلًا بصيغة الغائب.' },
+  { name: 'shrug', aliases: [], usage: '/shrug [text]', en: 'Append the classic shrug.', ar: 'أضف تعبير اللامبالاة الشهير.' },
+  { name: 'roll', aliases: ['dice'], usage: '/roll [2d6]', en: 'Roll dice with animation.', ar: 'ارمِ النرد مع رسوم متحركة.' },
+  { name: 'flip', aliases: ['coin'], usage: '/flip', en: 'Flip a coin with animation.', ar: 'اقلب عملة مع رسوم متحركة.' },
+  { name: '8ball', aliases: ['eightball'], usage: '/8ball <question>', en: 'Ask the magic 8-ball.', ar: 'اسأل الكرة السحرية.' },
+  { name: 'time', aliases: ['date'], usage: '/time', en: 'Show the server time (UTC).', ar: 'اعرض وقت الخادم.' },
+  { name: 'ping', aliases: ['pong'], usage: '/ping', en: 'Check the realtime link.', ar: 'تحقق من الاتصال.' },
+  { name: 'stats', aliases: ['serverinfo', 'roominfo'], usage: '/stats', en: 'Show room/server statistics.', ar: 'اعرض إحصاءات المكان.' },
+  { name: 'who', aliases: ['online', 'users'], usage: '/who', en: 'List who is here now.', ar: 'اعرض الموجودين الآن.' },
+  { name: 'whois', aliases: ['find'], usage: '/whois <name>', en: 'Find a person by name.', ar: 'ابحث عن شخص باسمه.' },
+  { name: 'guard', aliases: ['protection'], usage: '/guard', en: 'Show Hush Guard status.', ar: 'اعرض حالة Hush Guard.' },
+  { name: 'audit', aliases: ['logs'], usage: '/audit [count]', en: 'Show latest audit events (staff).', ar: 'اعرض أحداث السجل (للمشرفين).' },
+  { name: 'invite', aliases: ['link'], usage: '/invite', en: 'Show invite link/code.', ar: 'اعرض رابط/رمز الدعوة.' },
+  { name: 'poll', aliases: ['vote'], usage: '/poll <q> | a | b', en: 'Post a numbered poll.', ar: 'انشر استطلاعًا مرقّمًا.' },
+  { name: 'remind', aliases: ['reminder'], usage: '/remind <10m|2h|1d> <text>', en: 'Ask Hush Guard to remind everyone.', ar: 'اطلب تذكيرًا للجميع لاحقًا.' },
+  { name: 'clear', aliases: ['cls'], usage: '/clear', en: 'Clear your own view only.', ar: 'امسح عرضك فقط.' },
+  { name: 'version', aliases: ['about'], usage: '/version', en: 'Show the Hush version.', ar: 'اعرض إصدار Hush.' }
+]);
+
+/** Autocomplete matches for a typed `/prefix` (no space typed yet). */
+export function suggestCommands(prefix = '') {
+  const needle = String(prefix).toLowerCase().replace(/^\//, '');
+  if (!needle) return [...COMMAND_SUGGESTIONS];
+  return COMMAND_SUGGESTIONS.filter((command) =>
+    command.name.startsWith(needle)
+    || command.aliases.some((alias) => alias.startsWith(needle))
+    || command.name.includes(needle));
+}
+
+export function suggestionSummary(command, lang = 'en') {
+  return String(lang).toLowerCase().startsWith('ar') ? command.ar : command.en;
+}
 const UNSAFE = /[\u0000-\u001f\u007f\u200b-\u200f\u202a-\u202e\u2066-\u2069\ufeff]/g;
 
 function pick(lang, en, ar) {
@@ -104,6 +145,9 @@ export function handleLocalCommand({
 
 export default {
   LOCAL_COMMAND_HELP,
+  COMMAND_SUGGESTIONS,
+  suggestCommands,
+  suggestionSummary,
   parseLocalCommand,
   localCommandHelp,
   handleLocalCommand

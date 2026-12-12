@@ -41,7 +41,7 @@ test('v15.2 command parser accepts names/aliases and rejects plain text', () => 
 });
 
 test('v15.2 catalog is bilingual, scoped, and complete', () => {
-  assert.equal(COMMAND_VERSION, '1.1.0');
+  assert.equal(COMMAND_VERSION, '1.2.0');
   assert.ok(COMMANDS.length >= 19);
   for (const command of COMMANDS) {
     assert.ok(command.usage.startsWith('/'), `${command.name} has usage`);

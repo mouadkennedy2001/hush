@@ -46,6 +46,9 @@ import {
 import { inspectClientUpload, safeClientAttachmentUrl } from './hush-guard-client.js';
 import { handleLocalCommand } from './chat-commands.js';
 import { createTextAttachmentPreview } from './attachment-preview.js';
+import { attachCommandAutocomplete } from './command-autocomplete.js';
+import { mountCommandFx } from './command-fx.js';
+import { MediaPlaybackController } from './media-play.js';
 
 const $ = (s, r = document) => r.querySelector(s);
 const $$ = (s, r = document) => [...r.querySelectorAll(s)];
@@ -74,6 +77,10 @@ const els = {
   soundboardBtn: $('#soundboard-btn'), soundboardPanel: $('#soundboard-panel'), soundboardTitle: $('#soundboard-title'),
   soundboardGrid: $('#soundboard-grid'), soundboardVolume: $('#soundboard-volume'), soundboardClose: $('#soundboard-close'),
   voiceStage: $('#voice-stage'), tileGrid: $('#tile-grid'),
+  mediaStage: $('#server-media-stage'), mediaStageTitle: $('#server-media-stage-title'),
+  mediaStageBy: $('#server-media-stage-by'), mediaStageBody: $('#server-media-stage-body'),
+  mediaStageControls: $('#server-media-stage-controls'), mediaStageClose: $('#server-media-stage-close'),
+  commandMenu: $('#server-command-menu'),
   serverScreenStage: $('#server-screen-stage'), serverScreenVideo: $('#server-screen-video'), serverScreenLabel: $('#server-screen-label'),
   micBtn: $('#mic-btn'), micLabel: $('#mic-label'), cameraBtn: $('#camera-btn'), cameraLabel: $('#camera-label'),
   screenBtn: $('#screen-btn'), screenLabelBtn: $('#screen-label-btn'), leaveVoiceBtn: $('#leave-voice-btn'),
@@ -129,6 +136,8 @@ const state = {
   profilePictureUrl: '', profileReady: Promise.resolve(),
   server: null, channelId: null, messages: [],
   replyTo: null,
+  playback: null, // MediaPlaybackController for /play (v15.3)
+  playStates: {}, // channelId -> latest /play state seen for that channel
   online: new Map(), speaking: new Set(), typingMap: new Map(),
   deviceId: getDeviceId(), inVoice: false, voiceChannelId: null, tempRoomId: null, tempRooms: [], typingTimer: null,
   joined: false, emojiCat: 'all', emojiQuery: '', activeScreenId: null,
@@ -405,6 +414,7 @@ function bindEvents() {
   els.deleteServerBtn?.addEventListener('click', deleteServer);
   els.addChannelForm?.addEventListener('submit', (e) => { e.preventDefault(); addChannel(); });
   els.composer.addEventListener('submit', (e) => { e.preventDefault(); sendFromComposer(); });
+  attachCommandAutocomplete({ input: els.messageInput, menu: els.commandMenu, getLang: () => locale() });
   els.replyCancel?.addEventListener('click', clearReply);
   els.messageInput.addEventListener('keydown', (e) => {
     if (e.key === 'Enter' && !e.shiftKey && !e.isComposing) { e.preventDefault(); sendFromComposer(); }
@@ -547,6 +557,7 @@ async function join(event) {
     state.tempOccupancy = response.tempOccupancy || {};
     state.channelId = response.channelId;
     state.lastTextChannelId = response.channelId;
+    stashPlayStates(response);
     for (const p of response.membersOnline || []) state.online.set(p.id, p);
     state.joined = true;
     els.gate.hidden = true;
@@ -563,6 +574,16 @@ async function join(event) {
   } finally { setBusy(false); }
 }
 
+function stashPlayStates(response) {
+  if (!response || typeof response !== 'object') return;
+  if (Array.isArray(response.playStates)) {
+    for (const playState of response.playStates) {
+      if (playState?.channelId) state.playStates[playState.channelId] = playState;
+    }
+  }
+  if (response.playState?.channelId) state.playStates[response.playState.channelId] = response.playState;
+}
+
 function ensureSocket() {
   if (state.socket) return state.socket;
   if (typeof window.io !== 'function') throw new Error('error.realtimeClient');
@@ -574,6 +595,32 @@ function ensureSocket() {
     onChange: handleMeshChange,
     onSpeaking: handleSpeaking,
     onError: (msg) => toast(msg, 'error', 4800)
+  });
+  state.playback = new MediaPlaybackController({
+    panel: els.mediaStage,
+    titleEl: els.mediaStageTitle,
+    byEl: els.mediaStageBy,
+    bodyEl: els.mediaStageBody,
+    controlsEl: els.mediaStageControls,
+    closeBtn: els.mediaStageClose,
+    getSelfId: () => state.selfId,
+    getSelfName: () => state.selfName,
+    getMesh: () => state.mesh,
+    getChannelId: () => state.channelId || '',
+    emitStop: (payload) => {
+      try { socket.emit('server:media:play:stop', { ...payload, channelId: payload.channelId || state.channelId || '' }); } catch { /* ignore */ }
+    },
+    emitControl: (payload) => {
+      try {
+        socket.emit('server:media:play:control', {
+          ...payload,
+          channelId: state.channelId || '',
+          playStateId: state.playback?.current?.state?.id || ''
+        });
+      } catch { /* ignore */ }
+    },
+    translate: (key) => t(key),
+    onStateChange: () => { updatePresence(); }
   });
   bindSocketEvents(socket);
   socket.on('disconnect', () => {
@@ -613,6 +660,7 @@ async function rejoin() {
       state.tempRooms = Array.isArray(response.tempRooms) ? response.tempRooms : state.tempRooms;
       state.voiceOccupancy = response.voiceOccupancy || state.voiceOccupancy || {};
       state.tempOccupancy = response.tempOccupancy || state.tempOccupancy || {};
+      stashPlayStates(response);
       state.online.clear();
       for (const p of response.membersOnline || []) state.online.set(p.id, p);
       applyServerUi();
@@ -1004,6 +1052,9 @@ async function enterVoiceMedia(name) {
   enterVoiceContext({ tempRoomId: state.tempRoomId || null, voiceChannelId: state.voiceChannelId || null, name });
   const result = await state.mesh?.init({ mic: false, camera: false });
   if (result?.warning) toast(result.warning, 'error', 4800);
+  // SFU-first (v15.3): join the mediasoup router for this voice scope now
+  // that server membership is set; mesh remains the fallback.
+  try { await state.mesh?.joinSfu({ force: true }); } catch { /* mesh fallback */ }
   renderTiles();
   updateVoiceControls();
 }
@@ -1117,12 +1168,14 @@ async function loadChannel(channelId, initialMessages) {
   if (!channelId) return;
   const seq = ++state.loadSeq;
   let messages = initialMessages;
+  let channelPlayState = null;
   if (!Array.isArray(messages)) {
     try {
       const response = await emitAck('server:history', { channelId });
       // A31: a rapid A->B switch must not let A's late history overwrite B.
       if (seq !== state.loadSeq) return;
       messages = response?.ok ? response.messages || [] : [];
+      if (response?.ok && 'playState' in response) channelPlayState = response.playState || null;
       if (!response?.ok) toast(t('server.historyFailed') || 'Could not load history', 'error', 3200);
     } catch {
       if (seq !== state.loadSeq) return;
@@ -1139,6 +1192,17 @@ async function loadChannel(channelId, initialMessages) {
   if (els.channelTitle) els.channelTitle.textContent = channel ? `# ${channel.name}` : '';
   if (els.channelTopic) els.channelTopic.textContent = t('server.permanent');
   renderMessages();
+  // /play (v15.3): resume this channel's playback, or stop a playback that
+  // belongs to the channel we just left (never broadcast either way).
+  if (!channelPlayState) channelPlayState = state.playStates[channelId] || null;
+  const currentPlay = state.playback?.current?.state || null;
+  if (currentPlay && channelPlayState?.id !== currentPlay.id) {
+    state.playback.stop({ broadcast: false });
+  }
+  if (channelPlayState) {
+    state.playStates[channelId] = channelPlayState;
+    state.playback?.handlePlay(channelPlayState);
+  }
 }
 
 async function addChannel() {
@@ -1752,6 +1816,7 @@ function createMessageNode(message) {
   }
   const att = renderAttachment(message.attachment || message.forwardedFrom?.attachment);
   if (att) bubble.append(att);
+  mountCommandFx(message, bubble);
   body.append(bubble);
   const meta = el('div', 'message-meta');
   if (message.editedAt) meta.append(el('span', 'message-edited', t('chat.edited')));
@@ -2051,6 +2116,7 @@ async function sendFromComposer() {
     const name = command[1].toLowerCase();
     if (name === 'clear') {
       stopTyping();
+      clearReply();
       state.messages = [];
       renderMessages();
       toast(t('server.clearLocal'), 'info', 3600);
@@ -2070,10 +2136,12 @@ async function sendFromComposer() {
       commandResponse = await emitAck('server:command', {
         text: text.slice(0, 400),
         channelId: state.channelId,
-        lang: locale()
+        lang: locale(),
+        replyToId: state.replyTo?.id || ''
       });
     } catch { /* fall through to the local helper */ }
     if (commandResponse?.ok) {
+      clearReply();
       els.messageInput.focus();
       return;
     }
@@ -2778,6 +2846,7 @@ async function joinVoice(channel) {
     enterVoiceContext({ channelId: channel.id, name: channel.name });
     const result = await state.mesh.init({ mic: false, camera: false });
     if (result?.warning) toast(result.warning, 'error', 4800);
+    try { await state.mesh?.joinSfu({ force: true }); } catch { /* mesh fallback */ }
     renderTiles();
   } catch { toast(t('error.joinFailed'), 'error', 3600); }
   finally { state.joiningVoice = false; }
@@ -2898,7 +2967,9 @@ function updateVoiceControls() {
   if (els.screenLabelBtn) els.screenLabelBtn.textContent = scr ? t('control.stopShare') : t('control.share');
 }
 function updatePresence() {
-  state.socket?.emit('server:presence', { micOn: state.mesh?.isOn('audio') ?? false, cameraOn: state.mesh?.isOn('camera') ?? false, screenOn: state.mesh?.isOn('screen') ?? false, deafened: state.deafened });
+  // /play (v15.3) rides the camera slot, so claim cameraOn while it runs.
+  const cameraOn = Boolean(state.mesh?.isOn('camera') || state.mesh?.isOn('play'));
+  state.socket?.emit('server:presence', { micOn: state.mesh?.isOn('audio') ?? false, cameraOn, screenOn: state.mesh?.isOn('screen') ?? false, deafened: state.deafened });
 }
 
 function handleMeshChange(peerId, kind) {
@@ -3132,6 +3203,19 @@ function bindSocketEvents(socket) {
       .then(() => handleIncomingServerMessage(message))
       .catch((error) => console.error('server message handling failed', error));
   });
+  socket.on('server:media:play', (playState) => {
+    if (playState?.channelId) state.playStates[playState.channelId] = playState;
+    state.playback?.handlePlay(playState);
+  });
+  socket.on('server:media:play:stop', (payload = {}) => {
+    if (payload.channelId && state.channelId && payload.channelId !== state.channelId) return;
+    if (payload.channelId) delete state.playStates[payload.channelId];
+    state.playback?.handleStop(payload);
+  });
+  socket.on('server:media:play:control', (control = {}) => {
+    if (control.channelId && state.channelId && control.channelId !== state.channelId) return;
+    state.playback?.onControl(control);
+  });
   socket.on('server:chat:edited', (payload = {}) => {
     state.messageQueue = state.messageQueue
       .then(() => handleEditedServerMessage(payload))
@@ -3230,9 +3314,9 @@ function bindSocketEvents(socket) {
     renderTyping([...state.typingMap.values()]);
     renderChannels();
   });
-  socket.on('server:peer:updated', ({ id, name, micOn, screenOn, deafened } = {}) => {
+  socket.on('server:peer:updated', ({ id, name, micOn, cameraOn, screenOn, deafened } = {}) => {
     const existing = state.online.get(id) || { id, name };
-    existing.micOn = micOn; existing.name = name || existing.name; existing.screenOn = screenOn; existing.deafened = deafened;
+    existing.micOn = micOn; existing.name = name || existing.name; existing.cameraOn = cameraOn; existing.screenOn = screenOn; existing.deafened = deafened;
     state.online.set(id, existing);
     // Keep occupancy names fresh (server is source of truth, this is a hint).
     for (const [cid, list] of Object.entries(state.voiceOccupancy || {})) {
@@ -3301,12 +3385,16 @@ function bindSocketEvents(socket) {
 async function handleIncomingServerMessage(message) {
   await decryptMessage(message);
   maybeNotifyMention(message);
-  if (message.channelId !== state.channelId) return;
+  if (message.channelId !== state.channelId) {
+    if (message.playState && message.channelId) state.playStates[message.channelId] = message.playState;
+    return;
+  }
   state.messages.push(message);
   removeEmptyChatState();
   els.messages.append(createMessageNode(message));
   scrollLatest('smooth');
   if (getSoundsEnabled() && !message.isOwn) playSound('message');
+  if (message.playState) state.playback?.handlePlay(message.playState);
 }
 
 async function handleEditedServerMessage({ messageId, text, e2ee, editedAt } = {}) {

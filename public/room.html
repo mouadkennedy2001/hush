@@ -278,6 +278,10 @@
       <path d="M2.5 9a5.5 5.5 0 0 1 3-4.6M21.5 15a5.5 5.5 0 0 1-3 4.6"/>
       <path d="m4.5 5 .9 3.6 3.4-1.4M19.5 19l-.9-3.6-3.4 1.4"/>
     </symbol>
+    <symbol id="i-reply" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round">
+      <path d="m9 14-4-4 4-4"/>
+      <path d="M20 20v-7a4 4 0 0 0-4-4H5"/>
+    </symbol>
   </svg>
 
   <div class="room-shell" id="room-shell">
@@ -451,6 +455,20 @@
             <svg class="icon" aria-hidden="true"><use href="#i-rotate"></use></svg>
             <span>Rotate your phone for a bigger picture</span>
           </p>
+        </div>
+
+        <div class="media-stage" id="media-stage" hidden>
+          <div class="media-stage-head">
+            <div class="media-stage-meta">
+              <span class="media-stage-title" id="media-stage-title"></span>
+              <span class="media-stage-by" id="media-stage-by"></span>
+            </div>
+            <div class="media-stage-controls" id="media-stage-controls" hidden></div>
+            <button class="icon-button" id="media-stage-close" type="button" aria-label="Stop playback" title="Stop playback">
+              <svg class="icon" aria-hidden="true"><use href="#i-x"></use></svg>
+            </button>
+          </div>
+          <div class="media-stage-body" id="media-stage-body"></div>
         </div>
 
         <div class="tile-grid" id="tile-grid" aria-live="polite"></div>
@@ -665,9 +683,17 @@
 
           <div class="typing" id="typing" aria-live="polite"></div>
 
+          <div class="server-reply-preview room-reply-preview" id="room-reply-preview" role="status" hidden>
+            <span id="room-reply-text"></span>
+            <button class="icon-button" id="room-reply-cancel" type="button" aria-label="Cancel reply" title="Cancel reply">
+              <svg class="icon" aria-hidden="true"><use href="#i-x"></use></svg>
+            </button>
+          </div>
+
           <div class="upload-bar" id="upload-bar" hidden aria-live="polite"></div>
 
           <form class="composer" id="composer">
+            <div class="command-menu" id="command-menu" role="listbox" aria-label="Commands" hidden></div>
             <div class="emoji-wrap">
               <button class="icon-button composer-attach" id="emoji-btn" type="button" title="Insert emoji" aria-label="Insert emoji" aria-haspopup="dialog" aria-expanded="false" aria-controls="emoji-menu">
                 <svg class="icon" aria-hidden="true"><use href="#i-smile"></use></svg>

@@ -371,7 +371,10 @@ export async function createHushServer({
         // 'none', so allowing https images does not open XSS — scripts
         // still come only from 'self'.
         "img-src 'self' data: blob: https:",
-        "media-src 'self' blob:",
+        // /play (v15.3): uploaded/direct media may be remote https URLs, and
+        // YouTube plays through a synchronized nocookie iframe only.
+        "media-src 'self' blob: https:",
+        "frame-src https://www.youtube.com https://www.youtube-nocookie.com",
         "connect-src 'self' ws: wss:",
         "object-src 'none'",
         "frame-ancestors 'none'",
@@ -565,7 +568,8 @@ export async function createHushServer({
         ping: pingOpServer.getStats(),
         guard: hushGuard.stats(),
         audit: audit.stats(),
-        voice: voiceLifecycle
+        voice: voiceLifecycle,
+        sfu: realtime.sfu ? realtime.sfu.stats() : { enabled: false, workers: 0, rooms: 0, peers: 0, producers: 0, consumers: 0 }
       });
     } catch (error) {
       next(error);
@@ -1740,7 +1744,7 @@ export async function createHushServer({
     async stop() {
       rooms.stopCleanup();
       cleanupStarted = false;
-      try { realtime.stop(); } catch { /* ignore */ }
+      try { await realtime.stop(); } catch { /* ignore */ }
       if (serverCleanupTimer) clearInterval(serverCleanupTimer);
       serverCleanupTimer = null;
       if (uploadCleanupTimer) clearInterval(uploadCleanupTimer);

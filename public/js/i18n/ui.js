@@ -71,6 +71,13 @@ export const ui = {
   'server.unknownCommand': ['Unknown command: {command}. Use /help.', 'أمر غير معروف: {command}. استخدم /help.'],
   'server.clearLocal': ['Cleared this view only; saved messages are unchanged.', 'تم مسح العرض الحالي فقط؛ لم تتغير الرسائل المحفوظة.'],
 
+  'play.title': ['Now playing', 'يُشغَّل الآن'],
+  'play.by': ['by', 'بواسطة'],
+  'play.pause': ['Pause', 'إيقاف مؤقت'],
+  'play.resume': ['Resume', 'استئناف'],
+  'play.back10': ['Back 10s', 'رجوع 10 ثوانٍ'],
+  'play.forward10': ['Forward 10s', 'تقديم 10 ثوانٍ'],
+
   'join.busy': ['Joining…', 'جارٍ الانضمام…'],
   'join.idle': ['Join room', 'انضم إلى الغرفة'],
   'join.passwordPlaceholder': ['Room password', 'كلمة مرور الغرفة'],

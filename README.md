@@ -33,7 +33,8 @@ Zerouki Ahmed Mouad (زروقي احمد معاذ)
 - **Optional Supabase storage** — server metadata and history in Postgres, and AES-256-GCM-encrypted files in a private Storage bucket.
 - **Microphone processing** — a WebAudio chain documented in [`mic/README.md`](./mic/README.md).
 - **Log and feedback board** — a bilingual changelog dialog and a server-backed board for bug reports and feature suggestions.
-- **Slash commands** — a shared catalog in rooms and servers: `/help`, `/play`, `/me`, `/shrug`, `/roll`, `/flip`, `/8ball`, `/time`, `/ping`, `/stats`, `/who`, `/whois`, `/guard`, `/audit`, `/invite`, `/poll`, `/remind`, `/clear`, and `/version`. Commands travel over dedicated socket events, so they also work in E2EE chats; `/help` is bilingual.
+- **Slash commands** — a shared catalog in rooms and servers: `/help`, `/play`, `/me`, `/shrug`, `/roll`, `/flip`, `/8ball`, `/time`, `/ping`, `/stats`, `/who`, `/whois`, `/guard`, `/audit`, `/invite`, `/poll`, `/remind`, `/clear`, and `/version`. Commands travel over dedicated socket events, so they also work in E2EE chats; `/help` is bilingual. The composer autocompletes `/` commands, `/roll`/`/flip`/`/8ball` render animated dice/coin/magic-ball widgets, and `/play` synchronizes a YouTube link for everyone or publishes a replied-to uploaded file as the requester's camera with its audio.
+- **Voice transport (SFU)** — an integrated mediasoup SFU carries voice/video/screen (one Router per scope, each track produced once) so groups of 6–7+ stay smooth; the WebRTC mesh remains an automatic fallback. Configure with `HUSH_SFU=off`, `HUSH_SFU_WORKERS`, and `HUSH_SFU_ANNOUNCED_IP`; regenerate the browser client bundle with `npm run build:sfu-client`.
 - **Voice channel lifecycle** — temporary voice rooms are deleted as soon as the last member leaves; empty permanent voice channels are removed after 50 hours of inactivity (configurable) so servers do not accumulate dead channels.
 - **Audit log** — joins, kicks, bans, channel/server deletions, upload disclosures, temporary rooms, and Hush Guard actions are kept in a bounded memory ring and appended to `<DATA_DIR>/audit.log`; owners can read `GET /api/servers/:id/audit`.
 
@@ -54,6 +55,7 @@ Then open <http://localhost:3000>.
 ```powershell
 npm.cmd run dev    # restart on file changes (Node --watch)
 npm.cmd test       # unit + Socket.IO integration tests
+npm.cmd run build:sfu-client  # rebuild the mediasoup browser bundle
 ```
 
 ## Configuration

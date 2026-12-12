@@ -1,6 +1,31 @@
 {
-  "version": "15.2.0",
+  "version": "15.3.0",
   "entries": [
+    {
+      "date": "2026-12-12",
+      "ts": 1797200000000,
+      "kind": "feature",
+      "kindEn": "Feature",
+      "kindAr": "ميزة",
+      "titleEn": "v15.3: mediasoup SFU voice, synchronized /play with YouTube and file-as-camera, room replies, command autocomplete, animated /roll /flip /8ball",
+      "titleAr": "v15.3: صوت SFU عبر mediasoup، تشغيل /play متزامن مع يوتيوب والملف ككاميرا، ردود الغرف، إكمال أوامر تلقائي، ورسوم /roll /flip /8ball متحركة",
+      "pointsEn": [
+        "NEW integrated mediasoup SFU is now the primary voice transport: one Router per room/voice channel/temp room, each track produced once and fanned out per participant, so 6-7 people no longer collapse the old WebRTC mesh. The mesh stays as automatic fallback when the SFU is unavailable; tune with HUSH_SFU, HUSH_SFU_WORKERS and HUSH_SFU_ANNOUNCED_IP, and rebuild the browser bundle with npm run build:sfu-client.",
+        "NEW /play plays a YouTube link for everyone in sync (youtube-nocookie iframe with relayed pause/resume/seek controls) or an uploaded/direct media file: the requester publishes the file as their camera plus its audio through the SFU (mesh fallback swaps senders), and everyone else also gets a synchronized local panel that mutes itself once the camera stream arrives.",
+        "NEW reply to any message in standalone rooms (quote bubble, E2EE quotes decrypt under the room key) and reply to a video/image/GIF/audio attachment with /play to play that file for the scope; encrypted server attachments stay unplayable because the server only holds ciphertext.",
+        "NEW composer slash-command autocomplete in rooms and servers: type / and pick with arrows, Enter/Tab or click; commands that take arguments get a trailing space so you can keep typing.",
+        "NEW animated widgets for /roll (tumbling dice), /flip (spinning coin) and /8ball (shaking magic ball) guard messages, rendered from structured server data with textContent only.",
+        "PERF presence now reports cameraOn while a /play file is publishing as camera, SFU join/produce/consume and play controls are rate-limited server-side, and /api/health reports live SFU stats."
+      ],
+      "pointsAr": [
+        "جديد: خادم SFU مدمج عبر mediasoup أصبح النقل الأساسي للصوت: موجّه واحد لكل غرفة/قناة صوتية/غرفة مؤقتة، وكل مسار يُنتج مرة واحدة ويُوزّع على كل مشارك، فلا ينهار الصوت مع 6-7 أشخاص كما كان في شبكة WebRTC القديمة. وتبقى الشبكة احتياطيًا تلقائيًا عند تعطل SFU؛ اضبط عبر HUSH_SFU وHUSH_SFU_WORKERS وHUSH_SFU_ANNOUNCED_IP، وأعد بناء حزمة المتصفح بـ npm run build:sfu-client.",
+        "جديد: /play يشغّل رابط يوتيوب للجميع بشكل متزامن (إطار youtube-nocookie مع تحكم موحّد بالإيقاف/الاستئناف/التقديم) أو ملف وسائط مرفوعًا/مباشرًا: ينشر الطالب الملف ككاميرته مع صوته عبر SFU (مع احتياطي الشبكة)، ويحصل الباقون أيضًا على لوحة محلية متزامنة تكتم نفسها عند وصول بث الكاميرا.",
+        "جديد: الرد على أي رسالة في الغرف المستقلة (فقاعة اقتباس، والاقتباسات المشفرة تُفك بالمفتاح) والرد على مرفق فيديو/صورة/GIF/صوت بـ/play لتشغيله للجميع؛ وتبقى مرفقات الخوادم المشفرة غير قابلة للتشغيل لأن الخادم يملك النص المشفر فقط.",
+        "جديد: إكمال تلقائي لأوامر السلاش في محرر الغرف والخوادم: اكتب / واختر بالأسهم أو Enter/Tab أو النقر؛ والأوامر ذات الوسائط تحصل على مسافة لاحقة لتكمل الكتابة.",
+        "جديد: عناصر متحركة لـ/roll (نرد متدحرج) و/flip (عملة دوّارة) و/8ball (كرة سحرية مهتزّة) في رسائل الحارس، تُرسم من بيانات الخادم المنظمة عبر textContent فقط.",
+        "أداء: الحضور يبلّغ عن cameraOn أثناء نشر ملف /play ككاميرا، وعمليات SFU والتحكم بالتشغيل محددة المعدل خادميًا، و/api/health يعرض إحصاءات SFU الحية."
+      ]
+    },
     {
       "date": "2026-12-12",
       "ts": 1797100000000,

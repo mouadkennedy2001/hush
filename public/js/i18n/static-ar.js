@@ -290,6 +290,9 @@ export const staticAr = {
   'Delete message': 'حذف الرسالة',
   Save: 'حفظ',
   Cancel: 'إلغاء',
+  'Cancel reply': 'إلغاء الرد',
+  Commands: 'الأوامر',
+  'Stop playback': 'إيقاف التشغيل',
   'Dark theme, easy on the eyes': 'سمة داكنة مريحة للعين',
   'Switch between light and dark instantly. Your choice is remembered, and dark mode follows your system on the first visit.':
     'بدّل بين الفاتح والداكن فورًا. يُحفظ اختيارك، ويتبع الوضع الداكن نظامك عند أول زيارة.',

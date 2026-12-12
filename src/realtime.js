@@ -28,7 +28,8 @@ import {
 import { hashValue, cleanDeviceId, stripInvisible, spamScore, activeBans } from './security.js';
 import { isValidServerId, isValidChannelId, cleanProfilePicture } from './servers.js';
 import { cleanAttachmentCrypto, cleanE2eeEnvelope } from './e2ee.js';
-import { executeCommand, MAX_REMIND_MS } from './commands.js';
+import { executeCommand, MAX_REMIND_MS, cleanPlayAttachment } from './commands.js';
+import { createSfuManager } from './sfu.js';
 import {
   DEFAULT_VOICE_CHANNEL_TTL_MS,
   DEFAULT_VOICE_REAPER_INTERVAL_MS,
@@ -47,6 +48,13 @@ const PRESENCE_RATE_MAX = 60;
 const E2EE_SIGNAL_RATE_MAX = 80;
 const E2EE_SDP_MAX_BYTES = 64 * 1024;
 const E2EE_ICE_MAX_BYTES = 4 * 1024;
+// SFU signalling caps (v15.3): joins are rare, consumes scale with peers.
+const SFU_JOIN_RATE_MAX = 20;
+const SFU_TRANSPORT_RATE_MAX = 30;
+const SFU_PRODUCE_RATE_MAX = 40;
+const SFU_CONSUME_RATE_MAX = 160;
+const SFU_RESUME_RATE_MAX = 200;
+const PLAY_CONTROL_RATE_MAX = 30;
 
 const channelFor = (code) => `room:${code}`;
 
@@ -137,7 +145,10 @@ export function attachRealtime(io, {
   version = HUSH_VERSION,
   pingVersion = '1.6.0',
   voiceChannelTtlMs = voiceChannelTtlFromEnv(),
-  voiceReaperIntervalMs = voiceReaperIntervalFromEnv()
+  voiceReaperIntervalMs = voiceReaperIntervalFromEnv(),
+  // Integrated mediasoup SFU (v15.3). Injectable for tests; pass `false`
+  // to disable it entirely (clients then use the WebRTC mesh fallback).
+  sfu: injectedSfu
 } = {}) {
   if (!rooms) throw new Error('attachRealtime requires a RoomManager');
   // servers is OPTIONAL: standalone rooms work without it. When provided,
@@ -292,6 +303,19 @@ export function attachRealtime(io, {
 
   function clearServerRuntime(serverId) {
     // M4: server delete must clear tempRooms + presence too, not just data.
+    for (const key of [...serverPlayStates.keys()]) {
+      if (key.startsWith(`${serverId}:`)) serverPlayStates.delete(key);
+    }
+    try {
+      const prefix = `server:${serverId}:`;
+      for (const scopeId of [...(sfu?.rooms?.keys?.() || [])]) {
+        if (!scopeId.startsWith(prefix)) continue;
+        const room = sfu.rooms.get(scopeId);
+        for (const peerId of [...(room?.peers?.keys?.() || [])]) {
+          try { sfu.removePeer(scopeId, peerId); } catch { /* ignore */ }
+        }
+      }
+    } catch { /* ignore */ }
     try { tempRooms.delete(serverId); } catch { /* ignore */ }
     try { serverOnline.delete(serverId); } catch { /* ignore */ }
     try { voiceOccupancy.delete(serverId); } catch { /* ignore */ }
@@ -305,6 +329,65 @@ export function attachRealtime(io, {
 
   const auditLog = audit && typeof audit.record === 'function' ? audit : null;
   const reminderTimers = new Set();
+
+  /* -------- v15.3: integrated SFU + /play state --------
+   * SFU scope ids double as socket.io room names:
+   *   room:<code> | server:<id>:voice:<channelId> | server:<id>:temp:<roomId>
+   * Producer create/close fan out to everyone else in the scope. */
+  const sfu = injectedSfu === false
+    ? null
+    : (injectedSfu || createSfuManager({
+        onProducerCreated(scopeId, peerId, producer) {
+          try {
+            io.to(scopeId).except(peerId).emit('sfu:new-producer', {
+              peerId,
+              producerId: producer.id,
+              kind: producer.kind,
+              appData: producer.appData || {}
+            });
+          } catch { /* ignore */ }
+        },
+        onProducerClosed(scopeId, peerId, producerId) {
+          try { io.to(scopeId).emit('sfu:producer-closed', { peerId, producerId }); } catch { /* ignore */ }
+        }
+      }));
+
+  // Active /play playback per room code / per server+text-channel.
+  const roomPlayStates = new Map();
+  const serverPlayStates = new Map();
+
+  function publicPlayState(state) {
+    return state ? { ...state } : null;
+  }
+
+  function startPlayState({ store, key, play, byName, bySocketId, channelId = '', publishAsCamera = false }) {
+    const state = {
+      id: randomUUID(),
+      source: play.source || 'url',
+      kind: play.kind || 'file',
+      url: play.url,
+      ...(play.name ? { name: play.name } : {}),
+      ...(play.mime ? { mime: play.mime } : {}),
+      ...(play.youtubeId ? { youtubeId: play.youtubeId } : {}),
+      byName: String(byName || '').slice(0, 32),
+      bySocketId,
+      channelId,
+      publishAsCamera: Boolean(publishAsCamera),
+      startedAt: Date.now()
+    };
+    store.set(key, state);
+    return state;
+  }
+
+  function stopPlayState(store, key, id = '') {
+    const state = store.get(key);
+    if (!state) return null;
+    if (id && state.id !== id) return null;
+    store.delete(key);
+    return state;
+  }
+
+  const PLAY_CONTROL_ACTIONS = new Set(['play', 'pause', 'seek', 'back', 'forward']);
 
   function recordAudit(event = {}) {
     // Auditing is best-effort: a broken log must never break chat.
@@ -408,6 +491,43 @@ export function attachRealtime(io, {
       isGuard: true,
       ...extra
     };
+  }
+
+  // A reply quote carries only public metadata: author, a short plaintext
+  // preview when the source is public, the E2EE envelope when it is
+  // encrypted (the client decrypts the quote), and whether an attachment
+  // was present. The replied-to file itself is resolved server-side for
+  // `/play` — encrypted server attachments are never playable here because
+  // the server only holds ciphertext and its real name/mime are hidden.
+  function replyQuoteFrom(source) {
+    if (!source) return null;
+    const origin = source.forwardedFrom || source;
+    const sourceE2ee = cleanE2eeEnvelope(origin.e2ee || source.e2ee);
+    const attachment = origin.attachment || source.attachment || null;
+    return {
+      messageId: source.id,
+      authorName: String(origin.authorName || source.authorName || '').slice(0, 32),
+      text: sourceE2ee ? '' : String(origin.text ?? source.text ?? '').slice(0, 240),
+      ...(sourceE2ee ? { e2ee: sourceE2ee } : {}),
+      ...(attachment ? { hasAttachment: true, attachmentName: String(attachment.name || '').slice(0, 120) } : {})
+    };
+  }
+
+  function playAttachmentFrom(source) {
+    if (!source) return null;
+    const attachment = source.attachment || source.forwardedFrom?.attachment || null;
+    if (!attachment || attachment.e2ee) return null;
+    return cleanPlayAttachment(attachment);
+  }
+
+  function commandMessageExtra(outcome, replyTo, playState) {
+    const extra = {};
+    if (outcome?.playUrl) extra.playUrl = outcome.playUrl;
+    if (outcome?.play) extra.play = outcome.play;
+    if (outcome?.commandFx) extra.commandFx = outcome.commandFx;
+    if (replyTo) extra.replyTo = replyTo;
+    if (playState) extra.playState = publicPlayState(playState);
+    return extra;
   }
 
   /**
@@ -539,6 +659,7 @@ export function attachRealtime(io, {
     function leaveServer() {
       if (!serverMembership) return;
       const { server, participant, voiceChannelId, tempRoomId } = serverMembership;
+      try { sfu?.removePeerEverywhere?.(socket.id); } catch { /* ignore */ }
       serverMembership = null;
       socket.data.serverId = null;
       socket.data.serverVoiceChannelId = null;
@@ -574,6 +695,7 @@ export function attachRealtime(io, {
     function leaveServerVoice() {
       if (!serverMembership?.voiceChannelId) return;
       const { server, participant, voiceChannelId } = serverMembership;
+      try { sfu?.removePeer?.(voiceChannelFor(server.id, voiceChannelId), socket.id); } catch { /* ignore */ }
       serverMembership.voiceChannelId = null;
       socket.data.serverVoiceChannelId = null;
       untrackVoice(server.id, voiceChannelId, socket.id);
@@ -585,6 +707,7 @@ export function attachRealtime(io, {
     function leaveServerTempRoom() {
       if (!serverMembership?.tempRoomId) return false;
       const { server, participant, tempRoomId } = serverMembership;
+      try { sfu?.removePeer?.(tempChannelFor(server.id, tempRoomId), socket.id); } catch { /* ignore */ }
       serverMembership.tempRoomId = null;
       socket.data.serverTempRoomId = null;
       untrackTemp(server.id, tempRoomId, socket.id);
@@ -608,9 +731,11 @@ export function attachRealtime(io, {
     function leave() {
       if (!membership) return;
       const { room, participant } = membership;
+      try { sfu?.removePeer?.(channelFor(room.code), socket.id); } catch { /* ignore */ }
       membership = null;
       socket.data.roomCode = null;
       room.participants.delete(participant.id);
+      if (!room.participants.size) roomPlayStates.delete(room.code);
       rooms.touch(room);
       // Custom soundboard is per-session: the last person leaving
       // deletes the room's custom sounds completely (files + metadata).
@@ -631,6 +756,156 @@ export function attachRealtime(io, {
         name: participant.name
       });
       socket.leave(channelFor(room.code));
+    }
+
+    /* -------- v15.3: SFU scope + reply/play command helpers -------- */
+
+    function currentSfuScope() {
+      if (membership) return channelFor(membership.room.code);
+      if (!serverMembership) return null;
+      if (serverMembership.tempRoomId) return tempChannelFor(serverMembership.server.id, serverMembership.tempRoomId);
+      if (serverMembership.voiceChannelId) return voiceChannelFor(serverMembership.server.id, serverMembership.voiceChannelId);
+      return null;
+    }
+
+    function roomReplyResolution(replyToId) {
+      if (!replyToId || !membership) return { replyTo: null, playAttachment: null };
+      const source = membership.room.messages.find((message) => message.id === String(replyToId));
+      if (!source) return { missing: true };
+      return { replyTo: replyQuoteFrom(source), playAttachment: playAttachmentFrom(source) };
+    }
+
+    async function serverReplyResolution(serverId, channelId, replyToId) {
+      if (!replyToId) return { replyTo: null, playAttachment: null };
+      let source;
+      try {
+        source = await servers.findMessage(serverId, channelId, String(replyToId));
+      } catch (error) {
+        console.error('server:reply lookup failed', error);
+        return { error: 'send-failed' };
+      }
+      if (!source) return { missing: true };
+      return { replyTo: replyQuoteFrom(source), playAttachment: playAttachmentFrom(source) };
+    }
+
+    async function executeRoomCommand(payload = {}, ack) {
+      const { room, participant } = membership;
+      const text = String(payload.text ?? '').slice(0, 400);
+      if (!text.startsWith('/')) return safeAck(ack, { ok: false, error: 'not-a-command' });
+      const resolved = roomReplyResolution(payload.replyToId);
+      if (resolved.missing) return safeAck(ack, { ok: false, error: 'message-not-found' });
+      const outcome = executeCommand({
+        text,
+        scope: 'room',
+        lang: commandLanguage(payload.lang),
+        selfName: participant.name,
+        isStaff: isHost(),
+        context: { ...roomCommandContext(room), playAttachment: resolved.playAttachment || undefined }
+      });
+      if (!outcome) return safeAck(ack, { ok: false, error: 'not-a-command' });
+      recordAudit({
+        type: 'command.used',
+        actor: participant.name,
+        detail: `/${outcome.name}${outcome.ok ? '' : ` (${outcome.error})`}`,
+        roomCode: room.code,
+        ipHash
+      });
+      if (outcome.action === 'clear') {
+        return safeAck(ack, { ok: true, command: outcome.name, action: 'clear', text: outcome.text });
+      }
+      if (outcome.action === 'remind') {
+        scheduleReminder({ roomCode: room.code, dueAt: outcome.remindAt, text: outcome.remindText, by: outcome.remindBy });
+      }
+      let playState = null;
+      if (outcome.ok && outcome.play) {
+        playState = startPlayState({
+          store: roomPlayStates,
+          key: room.code,
+          play: outcome.play,
+          byName: participant.name,
+          bySocketId: socket.id,
+          publishAsCamera: outcome.play.kind !== 'youtube'
+        });
+      }
+      try {
+        const guardMessage = roomSystemMessage(outcome.text, commandMessageExtra(outcome, resolved.replyTo, playState));
+        await rooms.addMessage(room, guardMessage);
+        io.to(channelFor(room.code)).emit('chat:message', guardMessage);
+        if (playState) io.to(channelFor(room.code)).emit('media:play', publicPlayState(playState));
+        return safeAck(ack, {
+          ok: true,
+          id: guardMessage.id,
+          createdAt: guardMessage.createdAt,
+          command: outcome.name,
+          text: outcome.text,
+          ...(playState ? { playState: publicPlayState(playState) } : {})
+        });
+      } catch (error) {
+        console.error('room:command failed', error);
+        return safeAck(ack, { ok: false, error: 'send-failed' });
+      }
+    }
+
+    async function executeServerCommand(payload = {}, ack, fresh, channelId) {
+      const { deviceId, participant } = serverMembership;
+      const text = String(payload.text ?? '').slice(0, 400);
+      if (!text.startsWith('/')) return safeAck(ack, { ok: false, error: 'not-a-command' });
+      const resolved = await serverReplyResolution(fresh.id, channelId, payload.replyToId);
+      if (resolved.error) return safeAck(ack, { ok: false, error: resolved.error });
+      if (resolved.missing) return safeAck(ack, { ok: false, error: 'message-not-found' });
+      const outcome = executeCommand({
+        text,
+        scope: 'server',
+        lang: commandLanguage(payload.lang),
+        selfName: participant.name,
+        isStaff: servers.hasPermission(fresh, deviceId, 'moderate_members'),
+        context: { ...serverCommandContext(fresh, deviceId), playAttachment: resolved.playAttachment || undefined }
+      });
+      if (!outcome) return safeAck(ack, { ok: false, error: 'not-a-command' });
+      recordAudit({
+        type: 'command.used',
+        actor: participant.name,
+        detail: `/${outcome.name}${outcome.ok ? '' : ` (${outcome.error})`}`,
+        serverId: fresh.id
+      });
+      if (outcome.action === 'clear') {
+        return safeAck(ack, { ok: true, command: outcome.name, action: 'clear', text: outcome.text });
+      }
+      if (outcome.action === 'remind') {
+        scheduleReminder({ serverId: fresh.id, channelId, dueAt: outcome.remindAt, text: outcome.remindText, by: outcome.remindBy });
+      }
+      const playKey = `${fresh.id}:${channelId}`;
+      let playState = null;
+      if (outcome.ok && outcome.play) {
+        playState = startPlayState({
+          store: serverPlayStates,
+          key: playKey,
+          play: outcome.play,
+          byName: participant.name,
+          bySocketId: socket.id,
+          channelId,
+          publishAsCamera: outcome.play.kind !== 'youtube'
+        });
+      }
+      try {
+        const guardMessage = serverSystemMessage(channelId, outcome.text, commandMessageExtra(outcome, resolved.replyTo, playState));
+        await servers.addMessage(fresh.id, channelId, guardMessage);
+        const roomChan = serverChannelFor(fresh.id);
+        io.to(roomChan).except(socket.id).emit('server:chat:message', servers.publicMessage(guardMessage, ''));
+        socket.emit('server:chat:message', servers.publicMessage(guardMessage, deviceId));
+        if (playState) io.to(roomChan).emit('server:media:play', publicPlayState(playState));
+        return safeAck(ack, {
+          ok: true,
+          id: guardMessage.id,
+          createdAt: guardMessage.createdAt,
+          command: outcome.name,
+          text: outcome.text,
+          ...(playState ? { playState: publicPlayState(playState) } : {})
+        });
+      } catch (error) {
+        console.error('server:command failed', error);
+        return safeAck(ack, { ok: false, error: 'send-failed' });
+      }
     }
 
     socket.on('room:join', async (payload = {}, ack) => {
@@ -761,8 +1036,10 @@ export function attachRealtime(io, {
             participants: [...room.participants.values().map(publicParticipant), guardParticipant],
             messages: room.messages,
             pinnedMessageId: room.pinnedMessageId ?? null,
-            customSounds: room.customSounds ?? []
-          }
+            customSounds: room.customSounds ?? [],
+            playState: publicPlayState(roomPlayStates.get(code))
+          },
+          playState: publicPlayState(roomPlayStates.get(code))
         });
       } catch (error) {
         console.error('room:join failed', error);
@@ -775,7 +1052,7 @@ export function attachRealtime(io, {
     // working — the library handler echoes { t, seq, serverTime, op, version }.
     socket.on('room:leave', () => leave());
     socket.on('server:leave', () => leaveServer());
-    socket.on('disconnect', () => { leave(); leaveServer(); untrackIpSocket(ipHash, socket.id); });
+    socket.on('disconnect', () => { leave(); leaveServer(); try { sfu?.removePeerEverywhere?.(socket.id); } catch { /* ignore */ } untrackIpSocket(ipHash, socket.id); });
 
     /* -------- Admin: kick / ban / unban / disconnect / transfer / deleteAny -------- */
     function requireHost(targetId, ack) {
@@ -946,44 +1223,11 @@ export function attachRealtime(io, {
       // route commands through `room:command` (works with E2EE); this block
       // keeps older/plaintext clients working.
       if (text.startsWith('/')) {
-        const outcome = executeCommand({
-          text,
-          scope: 'room',
-          lang: commandLanguage(payload.lang),
-          selfName: participant.name,
-          isStaff: isHost(),
-          context: roomCommandContext(room)
-        });
-        if (!outcome) return safeAck(ack, { ok: false, error: 'empty-message' });
-        recordAudit({
-          type: 'command.used',
-          actor: participant.name,
-          detail: `/${outcome.name}${outcome.ok ? '' : ` (${outcome.error})`}`,
-          roomCode: room.code,
-          ipHash
-        });
-        if (outcome.action === 'clear') {
-          return safeAck(ack, { ok: true, command: outcome.name, action: 'clear', text: outcome.text });
-        }
-        if (outcome.action === 'remind') {
-          scheduleReminder({ roomCode: room.code, dueAt: outcome.remindAt, text: outcome.remindText, by: outcome.remindBy });
-        }
-        try {
-          const guardMessage = roomSystemMessage(outcome.text, outcome.playUrl ? { playUrl: outcome.playUrl } : {});
-          await rooms.addMessage(room, guardMessage);
-          io.to(channelFor(room.code)).emit('chat:message', guardMessage);
-          return safeAck(ack, {
-            ok: true,
-            id: guardMessage.id,
-            createdAt: guardMessage.createdAt,
-            command: outcome.name,
-            text: outcome.text
-          });
-        } catch (error) {
-          console.error('room:command failed', error);
-          return safeAck(ack, { ok: false, error: 'send-failed' });
-        }
+        return executeRoomCommand({ text, lang: payload.lang, replyToId: payload.replyToId }, ack);
       }
+
+      const replyResolution = roomReplyResolution(payload.replyToId);
+      if (replyResolution.missing) return safeAck(ack, { ok: false, error: 'message-not-found' });
 
       // Burst + interval anti-spam
       const now = Date.now();
@@ -1027,7 +1271,8 @@ export function attachRealtime(io, {
         // still render for authors who already left).
         authorDeviceType: participant.deviceType || '',
         createdAt: Date.now(),
-        reactions: {}
+        reactions: {},
+        replyTo: replyResolution.replyTo || null
       };
 
       try {
@@ -1073,46 +1318,7 @@ export function attachRealtime(io, {
         return safeAck(ack, { ok: false, error: 'muted', until: socket.data.mutedUntil });
       }
       if (!allowRateFor(socket, 'commandRate', RATE_MAX)) return safeAck(ack, { ok: false, error: 'rate-limited' });
-      const { room, participant } = membership;
-      const text = String(payload.text ?? '').slice(0, 400);
-      if (!text.startsWith('/')) return safeAck(ack, { ok: false, error: 'not-a-command' });
-      const outcome = executeCommand({
-        text,
-        scope: 'room',
-        lang: commandLanguage(payload.lang),
-        selfName: participant.name,
-        isStaff: isHost(),
-        context: roomCommandContext(room)
-      });
-      if (!outcome) return safeAck(ack, { ok: false, error: 'not-a-command' });
-      recordAudit({
-        type: 'command.used',
-        actor: participant.name,
-        detail: `/${outcome.name}${outcome.ok ? '' : ` (${outcome.error})`}`,
-        roomCode: room.code,
-        ipHash
-      });
-      if (outcome.action === 'clear') {
-        return safeAck(ack, { ok: true, command: outcome.name, action: 'clear', text: outcome.text });
-      }
-      if (outcome.action === 'remind') {
-        scheduleReminder({ roomCode: room.code, dueAt: outcome.remindAt, text: outcome.remindText, by: outcome.remindBy });
-      }
-      try {
-        const guardMessage = roomSystemMessage(outcome.text, outcome.playUrl ? { playUrl: outcome.playUrl } : {});
-        await rooms.addMessage(room, guardMessage);
-        io.to(channelFor(room.code)).emit('chat:message', guardMessage);
-        safeAck(ack, {
-          ok: true,
-          command: outcome.name,
-          id: guardMessage.id,
-          createdAt: guardMessage.createdAt,
-          text: outcome.text
-        });
-      } catch (error) {
-        console.error('room:command failed', error);
-        safeAck(ack, { ok: false, error: 'send-failed' });
-      }
+      return executeRoomCommand(payload, ack);
     });
 
     socket.on('chat:edit', async (payload = {}, ack) => {
@@ -1413,6 +1619,10 @@ export function attachRealtime(io, {
         tempOccupancy: tempOccupancySnapshot(serverId),
         messages: messages.map((message) => servers.publicMessage(message, deviceId)),
         channelId: firstText?.id ?? null,
+        playState: publicPlayState(firstText ? serverPlayStates.get(`${serverId}:${firstText.id}`) : null),
+        playStates: [...serverPlayStates.entries()]
+          .filter(([key]) => key.startsWith(`${serverId}:`))
+          .map(([, state]) => publicPlayState(state)),
         sessionToken
       });
     });
@@ -1433,7 +1643,8 @@ export function attachRealtime(io, {
         const messages = await servers.loadMessages(fresh.id, channelId);
         safeAck(ack, {
           ok: true,
-          messages: messages.map((message) => servers.publicMessage(message, serverMembership.deviceId))
+          messages: messages.map((message) => servers.publicMessage(message, serverMembership.deviceId)),
+          playState: publicPlayState(serverPlayStates.get(`${fresh.id}:${channelId}`))
         });
       } catch (error) {
         console.error('server:history failed', error);
@@ -1532,38 +1743,7 @@ export function attachRealtime(io, {
       // Server slash commands: same shared engine as rooms. New clients use
       // `server:command`; this keeps plaintext/older clients working.
       if (!e2ee && text.startsWith('/')) {
-        const outcome = executeCommand({
-          text,
-          scope: 'server',
-          lang: commandLanguage(payload.lang),
-          selfName: participant.name,
-          isStaff: servers.hasPermission(freshServer, deviceId, 'moderate_members'),
-          context: serverCommandContext(freshServer, deviceId)
-        });
-        if (!outcome) return safeAck(ack, { ok: false, error: 'empty-message' });
-        recordAudit({
-          type: 'command.used',
-          actor: participant.name,
-          detail: `/${outcome.name}${outcome.ok ? '' : ` (${outcome.error})`}`,
-          serverId: server.id
-        });
-        if (outcome.action === 'clear') {
-          return safeAck(ack, { ok: true, command: outcome.name, action: 'clear', text: outcome.text });
-        }
-        if (outcome.action === 'remind') {
-          scheduleReminder({ serverId: server.id, channelId, dueAt: outcome.remindAt, text: outcome.remindText, by: outcome.remindBy });
-        }
-        try {
-          const guardMessage = serverSystemMessage(channelId, outcome.text, outcome.playUrl ? { playUrl: outcome.playUrl } : {});
-          await servers.addMessage(server.id, channelId, guardMessage);
-          const roomChan = serverChannelFor(server.id);
-          io.to(roomChan).except(socket.id).emit('server:chat:message', servers.publicMessage(guardMessage, ''));
-          socket.emit('server:chat:message', servers.publicMessage(guardMessage, deviceId));
-          return safeAck(ack, { ok: true, id: guardMessage.id, command: outcome.name, text: outcome.text });
-        } catch (error) {
-          console.error('server:command failed', error);
-          return safeAck(ack, { ok: false, error: 'send-failed' });
-        }
+        return executeServerCommand({ text, lang: payload.lang, replyToId: payload.replyToId }, ack, freshServer, channelId);
       }
       const attachment = cleanServerAttachment(payload.attachment, server.id, channelId);
       if (freshServer.e2ee?.enabled) {
@@ -1581,15 +1761,7 @@ export function attachRealtime(io, {
           return safeAck(ack, { ok: false, error: 'send-failed' });
         }
         if (!source) return safeAck(ack, { ok: false, error: 'message-not-found' });
-        // A forwarded encrypted message carries its ciphertext on
-        // forwardedFrom, not on the wrapper message itself.
-        const sourceE2ee = cleanE2eeEnvelope(source.forwardedFrom?.e2ee || source.e2ee);
-        replyTo = {
-          messageId: source.id,
-          authorName: source.authorName,
-          text: sourceE2ee ? '' : String(source.forwardedFrom?.text ?? source.text).slice(0, 240),
-          ...(sourceE2ee ? { e2ee: sourceE2ee } : {})
-        };
+        replyTo = replyQuoteFrom(source);
       }
       if (!text && !e2ee && !attachment) return safeAck(ack, { ok: false, error: 'empty-message' });
       if (text.length > MAX_MESSAGE_LENGTH) return safeAck(ack, { ok: false, error: 'message-too-long' });
@@ -1679,40 +1851,7 @@ export function attachRealtime(io, {
       const channelId = String(payload.channelId || '');
       const channel = fresh.channels.find((c) => c.id === channelId && c.type === 'text');
       if (!channel) return safeAck(ack, { ok: false, error: 'channel-not-found' });
-      const text = String(payload.text ?? '').slice(0, 400);
-      if (!text.startsWith('/')) return safeAck(ack, { ok: false, error: 'not-a-command' });
-      const outcome = executeCommand({
-        text,
-        scope: 'server',
-        lang: commandLanguage(payload.lang),
-        selfName: participant.name,
-        isStaff: servers.hasPermission(fresh, deviceId, 'moderate_members'),
-        context: serverCommandContext(fresh, deviceId)
-      });
-      if (!outcome) return safeAck(ack, { ok: false, error: 'not-a-command' });
-      recordAudit({
-        type: 'command.used',
-        actor: participant.name,
-        detail: `/${outcome.name}${outcome.ok ? '' : ` (${outcome.error})`}`,
-        serverId: fresh.id
-      });
-      if (outcome.action === 'clear') {
-        return safeAck(ack, { ok: true, command: outcome.name, action: 'clear', text: outcome.text });
-      }
-      if (outcome.action === 'remind') {
-        scheduleReminder({ serverId: fresh.id, channelId, dueAt: outcome.remindAt, text: outcome.remindText, by: outcome.remindBy });
-      }
-      try {
-        const guardMessage = serverSystemMessage(channelId, outcome.text, outcome.playUrl ? { playUrl: outcome.playUrl } : {});
-        await servers.addMessage(fresh.id, channelId, guardMessage);
-        const roomChan = serverChannelFor(fresh.id);
-        io.to(roomChan).except(socket.id).emit('server:chat:message', servers.publicMessage(guardMessage, ''));
-        socket.emit('server:chat:message', servers.publicMessage(guardMessage, deviceId));
-        safeAck(ack, { ok: true, command: outcome.name, id: guardMessage.id, text: outcome.text });
-      } catch (error) {
-        console.error('server:command failed', error);
-        safeAck(ack, { ok: false, error: 'send-failed' });
-      }
+      return executeServerCommand(payload, ack, fresh, channelId);
     });
 
     socket.on('server:chat:forward', async (payload = {}, ack) => {
@@ -2088,6 +2227,7 @@ export function attachRealtime(io, {
         tempRooms.get(serverId)?.delete(roomId);
         if (!tempRooms.get(serverId)?.size) tempRooms.delete(serverId);
         for (const mid of members) {
+          try { sfu?.removePeer?.(tempChannelFor(serverId, roomId), mid); } catch { /* ignore */ }
           const target = io.sockets.sockets.get(mid);
           if (target && target.data.serverTempRoomId === roomId) {
             target.data.serverTempRoomId = null;
@@ -2135,6 +2275,7 @@ export function attachRealtime(io, {
         // M10: emit peer:left on the old channel on switch (was silent leave).
         if (serverMembership.voiceChannelId) {
           const oldId = serverMembership.voiceChannelId;
+          try { sfu?.removePeer?.(voiceChannelFor(fresh.id, oldId), socket.id); } catch { /* ignore */ }
           untrackVoice(fresh.id, oldId, socket.id);
           socket.to(voiceChannelFor(fresh.id, oldId)).emit('server:peer:left', { id: socket.id, name: serverMembership.participant.name });
           socket.leave(voiceChannelFor(fresh.id, oldId));
@@ -2239,6 +2380,217 @@ export function attachRealtime(io, {
       });
     });
 
+    /* -------- v15.3: mediasoup SFU signalling --------
+     * The client never names a scope: it is derived from this socket's
+     * room / voice-channel / temp-room membership, so a client cannot
+     * join, produce into, or consume from a scope it is not inside. */
+
+    function sfuError(error) {
+      const message = String(error?.message || '');
+      return message.startsWith('sfu-') ? message : 'sfu-failed';
+    }
+
+    socket.on('sfu:join', async (payload = {}, ack) => {
+      if (!allowRateFor(socket, 'sfuJoinRate', SFU_JOIN_RATE_MAX)) return safeAck(ack, { ok: false, error: 'rate-limited' });
+      if (!sfu) return safeAck(ack, { ok: false, error: 'sfu-unavailable' });
+      const scopeId = currentSfuScope();
+      if (!scopeId) return safeAck(ack, { ok: false, error: 'sfu-no-voice-scope' });
+      try {
+        const joined = await sfu.join(scopeId, socket.id);
+        if (!joined?.ok) return safeAck(ack, joined || { ok: false, error: 'sfu-unavailable' });
+        return safeAck(ack, { ok: true, scopeId, rtpCapabilities: joined.rtpCapabilities, peers: joined.peers || [] });
+      } catch (error) {
+        return safeAck(ack, { ok: false, error: sfuError(error) });
+      }
+    });
+
+    socket.on('sfu:create-transport', async (payload = {}, ack) => {
+      if (!allowRateFor(socket, 'sfuTransportRate', SFU_TRANSPORT_RATE_MAX)) return safeAck(ack, { ok: false, error: 'rate-limited' });
+      if (!sfu) return safeAck(ack, { ok: false, error: 'sfu-unavailable' });
+      const scopeId = currentSfuScope();
+      if (!scopeId) return safeAck(ack, { ok: false, error: 'sfu-no-voice-scope' });
+      const direction = payload.direction === 'send' ? 'send' : payload.direction === 'recv' ? 'recv' : '';
+      if (!direction) return safeAck(ack, { ok: false, error: 'sfu-invalid-direction' });
+      try {
+        const params = await sfu.createTransport(scopeId, socket.id, direction);
+        return safeAck(ack, { ok: true, ...params });
+      } catch (error) {
+        return safeAck(ack, { ok: false, error: sfuError(error) });
+      }
+    });
+
+    socket.on('sfu:connect-transport', async (payload = {}, ack) => {
+      if (!allowRateFor(socket, 'sfuTransportRate', SFU_TRANSPORT_RATE_MAX)) return safeAck(ack, { ok: false, error: 'rate-limited' });
+      if (!sfu) return safeAck(ack, { ok: false, error: 'sfu-unavailable' });
+      const scopeId = currentSfuScope();
+      if (!scopeId) return safeAck(ack, { ok: false, error: 'sfu-no-voice-scope' });
+      const direction = payload.direction === 'send' ? 'send' : payload.direction === 'recv' ? 'recv' : '';
+      if (!direction || !payload.dtlsParameters || typeof payload.dtlsParameters !== 'object') {
+        return safeAck(ack, { ok: false, error: 'sfu-invalid-transport' });
+      }
+      try {
+        const connected = await sfu.connectTransport(scopeId, socket.id, { direction, dtlsParameters: payload.dtlsParameters });
+        return safeAck(ack, connected || { ok: true });
+      } catch (error) {
+        return safeAck(ack, { ok: false, error: sfuError(error) });
+      }
+    });
+
+    socket.on('sfu:produce', async (payload = {}, ack) => {
+      if (!allowRateFor(socket, 'sfuProduceRate', SFU_PRODUCE_RATE_MAX)) return safeAck(ack, { ok: false, error: 'rate-limited' });
+      if (!sfu) return safeAck(ack, { ok: false, error: 'sfu-unavailable' });
+      const scopeId = currentSfuScope();
+      if (!scopeId) return safeAck(ack, { ok: false, error: 'sfu-no-voice-scope' });
+      try {
+        const producer = await sfu.produce(scopeId, socket.id, {
+          kind: String(payload.kind || ''),
+          rtpParameters: payload.rtpParameters,
+          appData: payload.appData
+        });
+        return safeAck(ack, { ok: true, id: producer.id, kind: producer.kind, appData: producer.appData || {} });
+      } catch (error) {
+        return safeAck(ack, { ok: false, error: sfuError(error) });
+      }
+    });
+
+    socket.on('sfu:consume', async (payload = {}, ack) => {
+      if (!allowRateFor(socket, 'sfuConsumeRate', SFU_CONSUME_RATE_MAX)) return safeAck(ack, { ok: false, error: 'rate-limited' });
+      if (!sfu) return safeAck(ack, { ok: false, error: 'sfu-unavailable' });
+      const scopeId = currentSfuScope();
+      if (!scopeId) return safeAck(ack, { ok: false, error: 'sfu-no-voice-scope' });
+      try {
+        const consumed = await sfu.consume(scopeId, socket.id, {
+          producerId: String(payload.producerId || ''),
+          rtpCapabilities: payload.rtpCapabilities
+        });
+        return safeAck(ack, { ok: true, params: consumed.params });
+      } catch (error) {
+        return safeAck(ack, { ok: false, error: sfuError(error) });
+      }
+    });
+
+    socket.on('sfu:resume-consumer', async (payload = {}, ack) => {
+      if (!allowRateFor(socket, 'sfuResumeRate', SFU_RESUME_RATE_MAX)) return safeAck(ack, { ok: false, error: 'rate-limited' });
+      if (!sfu) return safeAck(ack, { ok: false, error: 'sfu-unavailable' });
+      const scopeId = currentSfuScope();
+      if (!scopeId) return safeAck(ack, { ok: false, error: 'sfu-no-voice-scope' });
+      try {
+        const resumed = await sfu.resumeConsumer(scopeId, socket.id, String(payload.consumerId || ''));
+        return safeAck(ack, resumed || { ok: true });
+      } catch (error) {
+        return safeAck(ack, { ok: false, error: sfuError(error) });
+      }
+    });
+
+    socket.on('sfu:close-producer', (payload = {}, ack) => {
+      if (!allowRateFor(socket, 'sfuProduceRate', SFU_PRODUCE_RATE_MAX)) return safeAck(ack, { ok: false, error: 'rate-limited' });
+      if (!sfu) return safeAck(ack, { ok: false, error: 'sfu-unavailable' });
+      const scopeId = currentSfuScope();
+      if (!scopeId) return safeAck(ack, { ok: false, error: 'sfu-no-voice-scope' });
+      try {
+        const closed = sfu.closeProducer(scopeId, socket.id, String(payload.producerId || ''));
+        return safeAck(ack, { ok: true, closed: Boolean(closed) });
+      } catch (error) {
+        return safeAck(ack, { ok: false, error: sfuError(error) });
+      }
+    });
+
+    socket.on('sfu:leave', (payload = {}, ack) => {
+      try { sfu?.removePeerEverywhere?.(socket.id); } catch { /* ignore */ }
+      return safeAck(ack, { ok: true });
+    });
+
+    /* -------- v15.3: synchronized /play controls -------- */
+
+    function cleanPlayControl(payload = {}) {
+      const action = String(payload.action || '');
+      if (!PLAY_CONTROL_ACTIONS.has(action)) return null;
+      const position = Number(payload.position);
+      return {
+        action,
+        ...(Number.isFinite(position) ? { position: Math.max(0, Math.min(24 * 60 * 60, position)) } : {}),
+        ...(payload.id ? { id: String(payload.id).slice(0, 80) } : {}),
+        ...(payload.playStateId ? { playStateId: String(payload.playStateId).slice(0, 80) } : {})
+      };
+    }
+
+    socket.on('media:play:stop', (payload = {}, ack) => {
+      if (!membership) return safeAck(ack, { ok: false, error: 'not-in-room' });
+      if (!allowRateFor(socket, 'playControlRate', PLAY_CONTROL_RATE_MAX)) return safeAck(ack, { ok: false, error: 'rate-limited' });
+      const room = membership.room;
+      const stopped = stopPlayState(roomPlayStates, room.code, String(payload.id || payload.playStateId || ''));
+      if (stopped) io.to(channelFor(room.code)).emit('media:play:stop', { id: stopped.id, byName: membership.participant.name });
+      return safeAck(ack, { ok: true, stopped: Boolean(stopped), ...(stopped ? { id: stopped.id } : {}) });
+    });
+
+    socket.on('media:play:control', (payload = {}, ack) => {
+      if (!membership) return safeAck(ack, { ok: false, error: 'not-in-room' });
+      if (!allowRateFor(socket, 'playControlRate', PLAY_CONTROL_RATE_MAX)) return safeAck(ack, { ok: false, error: 'rate-limited' });
+      const room = membership.room;
+      const control = cleanPlayControl(payload);
+      if (!control) return safeAck(ack, { ok: false, error: 'invalid-control' });
+      const state = roomPlayStates.get(room.code);
+      if (!state) return safeAck(ack, { ok: false, error: 'not-playing' });
+      const wantedId = control.playStateId || control.id || '';
+      if (wantedId && wantedId !== state.id) return safeAck(ack, { ok: false, error: 'stale-play' });
+      const relay = { ...control, playStateId: state.id, id: state.id, byName: membership.participant.name, at: Date.now() };
+      io.to(channelFor(room.code)).emit('media:play:control', relay);
+      return safeAck(ack, { ok: true, control: relay });
+    });
+
+    socket.on('server:media:play:stop', (payload = {}, ack) => {
+      if (!servers || !serverMembership) return safeAck(ack, { ok: false, error: 'not-in-server' });
+      if (!allowRateFor(socket, 'playControlRate', PLAY_CONTROL_RATE_MAX)) return safeAck(ack, { ok: false, error: 'rate-limited' });
+      const fresh = servers.get(serverMembership.server.id);
+      if (!fresh) return safeAck(ack, { ok: false, error: 'server-not-found' });
+      serverMembership.server = fresh;
+      if (!servers.isMember(fresh, serverMembership.deviceId) || servers.isBanned(fresh, serverMembership.deviceId)) {
+        return safeAck(ack, { ok: false, error: 'not-member' });
+      }
+      const channelId = String(payload.channelId || '');
+      const channel = fresh.channels.find((c) => c.id === channelId && c.type === 'text');
+      if (!channel) return safeAck(ack, { ok: false, error: 'channel-not-found' });
+      const stopped = stopPlayState(serverPlayStates, `${fresh.id}:${channelId}`, String(payload.id || payload.playStateId || ''));
+      if (stopped) {
+        io.to(serverChannelFor(fresh.id)).emit('server:media:play:stop', {
+          id: stopped.id,
+          channelId,
+          byName: serverMembership.participant.name
+        });
+      }
+      return safeAck(ack, { ok: true, stopped: Boolean(stopped), channelId, ...(stopped ? { id: stopped.id } : {}) });
+    });
+
+    socket.on('server:media:play:control', (payload = {}, ack) => {
+      if (!servers || !serverMembership) return safeAck(ack, { ok: false, error: 'not-in-server' });
+      if (!allowRateFor(socket, 'playControlRate', PLAY_CONTROL_RATE_MAX)) return safeAck(ack, { ok: false, error: 'rate-limited' });
+      const fresh = servers.get(serverMembership.server.id);
+      if (!fresh) return safeAck(ack, { ok: false, error: 'server-not-found' });
+      serverMembership.server = fresh;
+      if (!servers.isMember(fresh, serverMembership.deviceId) || servers.isBanned(fresh, serverMembership.deviceId)) {
+        return safeAck(ack, { ok: false, error: 'not-member' });
+      }
+      const channelId = String(payload.channelId || '');
+      const channel = fresh.channels.find((c) => c.id === channelId && c.type === 'text');
+      if (!channel) return safeAck(ack, { ok: false, error: 'channel-not-found' });
+      const control = cleanPlayControl(payload);
+      if (!control) return safeAck(ack, { ok: false, error: 'invalid-control' });
+      const state = serverPlayStates.get(`${fresh.id}:${channelId}`);
+      if (!state) return safeAck(ack, { ok: false, error: 'not-playing' });
+      const wantedId = control.playStateId || control.id || '';
+      if (wantedId && wantedId !== state.id) return safeAck(ack, { ok: false, error: 'stale-play' });
+      const relay = {
+        ...control,
+        playStateId: state.id,
+        id: state.id,
+        channelId,
+        byName: serverMembership.participant.name,
+        at: Date.now()
+      };
+      io.to(serverChannelFor(fresh.id)).emit('server:media:play:control', relay);
+      return safeAck(ack, { ok: true, control: relay });
+    });
+
     // WebRTC signaling is relayed peer-to-peer. Each pair of participants uses
     // two "channels": media (mic + camera) and screen (screen share).
     // Works for standalone rooms AND server voice channels (separate systems,
@@ -2298,11 +2650,13 @@ export function attachRealtime(io, {
 
   return {
     reapVoice: reapVoiceChannels,
-    stop() {
+    sfu,
+    async stop() {
       if (reaperTimer) clearInterval(reaperTimer);
       reaperTimer = null;
       for (const timer of reminderTimers) clearTimeout(timer);
       reminderTimers.clear();
+      try { await sfu?.close?.(); } catch { /* ignore */ }
     }
   };
 }
