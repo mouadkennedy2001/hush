@@ -72,6 +72,10 @@ const ROUTER_CODECS = [
 ];
 
 export function sfuEnabledFromEnv(env = process.env) {
+  // mediasoup needs long-lived worker processes and inbound UDP on a public
+  // IP — none of which exist on Vercel. Auto-disable there so voice degrades
+  // to the WebRTC mesh instead of failing every sfu:join.
+  if (env.VERCEL && String(env.VERCEL) !== '0') return false;
   return String(env.HUSH_SFU || '').toLowerCase() !== 'off'
     && String(env.HUSH_SFU_ENABLED || '1') !== '0';
 }

@@ -133,6 +133,15 @@ $env:PORT = "8080"
 npm.cmd start
 ```
 
+### Deploy on Vercel (services)
+
+The repo ships a `vercel.json` in [Vercel Services](https://vercel.com/docs/services) mode: one public service, `app` (Express, root `.`, entrypoint `server.js`), with a catch-all rewrite to it. `server.js` is dual-mode: run directly it listens as before; imported by Vercel's Express runtime it default-exports a request handler instead (routing `/socket.io/*` to the HTTP server and everything else to the Express app). PING OP is **not** a separate service — it is a library imported in-process by `src/app.js` (its `ping:request` echo rides the app's own Socket.IO server), so there is no service binding to declare. Run `vercel dev` locally, or import the repo as a Vercel project.
+
+Two runtime accommodations are automatic when Vercel sets `VERCEL=1`:
+
+- The mediasoup SFU is disabled (`sfuEnabledFromEnv` returns false) because Vercel functions have no inbound UDP or long-lived worker processes; voice falls back to the WebRTC mesh.
+- `DATA_DIR`/`UPLOADS_DIR` default to `$TMPDIR/hush-data` and `$TMPDIR/hush-uploads` (the deployment filesystem is read-only except `/tmp`). That storage is ephemeral — use Supabase server storage (above) for anything durable, and prefer a long-lived host for full-fidelity rooms/SFU.
+
 ## How it works
 
 ```

@@ -1,4 +1,5 @@
 import http from 'node:http';
+import os from 'node:os';
 import path from 'node:path';
 import { randomUUID } from 'node:crypto';
 import { mkdirSync, promises as fs } from 'node:fs';
@@ -50,6 +51,23 @@ import { AuditLog } from './audit-log.js';
 import { voiceChannelTtlFromEnv, voiceReaperIntervalFromEnv } from './voice-reaper.js';
 
 const ROOT = path.resolve(path.dirname(fileURLToPath(import.meta.url)), '..');
+
+// On Vercel the deployment filesystem is read-only except /tmp, and function
+// instances are ephemeral: default data/uploads to /tmp there (explicit
+// DATA_DIR/UPLOADS_DIR always win). Locally they stay in ./data + ./uploads.
+export function onVercel(env = process.env) {
+  return Boolean(env.VERCEL && String(env.VERCEL) !== '0');
+}
+
+export function defaultDataDir(env = process.env) {
+  if (env.DATA_DIR) return env.DATA_DIR;
+  return onVercel(env) ? path.join(os.tmpdir(), 'hush-data') : path.join(ROOT, 'data');
+}
+
+export function defaultUploadsDir(env = process.env) {
+  if (env.UPLOADS_DIR) return env.UPLOADS_DIR;
+  return onVercel(env) ? path.join(os.tmpdir(), 'hush-uploads') : path.join(ROOT, 'uploads');
+}
 
 function rateLimiter({ windowMs, max, sweepMs = Math.max(windowMs * 4, 60_000) }) {
   const hits = new Map();
@@ -214,8 +232,8 @@ export async function createHushServer({
   port = Number(process.env.PORT) || 3000,
   host = process.env.HOST || '0.0.0.0',
   publicDir = path.join(ROOT, 'public'),
-  dataDir = process.env.DATA_DIR || path.join(ROOT, 'data'),
-  uploadsDir = process.env.UPLOADS_DIR || path.join(ROOT, 'uploads'),
+  dataDir = defaultDataDir(),
+  uploadsDir = defaultUploadsDir(),
   idleTtlMs,
   historyTtlMs,
   log = console,
