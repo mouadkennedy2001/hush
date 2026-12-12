@@ -55,6 +55,8 @@ import { attachCommandMenu } from './command-menu.js';
 import { initOnboarding } from './onboarding.js';
 import { initServerFailover } from './server-failover.js';
 import { initAppPrompt } from './app-prompt.js';
+import { initDesktopDownload } from './desktop-download.js';
+import { initAppUpdate } from './app-update.js';
 import { MediaPlaybackController } from './media-play.js';
 
 const $ = (selector, root = document) => root.querySelector(selector);
@@ -707,6 +709,8 @@ function bindEvents() {
   initOnboarding('room');
   initServerFailover();
   initAppPrompt(`hush://${window.location.pathname.slice(1)}${window.location.search}${window.location.hash}`);
+  initDesktopDownload();
+  initAppUpdate();
   els.roomReplyCancel?.addEventListener('click', clearReply);
 
   els.messageInput.addEventListener('input', handleDraftInput);
@@ -2844,16 +2848,30 @@ function findMessageNode(messageId) {
 function maybeNotifyMention(message) {
   try {
     if (!getSettings().notifications) return;
-    if (!('Notification' in window) || Notification.permission !== 'granted') return;
-    if (!document.hidden) return;
     const self = String(state.selfName || '').toLowerCase();
     const text = String(message?.text || '').toLowerCase();
     if (!self || !text.includes(`@${self}`)) return;
-    new Notification(`Hush — ${message.authorName || ''}`, {
-      body: String(message.text || '').slice(0, 140),
-      tag: `hush-mention-${message.id || Date.now()}`,
-      silent: !state.soundsOn
-    });
+    const title = `Hush — ${message.authorName || ''}`;
+    const body = String(message.text || '').slice(0, 140);
+    const browserNotify = () => {
+      if (!('Notification' in window) || Notification.permission !== 'granted') return;
+      if (!document.hidden) return;
+      new Notification(title, {
+        body,
+        tag: `hush-mention-${message.id || Date.now()}`,
+        silent: !state.soundsOn
+      });
+    };
+    // Inside the desktop app, prefer a native OS notification (works
+    // when the window is hidden in the tray or simply unfocused).
+    const invoke = window.__TAURI__?.core?.invoke;
+    const away = document.hidden || (typeof document.hasFocus === 'function' && !document.hasFocus());
+    if (typeof invoke === 'function' && away) {
+      invoke('notify_message', { title, body })
+        .catch(() => browserNotify());
+      return;
+    }
+    browserNotify();
   } catch {
     // Notifications are opt-in; never break chat.
   }

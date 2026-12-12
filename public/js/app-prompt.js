@@ -6,7 +6,11 @@
  * 1. A silent probe loads the hush:// deep link in a hidden iframe. If the
  *    operating system hands it to the Hush desktop app, this window loses
  *    focus / becomes hidden within a few seconds — that is the signal.
- * 2. Clicking any hush:// link on the page (e.g. the invite card's
+ * 2. When that silent probe fails (Chrome blocks protocol launches from
+ *    an iframe without a user gesture), we arm a one-shot retry on the
+ *    first pointer/key interaction: a real gesture makes the protocol
+ *    hand-off succeed, so detection works in gesture-gated browsers too.
+ * 3. Clicking any hush:// link on the page (e.g. the invite card's
  *    "Open in desktop app") is watched the same way, and a successful
  *    hand-off is remembered (`hush:appInstalledAt`), so future visits can
  *    show the suggestion immediately.
@@ -132,16 +136,30 @@ function armFocusDetection(onDetected, timeoutMs) {
   return () => finish(false);
 }
 
-function probe(deepLink, onDetected) {
+function probe(deepLink, onDetected, onFailed) {
   const iframe = document.createElement('iframe');
   iframe.setAttribute('aria-hidden', 'true');
   iframe.setAttribute('tabindex', '-1');
   iframe.style.cssText = 'position:fixed;width:0;height:0;border:0;opacity:0;pointer-events:none;left:-999px;top:-999px;';
+  let settled = false;
   const cancel = armFocusDetection(() => {
+    if (settled) return;
+    settled = true;
+    clearTimeout(failTimer);
     iframe.remove();
     onDetected();
   }, PROBE_TIMEOUT_MS);
-  iframe.addEventListener('error', () => cancel(), { once: true });
+  const fail = () => {
+    if (settled) return;
+    settled = true;
+    cancel();
+    iframe.remove();
+    if (typeof onFailed === 'function') onFailed();
+  };
+  // No focus hand-off before the deadline means "not detected this way"
+  // (unknown protocol, or a browser that silently blocked the launch).
+  const failTimer = setTimeout(() => fail(), PROBE_TIMEOUT_MS + 250);
+  iframe.addEventListener('error', () => fail(), { once: true });
   iframe.addEventListener('load', () => {
     // Some browsers fire load for handled protocols, error for unknown
     // ones; either way the blur watch above is the real detection, so we
@@ -153,6 +171,39 @@ function probe(deepLink, onDetected) {
   document.body.appendChild(iframe);
   // Never leave the hidden frame (or its watchers) behind.
   setTimeout(() => iframe.remove(), PROBE_TIMEOUT_MS + 500);
+}
+
+let interactionRetryArmed = false;
+
+/**
+ * Improved detection for gesture-gated browsers (Chrome/Edge/Brave block
+ * silent hush:// launches from an iframe). After the silent probe fails,
+ * arm a one-shot listener: the visitor's first click or key press counts
+ * as the user gesture browsers require, so we retry the probe once and
+ * the OS can hand off to the installed app (blur = detected).
+ */
+export function armInteractionRetry(deepLink, onDetected) {
+  if (interactionRetryArmed) return;
+  interactionRetryArmed = true;
+  function cleanup() {
+    document.removeEventListener('pointerdown', onInteract, true);
+    document.removeEventListener('keydown', onInteract, true);
+  }
+  function onInteract() {
+    cleanup();
+    probe(deepLink, () => {
+      rememberInstalled();
+      if (typeof onDetected === 'function') onDetected();
+    }, () => { interactionRetryArmed = false; });
+  }
+  document.addEventListener('pointerdown', onInteract, true);
+  document.addEventListener('keydown', onInteract, true);
+  // Stop listening after a minute of no interaction so a stale page
+  // cannot surprise the visitor much later.
+  setTimeout(() => {
+    cleanup();
+    interactionRetryArmed = false;
+  }, 60_000);
 }
 
 function el(tagName, className, text) {
@@ -251,5 +302,8 @@ export function initAppPrompt(deepLink) {
     showBanner(deepLink);
     return;
   }
-  probe(deepLink, () => showBanner(deepLink));
+  probe(deepLink, () => {
+    rememberInstalled();
+    showBanner(deepLink);
+  }, () => armInteractionRetry(deepLink, () => showBanner(deepLink)));
 }

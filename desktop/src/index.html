@@ -27,6 +27,16 @@
     </form>
 
     <p class="hint" id="link-hint" hidden></p>
+
+    <div class="update-check">
+      <button type="button" id="update-check-btn">Check for updates</button>
+      <button type="button" id="update-now-btn" hidden>Update now</button>
+      <p class="status" id="update-status" role="status" hidden></p>
+      <label class="autostart-row">
+        <input type="checkbox" id="autostart-toggle" />
+        <span id="autostart-label">Start Hush with your computer</span>
+      </label>
+    </div>
   </main>
   <script src="./main.js"></script>
 </body>

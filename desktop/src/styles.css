@@ -32,4 +32,14 @@ form button {
 }
 form button:hover { background: color-mix(in srgb, var(--sky) 30%, transparent); }
 .hint { color: var(--slate); font-size: 14.5px; line-height: 1.6; margin-top: 14px; }
+.update-check { margin-top: 22px; border-top: 1px solid var(--fog); padding-top: 16px; }
+.update-check button {
+  width: 100%; padding: 11px 24px; font-size: 15px; font-weight: 600;
+  border-radius: 8px; border: 1.5px solid var(--blue); color: var(--blue); background: transparent; cursor: pointer;
+}
+.update-check button:hover { background: color-mix(in srgb, var(--sky) 30%, transparent); }
+.update-check button[hidden] { display: none; }
+#update-now-btn { margin-top: 8px; background: var(--blue); color: #fff; }
+.autostart-row { display: flex; align-items: center; gap: 8px; margin-top: 14px; font-size: 14.5px; color: var(--slate); cursor: pointer; }
+.autostart-row input { width: 16px; height: 16px; accent-color: var(--blue); }
 code { background: color-mix(in srgb, var(--sky) 28%, transparent); padding: 1px 6px; border-radius: 6px; }
