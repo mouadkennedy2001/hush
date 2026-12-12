@@ -45,7 +45,29 @@ export const COMMAND_SUGGESTIONS = Object.freeze([
   { name: 'poll', aliases: ['vote'], usage: '/poll <q> | a | b', en: 'Post a numbered poll.', ar: 'انشر استطلاعًا مرقّمًا.' },
   { name: 'remind', aliases: ['reminder'], usage: '/remind <10m|2h|1d> <text>', en: 'Ask Hush Guard to remind everyone.', ar: 'اطلب تذكيرًا للجميع لاحقًا.' },
   { name: 'clear', aliases: ['cls'], usage: '/clear', en: 'Clear your own view only.', ar: 'امسح عرضك فقط.' },
-  { name: 'version', aliases: ['about'], usage: '/version', en: 'Show the Hush version.', ar: 'اعرض إصدار Hush.' }
+  { name: 'version', aliases: ['about'], usage: '/version', en: 'Show the Hush version.', ar: 'اعرض إصدار Hush.' },
+  { name: 'joke', aliases: ['funny'], usage: '/joke', en: 'Tell a random joke.', ar: 'احكِ نكتة عشوائية.' },
+  { name: 'quote', aliases: [], usage: '/quote', en: 'Share a random quote.', ar: 'شارك اقتباسًا عشوائيًا.' },
+  { name: 'calc', aliases: ['math'], usage: '/calc <2+3*4>', en: 'Calculate an expression.', ar: 'احسب تعبيرًا.' },
+  { name: 'afk', aliases: ['away'], usage: '/afk [reason]', en: 'Tell everyone you are away.', ar: 'أخبر الجميع أنك غائب.' },
+  { name: 'mood', aliases: ['feeling'], usage: '/mood <how you feel>', en: 'Share how you feel.', ar: 'شارك شعورك.' },
+  { name: 'now', aliases: ['datetime'], usage: '/now', en: 'Show the current date and time (UTC).', ar: 'اعرض التاريخ والوقت الحالي (UTC).' },
+  { name: 'mic', aliases: ['mute'], usage: '/mic', en: 'Toggle your microphone.', ar: 'شغّل/أوقف الميكروفون لديك.' },
+  { name: 'cam', aliases: ['camera', 'video'], usage: '/cam', en: 'Toggle your camera.', ar: 'شغّل/أوقف الكاميرا لديك.' },
+  { name: 'screen', aliases: ['share'], usage: '/screen', en: 'Start or stop sharing your screen.', ar: 'ابدأ/أوقف مشاركة شاشتك.' },
+  { name: 'hand', aliases: ['raise'], usage: '/hand', en: 'Raise or lower your hand.', ar: 'ارفع/أنزل يدك.' },
+  { name: 'deafen', aliases: ['deaf'], usage: '/deafen', en: 'Deafen or undeafen everyone for you.', ar: 'اكتم صوت الجميع لديك أو أعد تشغيله.' },
+  { name: 'focus', aliases: [], usage: '/focus', en: 'Toggle focus mode.', ar: 'فعّل/عطّل وضع التركيز.' },
+  { name: 'night', aliases: ['dark'], usage: '/night', en: 'Switch to the dark theme.', ar: 'بدّل إلى السمة الداكنة.' },
+  { name: 'day', aliases: ['light'], usage: '/day', en: 'Switch to the light theme.', ar: 'بدّل إلى السمة الفاتحة.' },
+  { name: 'large', aliases: ['bigtext'], usage: '/large', en: 'Use large text.', ar: 'استخدم خطًا كبيرًا.' },
+  { name: 'small', aliases: [], usage: '/small', en: 'Use small text.', ar: 'استخدم خطًا صغيرًا.' },
+  { name: 'lang', aliases: ['language'], usage: '/lang [ar|en]', en: 'Switch interface language.', ar: 'بدّل لغة الواجهة.' },
+  { name: 'pin', aliases: [], usage: '/pin (reply to a message first)', en: 'Pin the replied-to message.', ar: 'ثبّت الرسالة المُرَدّ عليها.' },
+  { name: 'unpin', aliases: [], usage: '/unpin', en: 'Remove the pinned message.', ar: 'أزل الرسالة المثبتة.' },
+  { name: 'search', aliases: ['grep'], usage: '/search <text>', en: 'Search the chat for text.', ar: 'ابحث في المحادثة عن نص.' },
+  { name: 'copy', aliases: ['clip'], usage: '/copy (reply to a message, or copies the last one)', en: 'Copy a message to your clipboard.', ar: 'انسخ رسالة إلى الحافظة.' },
+  { name: 'export', aliases: ['download'], usage: '/export', en: 'Download this chat as a text file.', ar: 'نزّل هذه المحادثة كملف نصي.' }
 ]);
 
 /** Autocomplete matches for a typed `/prefix` (no space typed yet). */
@@ -61,6 +83,84 @@ export function suggestCommands(prefix = '') {
 export function suggestionSummary(command, lang = 'en') {
   return String(lang).toLowerCase().startsWith('ar') ? command.ar : command.en;
 }
+const JOKES = Object.freeze([
+  'Why did the scarecrow win an award? Because he was outstanding in his field.',
+  'Why do programmers prefer dark mode? Because light attracts bugs.',
+  'What do you call a fish without eyes? A fsh.',
+  'Why did the bicycle fall over? It was two-tired.'
+]);
+const JOKES_AR = Object.freeze([
+  'لماذا ذهب الكمبيوتر إلى الطبيب؟ لأنه أصيب بفيروس!',
+  'ما هو الشيء الذي له أسنان ولا يعض؟ المشط.',
+  'ماذا قال القمر للأرض؟ أنت تنيرين حياتي.',
+  'ما الذي يمشي ويقف في نفس الوقت؟ الساعة.'
+]);
+const QUOTES = Object.freeze([
+  'The best way to predict the future is to create it. — Peter Drucker',
+  'Stay hungry, stay foolish. — Steve Jobs',
+  'What we think, we become. — Buddha'
+]);
+const QUOTES_AR = Object.freeze([
+  'أفضل طريقة للتنبؤ بالمستقبل هي صنعه. — بيتر دراكر',
+  'ابقَ جائعًا للمعرفة، وابقَ أحمقًا بما يكفي لتجرّب. — ستيف جوبز',
+  'ما نفكر فيه، نصبحه. — بوذا'
+]);
+
+/** Safe arithmetic evaluator for the local fallback (no eval). */
+export function evaluateExpression(input) {
+  const raw = String(input ?? '').trim()
+    .replace(/[٠-٩]/g, (d) => String('٠١٢٣٤٥٦٧٨٩'.indexOf(d)))
+    .replace(/×|x/gi, '*').replace(/÷/g, '/').replace(/,/g, '.');
+  if (!raw || raw.length > 120 || /[^0-9.+\-*/%() ]/.test(raw)) return null;
+  const tokens = [];
+  let i = 0;
+  while (i < raw.length) {
+    const ch = raw[i];
+    if (ch === ' ') { i += 1; continue; }
+    if (/[0-9.]/.test(ch)) {
+      let j = i; let dot = false;
+      while (j < raw.length && /[0-9.]/.test(raw[j])) {
+        if (raw[j] === '.') { if (dot) return null; dot = true; }
+        j += 1;
+      }
+      const value = Number(raw.slice(i, j));
+      if (!Number.isFinite(value)) return null;
+      tokens.push(value); i = j; continue;
+    }
+    tokens.push(ch); i += 1;
+  }
+  let pos = 0;
+  const peek = () => tokens[pos];
+  function expr() {
+    let v = term();
+    while (peek() === '+' || peek() === '-') { const op = tokens[pos++]; const r = term(); v = op === '+' ? v + r : v - r; }
+    return v;
+  }
+  function term() {
+    let v = factor();
+    while (peek() === '*' || peek() === '/' || peek() === '%') {
+      const op = tokens[pos++]; const r = factor();
+      if ((op === '/' || op === '%') && r === 0) throw new Error('div0');
+      v = op === '*' ? v * r : op === '/' ? v / r : v % r;
+    }
+    return v;
+  }
+  function factor() {
+    const tok = tokens[pos];
+    if (tok === undefined) throw new Error('eof');
+    if (tok === '-') { pos += 1; return -factor(); }
+    if (tok === '+') { pos += 1; return factor(); }
+    if (tok === '(') { pos += 1; const v = expr(); if (tokens[pos++] !== ')') throw new Error('paren'); return v; }
+    if (typeof tok === 'number') { pos += 1; return tok; }
+    throw new Error('token');
+  }
+  try {
+    const value = expr();
+    if (pos !== tokens.length || !Number.isFinite(value) || Math.abs(value) > 1e15) return null;
+    return Math.round(value * 1e6) / 1e6;
+  } catch { return null; }
+}
+
 const UNSAFE = /[\u0000-\u001f\u007f\u200b-\u200f\u202a-\u202e\u2066-\u2069\ufeff]/g;
 
 function pick(lang, en, ar) {
@@ -131,6 +231,35 @@ export function handleLocalCommand({
   if (name_ === 'shrug') {
     return { handled: true, text: [clean(argument, 260), '¯\\_(ツ)_/¯'].filter(Boolean).join(' ') };
   }
+  if (name_ === 'joke') {
+    const pool = pick(lang, JOKES, JOKES_AR);
+    return { handled: true, text: pool[Math.floor(Math.random() * pool.length)] };
+  }
+  if (name_ === 'quote') {
+    const pool = pick(lang, QUOTES, QUOTES_AR);
+    return { handled: true, text: pool[Math.floor(Math.random() * pool.length)] };
+  }
+  if (name_ === 'calc') {
+    const value = evaluateExpression(argument);
+    if (value === null) {
+      return show(pick(lang, 'Usage: /calc <expression> — e.g. /calc 2+3*4', 'الاستخدام: /calc <تعبير> — مثال: /calc 2+3*4'));
+    }
+    return { handled: true, text: `${clean(argument, 120)} = ${value}` };
+  }
+  if (name_ === 'afk') {
+    const who = clean(selfName, 32) || 'Guest';
+    const reason = clean(argument, 160);
+    return { handled: true, text: pick(lang, `${who} is AFK${reason ? `: ${reason}` : '.'}`, `${who} غائب${reason ? `: ${reason}` : '.'}`) };
+  }
+  if (name_ === 'mood') {
+    if (!argument) return show(pick(lang, 'Usage: /mood <how you feel>', 'الاستخدام: /mood <شعورك>'));
+    const who = clean(selfName, 32) || 'Guest';
+    return { handled: true, text: pick(lang, `${who} is feeling ${clean(argument, 120)}.`, `${who} يشعر بـ${clean(argument, 120)}`) };
+  }
+  if (name_ === 'now') {
+    const stamp = new Date().toISOString().replace('T', ' ').slice(0, 19);
+    return { handled: true, text: pick(lang, `Now (UTC): ${stamp}`, `الآن (UTC): ${stamp}`) };
+  }
   if (localOnly) {
     // The server sees ciphertext only. Explain instead of silently sending a
     // message that looks like a broken command to everyone.
@@ -150,5 +279,6 @@ export default {
   suggestionSummary,
   parseLocalCommand,
   localCommandHelp,
-  handleLocalCommand
+  handleLocalCommand,
+  evaluateExpression
 };

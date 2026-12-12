@@ -48,6 +48,9 @@ import { handleLocalCommand } from './chat-commands.js';
 import { createTextAttachmentPreview } from './attachment-preview.js';
 import { attachCommandAutocomplete } from './command-autocomplete.js';
 import { mountCommandFx } from './command-fx.js';
+import { parseClientActionCommand, applyClientCommandAction } from './command-actions.js';
+import { attachCommandMenu } from './command-menu.js';
+import { initOnboarding } from './onboarding.js';
 import { MediaPlaybackController } from './media-play.js';
 
 const $ = (s, r = document) => r.querySelector(s);
@@ -415,6 +418,17 @@ function bindEvents() {
   els.addChannelForm?.addEventListener('submit', (e) => { e.preventDefault(); addChannel(); });
   els.composer.addEventListener('submit', (e) => { e.preventDefault(); sendFromComposer(); });
   attachCommandAutocomplete({ input: els.messageInput, menu: els.commandMenu, getLang: () => locale() });
+  attachCommandMenu({
+    button: $('#commands-btn'),
+    input: els.messageInput,
+    onPick: (command, immediate) => {
+      els.messageInput.value = immediate ? `/${command.name}` : `/${command.name} `;
+      els.messageInput.focus();
+      els.messageInput.dispatchEvent(new Event('input', { bubbles: true }));
+      if (immediate) els.composer?.requestSubmit?.();
+    }
+  });
+  initOnboarding('server');
   els.replyCancel?.addEventListener('click', clearReply);
   els.messageInput.addEventListener('keydown', (e) => {
     if (e.key === 'Enter' && !e.shiftKey && !e.isComposing) { e.preventDefault(); sendFromComposer(); }
@@ -2108,6 +2122,37 @@ function handleMessagesClick(event) {
   }
 }
 
+/** Page effects for device-local slash commands (see command-actions.js). */
+function serverCommandActionDeps() {
+  return {
+    toggleMic: () => toggleMic(),
+    toggleCamera: () => toggleCamera(),
+    toggleScreen: () => toggleScreen(),
+    toggleDeafen: () => toggleDeafen(),
+    // Servers have no hand-raise / focus / pin UI yet: those deps stay
+    // undefined so the commands answer with a friendly "not here" notice.
+    getCopyText: () => state.replyTo?.text
+      || [...(state.messages || [])].reverse().find((message) => message.text)?.text
+      || '',
+    exportTranscript: () => {
+      const lines = (state.messages || []).map((message) => {
+        const when = message.createdAt ? new Date(message.createdAt).toISOString() : '';
+        const body = message.text || (message.attachment ? `[${message.attachment.name || 'file'}]` : '');
+        return `${when} ${message.authorName || ''}: ${body}`.trim();
+      }).filter(Boolean);
+      const blob = new Blob([lines.join('\n')], { type: 'text/plain;charset=utf-8' });
+      const url = URL.createObjectURL(blob);
+      const link = document.createElement('a');
+      link.href = url;
+      link.download = 'hush-chat.txt';
+      document.body.append(link);
+      link.click();
+      link.remove();
+      setTimeout(() => URL.revokeObjectURL(url), 4000);
+    }
+  };
+}
+
 async function sendFromComposer() {
   let text = els.messageInput.value.replace(/\s+$/g, '');
   if (!text.trim()) { els.messageInput.focus(); return; }
@@ -2123,6 +2168,19 @@ async function sendFromComposer() {
       els.messageInput.value = '';
       try { sessionStorage.removeItem(draftKey()); } catch { /* ignore */ }
       autosize();
+      return;
+    }
+    // Device-local commands (mic/cam/theme/copy/export…) run right here.
+    const localAction = parseClientActionCommand(text);
+    if (localAction) {
+      stopTyping();
+      clearReply();
+      const outcome = await applyClientCommandAction(localAction.action, serverCommandActionDeps());
+      toast(outcome.message, outcome.ok ? 'info' : 'error', 3600);
+      els.messageInput.value = '';
+      try { sessionStorage.removeItem(draftKey()); } catch { /* ignore */ }
+      autosize();
+      els.messageInput.focus();
       return;
     }
     // Full command catalog runs on the server (works with E2EE because only
@@ -2142,6 +2200,10 @@ async function sendFromComposer() {
     } catch { /* fall through to the local helper */ }
     if (commandResponse?.ok) {
       clearReply();
+      if (commandResponse.clientAction) {
+        const outcome = await applyClientCommandAction(commandResponse.clientAction, serverCommandActionDeps());
+        toast(outcome.message, outcome.ok ? 'info' : 'error', 3600);
+      }
       els.messageInput.focus();
       return;
     }

@@ -1,0 +1,33 @@
+<!doctype html>
+<html lang="en" dir="auto">
+<head>
+  <meta charset="utf-8" />
+  <meta name="viewport" content="width=device-width, initial-scale=1" />
+  <title>Hush</title>
+  <link rel="stylesheet" href="./styles.css" />
+</head>
+<body>
+  <main class="shell">
+    <div class="brand" aria-hidden="true">
+      <svg viewBox="0 0 28 28"><path d="M4 6.5A3.5 3.5 0 0 1 7.5 3h13A3.5 3.5 0 0 1 24 6.5v9a3.5 3.5 0 0 1-3.5 3.5H13l-5.5 4v-4H7.5A3.5 3.5 0 0 1 4 15.5v-9Z" fill="#2c6bed"/><circle cx="9.5" cy="11.5" r="1.5" fill="#fff"/><circle cx="14" cy="11.5" r="1.5" fill="#fff"/><circle cx="18.5" cy="11.5" r="1.5" fill="#fff"/></svg>
+      <span>Hush</span>
+    </div>
+
+    <h1 id="title">Opening Hush…</h1>
+    <p class="status" id="status" role="status">…</p>
+
+    <form id="server-form" hidden>
+      <label for="server-input" id="server-label">Your Hush server address</label>
+      <input id="server-input" type="url" inputmode="url" placeholder="http://localhost:3000" dir="ltr" />
+      <button type="submit" id="server-submit">Connect</button>
+      <p class="hint" id="hint">
+        Run Hush on this computer with <code dir="ltr">npm start</code>, or point the app
+        at any Hush server you trust (for example your own deployment).
+      </p>
+    </form>
+
+    <p class="hint" id="link-hint" hidden></p>
+  </main>
+  <script src="./main.js"></script>
+</body>
+</html>

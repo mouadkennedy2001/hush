@@ -41,15 +41,17 @@ test('v15.2 command parser accepts names/aliases and rejects plain text', () => 
 });
 
 test('v15.2 catalog is bilingual, scoped, and complete', () => {
-  assert.equal(COMMAND_VERSION, '1.2.0');
+  assert.equal(COMMAND_VERSION, '1.3.0'); // bumped in v15.4 (22 new commands)
   assert.ok(COMMANDS.length >= 19);
   for (const command of COMMANDS) {
     assert.ok(command.usage.startsWith('/'), `${command.name} has usage`);
     assert.ok(command.summaryEn && command.summaryAr, `${command.name} is bilingual`);
-    assert.ok(command.scope.includes('room') && command.scope.includes('server'));
+    assert.ok(command.scope.includes('room'), `${command.name} works in rooms`);
   }
   assert.equal(commandsForScope('room').length, COMMANDS.length);
-  assert.equal(commandsForScope('server').length, COMMANDS.length);
+  // v15.4: pin/unpin are room-only (the server UI has no pinning).
+  assert.ok(commandsForScope('server').length < COMMANDS.length);
+  assert.ok(!commandsForScope('server').some((c) => c.name === 'pin'));
 });
 
 test('v15.2 /help lists commands and focuses one command in both languages', () => {

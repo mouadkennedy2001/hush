@@ -15,7 +15,7 @@
  *   the audited admin buttons. Chat commands are safe, reversible actions.
  */
 
-export const COMMAND_VERSION = '1.2.0';
+export const COMMAND_VERSION = '1.3.0';
 export const MAX_COMMAND_TEXT = 1800;
 export const MAX_REMIND_MS = 24 * 60 * 60 * 1000;
 export const MIN_REMIND_MS = 10_000;
@@ -31,6 +31,133 @@ const EIGHT_BALL_AR = Object.freeze([
   'اسألني لاحقًا.', 'لا أستطيع التوقع الآن.', 'ركّز واسألني مرة أخرى.', 'لا تعتمد على ذلك.',
   'جوابي لا.', 'النتيجة غير جيدة.', 'مشكوك فيه جدًا.'
 ]);
+
+const JOKES = Object.freeze([
+  'Why did the scarecrow win an award? Because he was outstanding in his field.',
+  'I told my computer I needed a break, and now it will not stop sending me Kit Kat ads.',
+  'What do you call a fish without eyes? A fsh.',
+  'Why do programmers prefer dark mode? Because light attracts bugs.',
+  'What did the ocean say to the beach? Nothing, it just waved.',
+  'Why did the bicycle fall over? It was two-tired.',
+  'What do you call cheese that is not yours? Nacho cheese.',
+  'How does a penguin build its house? Igloos it together.'
+]);
+
+const JOKES_AR = Object.freeze([
+  'لماذا ذهب الكمبيوتر إلى الطبيب؟ لأنه أصيب بفيروس!',
+  'ما هو الشيء الذي له أسنان ولا يعض؟ المشط.',
+  'ماذا يفعل النمر عندما يريد الاختباء؟ يرتدي ملابس مخططة... إنه مخطط بارع!',
+  'ماذا قال القمر للأرض؟ أنت تنيرين حياتي.',
+  'لماذا الخفاش دائمًا في عجلة؟ لأنه يطير!',
+  'ما الذي يمشي ويقف في نفس الوقت؟ الساعة.',
+  'لماذا أخذ الكتاب إلى المستشفى؟ لأنه كان «مجلدًا» وبحاجة لعملية!',
+  'ما الفرق بين الصباح والمساء؟ الأول يأتي بالخير والثاني بالليل.'
+]);
+
+const QUOTES = Object.freeze([
+  'The best way to predict the future is to create it. — Peter Drucker',
+  'Simplicity is the soul of efficiency. — Austin Freeman',
+  'Stay hungry, stay foolish. — Steve Jobs',
+  'What we think, we become. — Buddha',
+  'The only way to do great work is to love what you do. — Steve Jobs',
+  'Small steps every day beat perfect plans someday.'
+]);
+
+const QUOTES_AR = Object.freeze([
+  'أفضل طريقة للتنبؤ بالمستقبل هي صنعه. — بيتر دراكر',
+  'البساطة هي روح الكفاءة. — أوستن فريمان',
+  'ابقَ جائعًا للمعرفة، وابقَ أحمقًا بما يكفي لتجرّب. — ستيف جوبز',
+  'ما نفكر فيه، نصبحه. — بوذا',
+  'الطريقة الوحيدة للعمل العظيم هي أن تحب ما تفعله. — ستيف جوبز',
+  'خطوات صغيرة كل يوم خير من خطط مثالية لا تأتي أبدًا.'
+]);
+
+/** Normalize Arabic-Indic digits and × ÷ symbols, then tokenize. */
+function tokenizeCalc(input) {
+  const normalized = String(input)
+    .replace(/[٠-٩]/g, (d) => String('٠١٢٣٤٥٦٧٨٩'.indexOf(d)))
+    .replace(/[۰-۹]/g, (d) => String('۰۱۲۳۴۵۶۷۸۹'.indexOf(d)))
+    .replace(/×|x/gi, '*')
+    .replace(/÷/g, '/')
+    .replace(/,/g, '.');
+  const tokens = [];
+  let i = 0;
+  while (i < normalized.length) {
+    const ch = normalized[i];
+    if (ch === ' ') { i += 1; continue; }
+    if (/[0-9.]/.test(ch)) {
+      let j = i;
+      let seenDot = false;
+      while (j < normalized.length && /[0-9.]/.test(normalized[j])) {
+        if (normalized[j] === '.') { if (seenDot) return null; seenDot = true; }
+        j += 1;
+      }
+      const value = Number(normalized.slice(i, j));
+      if (!Number.isFinite(value)) return null;
+      tokens.push({ type: 'num', value });
+      i = j;
+      continue;
+    }
+    if ('+-*/%()'.includes(ch)) { tokens.push({ type: ch }); i += 1; continue; }
+    return null;
+  }
+  return tokens;
+}
+
+/**
+ * Evaluate a basic arithmetic expression (+ - * / % parentheses, unary
+ * minus) without eval. Returns a rounded number or null when invalid,
+ * dividing by zero, or out of a sane magnitude.
+ */
+export function evaluateExpression(input) {
+  const raw = String(input ?? '').trim();
+  if (!raw || raw.length > 120) return null;
+  const tokens = tokenizeCalc(raw);
+  if (!tokens || !tokens.length) return null;
+  let pos = 0;
+  const peek = () => tokens[pos];
+  function parseExpr() {
+    let value = parseTerm();
+    while (peek() && (peek().type === '+' || peek().type === '-')) {
+      const op = tokens[pos++].type;
+      const rhs = parseTerm();
+      value = op === '+' ? value + rhs : value - rhs;
+    }
+    return value;
+  }
+  function parseTerm() {
+    let value = parseFactor();
+    while (peek() && (peek().type === '*' || peek().type === '/' || peek().type === '%')) {
+      const op = tokens[pos++].type;
+      const rhs = parseFactor();
+      if ((op === '/' || op === '%') && rhs === 0) throw new Error('div0');
+      value = op === '*' ? value * rhs : op === '/' ? value / rhs : value % rhs;
+    }
+    return value;
+  }
+  function parseFactor() {
+    const token = peek();
+    if (!token) throw new Error('eof');
+    if (token.type === '-') { pos += 1; return -parseFactor(); }
+    if (token.type === '+') { pos += 1; return parseFactor(); }
+    if (token.type === '(') {
+      pos += 1;
+      const value = parseExpr();
+      if (!peek() || peek().type !== ')') throw new Error('paren');
+      pos += 1;
+      return value;
+    }
+    if (token.type === 'num') { pos += 1; return token.value; }
+    throw new Error('token');
+  }
+  try {
+    const value = parseExpr();
+    if (pos !== tokens.length || !Number.isFinite(value) || Math.abs(value) > 1e15) return null;
+    return Math.round(value * 1e6) / 1e6;
+  } catch {
+    return null;
+  }
+}
 
 const CATALOG = Object.freeze([
   {
@@ -146,6 +273,138 @@ const CATALOG = Object.freeze([
     usage: '/version',
     summaryEn: 'Show the Hush version.',
     summaryAr: 'اعرض إصدار Hush.'
+  },
+  {
+    name: 'joke', aliases: ['funny'], scope: ['room', 'server'],
+    usage: '/joke',
+    summaryEn: 'Tell a random joke.',
+    summaryAr: 'احكِ نكتة عشوائية.'
+  },
+  {
+    name: 'quote', aliases: [], scope: ['room', 'server'],
+    usage: '/quote',
+    summaryEn: 'Share a random quote.',
+    summaryAr: 'شارك اقتباسًا عشوائيًا.'
+  },
+  {
+    name: 'calc', aliases: ['math'], scope: ['room', 'server'],
+    usage: '/calc <2+3*4>',
+    summaryEn: 'Calculate an expression ( + - * / % and parentheses ).',
+    summaryAr: 'احسب تعبيرًا (+ - * / % وأقواس).'
+  },
+  {
+    name: 'afk', aliases: ['away'], scope: ['room', 'server'],
+    usage: '/afk [reason]',
+    summaryEn: 'Tell everyone you are away.',
+    summaryAr: 'أخبر الجميع أنك غائب.'
+  },
+  {
+    name: 'mood', aliases: ['feeling'], scope: ['room', 'server'],
+    usage: '/mood <how you feel>',
+    summaryEn: 'Share how you feel.',
+    summaryAr: 'شارك شعورك.'
+  },
+  {
+    name: 'now', aliases: ['datetime'], scope: ['room', 'server'],
+    usage: '/now',
+    summaryEn: 'Show the current date and time (UTC).',
+    summaryAr: 'اعرض التاريخ والوقت الحالي (UTC).'
+  },
+  {
+    name: 'mic', aliases: ['mute'], scope: ['room', 'server'],
+    usage: '/mic',
+    summaryEn: 'Toggle your microphone.',
+    summaryAr: 'شغّل/أوقف الميكروفون لديك.'
+  },
+  {
+    name: 'cam', aliases: ['camera', 'video'], scope: ['room', 'server'],
+    usage: '/cam',
+    summaryEn: 'Toggle your camera.',
+    summaryAr: 'شغّل/أوقف الكاميرا لديك.'
+  },
+  {
+    name: 'screen', aliases: ['share'], scope: ['room', 'server'],
+    usage: '/screen',
+    summaryEn: 'Start or stop sharing your screen.',
+    summaryAr: 'ابدأ/أوقف مشاركة شاشتك.'
+  },
+  {
+    name: 'hand', aliases: ['raise'], scope: ['room', 'server'],
+    usage: '/hand',
+    summaryEn: 'Raise or lower your hand.',
+    summaryAr: 'ارفع/أنزل يدك.'
+  },
+  {
+    name: 'deafen', aliases: ['deaf'], scope: ['room', 'server'],
+    usage: '/deafen',
+    summaryEn: 'Deafen (mute everyone for you) or undeafen.',
+    summaryAr: 'اكتم صوت الجميع لديك أو أعد تشغيله.'
+  },
+  {
+    name: 'focus', aliases: [], scope: ['room', 'server'],
+    usage: '/focus',
+    summaryEn: 'Toggle focus mode (bigger stage, less chrome).',
+    summaryAr: 'فعّل/عطّل وضع التركيز (شاشة أكبر).'
+  },
+  {
+    name: 'night', aliases: ['dark'], scope: ['room', 'server'],
+    usage: '/night',
+    summaryEn: 'Switch to the dark theme.',
+    summaryAr: 'بدّل إلى السمة الداكنة.'
+  },
+  {
+    name: 'day', aliases: ['light'], scope: ['room', 'server'],
+    usage: '/day',
+    summaryEn: 'Switch to the light theme.',
+    summaryAr: 'بدّل إلى السمة الفاتحة.'
+  },
+  {
+    name: 'large', aliases: ['bigtext'], scope: ['room', 'server'],
+    usage: '/large',
+    summaryEn: 'Use large text.',
+    summaryAr: 'استخدم خطًا كبيرًا.'
+  },
+  {
+    name: 'small', aliases: [], scope: ['room', 'server'],
+    usage: '/small',
+    summaryEn: 'Use small text.',
+    summaryAr: 'استخدم خطًا صغيرًا.'
+  },
+  {
+    name: 'lang', aliases: ['language'], scope: ['room', 'server'],
+    usage: '/lang [ar|en]',
+    summaryEn: 'Switch the interface language (ar/en, or toggle).',
+    summaryAr: 'بدّل لغة الواجهة (ar/en أو تبديل).'
+  },
+  {
+    name: 'pin', aliases: [], scope: ['room'],
+    usage: '/pin (reply to a message first)',
+    summaryEn: 'Pin the replied-to message (host).',
+    summaryAr: 'ثبّت الرسالة المُرَدّ عليها (للمضيف).'
+  },
+  {
+    name: 'unpin', aliases: [], scope: ['room'],
+    usage: '/unpin',
+    summaryEn: 'Remove the pinned message.',
+    summaryAr: 'أزل الرسالة المثبتة.'
+  },
+  {
+    name: 'search', aliases: ['grep'], scope: ['room', 'server'],
+    usage: '/search <text>',
+    summaryEn: 'Search the chat for text.',
+    summaryAr: 'ابحث في المحادثة عن نص.'
+  },
+  {
+    name: 'copy', aliases: ['clip'], scope: ['room', 'server'],
+    usage: '/copy (reply to a message, or copies the last one)',
+    summaryEn: 'Copy a message to your clipboard.',
+    summaryAr: 'انسخ رسالة إلى الحافظة.'
+  },
+  {
+    name: 'export', aliases: ['download'], scope: ['room', 'server'],
+    usage: '/export',
+    summaryEn: 'Download this chat as a text file.',
+    summaryAr: 'نزّل هذه المحادثة كملف نصي.'
   }
 ]);
 
@@ -595,6 +854,141 @@ export function executeCommand({
       const version = cleanInline(context.version || '', 32) || 'unknown';
       return result('version', `Hush v${version} — commands v${COMMAND_VERSION}, PING OP v${cleanInline(context.pingVersion || '1.6.0', 16)}`);
     }
+    case 'joke': {
+      const pool = String(lang).toLowerCase().startsWith('ar') ? JOKES_AR : JOKES;
+      return result('joke', pool[Math.floor(random() * pool.length)] || pool[0]);
+    }
+    case 'quote': {
+      const pool = String(lang).toLowerCase().startsWith('ar') ? QUOTES_AR : QUOTES;
+      return result('quote', pool[Math.floor(random() * pool.length)] || pool[0]);
+    }
+    case 'calc': {
+      const value = evaluateExpression(argument);
+      if (value === null) {
+        return failure('calc', 'usage', pick(lang,
+          'Usage: /calc <expression> — e.g. /calc 2+3*4 or /calc (10-2)/4',
+          'الاستخدام: /calc <تعبير> — مثال: /calc 2+3*4 أو /calc (10-2)/4'
+        ));
+      }
+      return result('calc', pick(lang,
+        `${cleanInline(argument, 120)} = ${value}`,
+        `${cleanInline(argument, 120)} = ${value}`
+      ));
+    }
+    case 'afk': {
+      const who = cleanInline(selfName, 32) || 'Guest';
+      const reason = cleanInline(argument, 160);
+      return result('afk', pick(lang,
+        `${who} is AFK${reason ? `: ${reason}` : '.'}`,
+        `${who} غائب${reason ? `: ${reason}` : '.'}`
+      ));
+    }
+    case 'mood': {
+      if (!argument) {
+        return failure('mood', 'usage', pick(lang,
+          'Usage: /mood <how you feel> — e.g. /mood happy',
+          'الاستخدام: /mood <شعورك> — مثال: /mood سعيد'
+        ));
+      }
+      const who = cleanInline(selfName, 32) || 'Guest';
+      return result('mood', pick(lang,
+        `${who} is feeling ${cleanInline(argument, 120)}.`,
+        `${who} يشعر بـ${cleanInline(argument, 120)}.`
+      ));
+    }
+    case 'now':
+      return result('now', pick(lang,
+        `Now (UTC): ${new Date().toISOString().replace('T', ' ').slice(0, 19)}`,
+        `الآن (UTC): ${new Date().toISOString().replace('T', ' ').slice(0, 19)}`
+      ));
+    case 'mic':
+    case 'cam':
+    case 'screen':
+    case 'hand':
+    case 'deafen':
+    case 'focus': {
+      const labels = {
+        mic: ['Microphone toggled.', 'تم تبديل الميكروفون.'],
+        cam: ['Camera toggled.', 'تم تبديل الكاميرا.'],
+        screen: ['Screen sharing toggled.', 'تم تبديل مشاركة الشاشة.'],
+        hand: ['Hand toggled.', 'تم تبديل رفع اليد.'],
+        deafen: ['Deafen toggled.', 'تم تبديل كتم السماعات.'],
+        focus: ['Focus mode toggled.', 'تم تبديل وضع التركيز.']
+      };
+      const [en, ar] = labels[command.name];
+      return result(command.name, pick(lang, en, ar), {
+        action: command.name,
+        clientAction: { name: command.name }
+      });
+    }
+    case 'night':
+      return result('night', pick(lang, 'Dark theme on.', 'السمة الداكنة مفعّلة.'), {
+        action: 'theme',
+        clientAction: { name: 'theme', value: 'dark' }
+      });
+    case 'day':
+      return result('day', pick(lang, 'Light theme on.', 'السمة الفاتحة مفعّلة.'), {
+        action: 'theme',
+        clientAction: { name: 'theme', value: 'light' }
+      });
+    case 'large':
+      return result('large', pick(lang, 'Large text on.', 'الخط الكبير مفعّل.'), {
+        action: 'fontsize',
+        clientAction: { name: 'fontsize', value: 'large' }
+      });
+    case 'small':
+      return result('small', pick(lang, 'Small text on.', 'الخط الصغير مفعّل.'), {
+        action: 'fontsize',
+        clientAction: { name: 'fontsize', value: 'small' }
+      });
+    case 'lang': {
+      const wanted = cleanInline(argument, 24).toLowerCase();
+      const value = wanted.startsWith('ar') || wanted.includes('عرب')
+        ? 'ar'
+        : (wanted.startsWith('en') || wanted.includes('eng') ? 'en' : 'toggle');
+      return result('lang', pick(lang, 'Interface language updated.', 'تم تحديث لغة الواجهة.'), {
+        action: 'lang',
+        clientAction: { name: 'lang', value }
+      });
+    }
+    case 'pin': {
+      // Message ids are server-generated tokens; keep only id-safe characters
+      // so a crafted value can never inject markup into clients.
+      const messageId = cleanInline(context.replyMessageId || '', 64).replace(/[^A-Za-z0-9_-]/g, '');
+      if (!messageId) {
+        return failure('pin', 'usage', pick(lang,
+          'Reply to a message first, then use /pin.',
+          'رد على رسالة أولًا ثم استخدم /pin.'
+        ));
+      }
+      return result('pin', pick(lang, 'Message pinned.', 'تم تثبيت الرسالة.'), {
+        action: 'pin',
+        clientAction: { name: 'pin', messageId }
+      });
+    }
+    case 'unpin':
+      return result('unpin', pick(lang, 'Pinned message removed.', 'أُزيلت الرسالة المثبتة.'), {
+        action: 'unpin',
+        clientAction: { name: 'unpin' }
+      });
+    case 'search':
+      return result('search', pick(lang,
+        argument ? `Searching for "${cleanInline(argument, 120)}".` : 'Chat search opened.',
+        argument ? `جارٍ البحث عن "${cleanInline(argument, 120)}".` : 'فُتح بحث المحادثة.'
+      ), {
+        action: 'search',
+        clientAction: { name: 'search', query: cleanInline(argument, 120) }
+      });
+    case 'copy':
+      return result('copy', pick(lang, 'Copied to your clipboard.', 'نُسخ إلى حافظتك.'), {
+        action: 'copy',
+        clientAction: { name: 'copy', text: cleanInline(context.replyText || '', 1800) }
+      });
+    case 'export':
+      return result('export', pick(lang, 'Chat export started.', 'بدأ تصدير المحادثة.'), {
+        action: 'export',
+        clientAction: { name: 'export' }
+      });
     default:
       return failure(command.name, 'unknown', pick(lang, 'Unknown command.', 'أمر غير معروف.'));
   }
@@ -610,5 +1004,6 @@ export default {
   cleanPlayUrl,
   cleanPlayAttachment,
   classifyPlayUrl,
-  parseYouTubeId
+  parseYouTubeId,
+  evaluateExpression
 };

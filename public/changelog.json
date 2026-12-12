@@ -1,6 +1,31 @@
 {
-  "version": "15.3.0",
+  "version": "15.4.0",
   "entries": [
+    {
+      "date": "2026-12-12",
+      "ts": 1797108472527,
+      "kind": "feature",
+      "kindEn": "Feature",
+      "kindAr": "ميزة",
+      "titleEn": "v15.4: feather-light desktop app (Tauri, no Electron) with hush:// deep links, 22 new slash commands, a visual command menu and a first-visit tour",
+      "titleAr": "v15.4: تطبيق سطح مكتب خفيف (Tauri بدون Electron) مع روابط hush://، و22 أمرًا جديدًا، وقائمة أوامر بصرية، وجولة تعريفية لأول زيارة",
+      "pointsEn": [
+        "NEW desktop app in desktop/ built with Tauri v2 (system WebView, ~11 MB executable — no Electron, no Chromium download): a tiny start page probes your Hush server, then opens the real web app inside the window. Room links (/r/CODE) and server invites open straight in the app via the hush:// scheme (hush://r/CODE, hush://s/ID?invite=...), including full https:// links whose host is discarded for safety; a second click focuses the running app instead of opening a new window. Build it with npm --prefix desktop run build, or grab the installers from the desktop GitHub Actions workflow.",
+        "NEW 22 slash commands (41 total, commands v1.3.0): fun (/joke, /quote, /calc with a safe arithmetic evaluator, /afk, /mood, /now), call controls (/mic, /cam, /screen, /hand, /deafen, /focus), appearance (/night, /day, /large, /small, /lang ar|en), and message tools (/pin, /unpin in rooms, /search, /copy, /export).",
+        "NEW device and appearance commands (/mic, /cam, /screen, /hand, /deafen, /focus, /night, /day, /large, /small, /lang, /pin, /unpin, /search, /copy, /export) run locally in the browser before anything is sent, so they work inside E2EE rooms and servers; the server still returns the same clientAction as a fallback.",
+        "NEW visual command menu: press the slash button in the composer or hit / on an empty composer to browse and search all 41 commands with Arabic/English summaries, then click to insert.",
+        "NEW first-visit tour: a short bilingual, big-and-simple walkthrough highlights the composer, commands, mic/camera and settings, can be replayed from the tour buttons, and offers a one-tap large-text mode.",
+        "NEW \"Open in desktop app\" link on the room invite card, plus a Progressive Web App protocol handler so hush:// links also reach an installed PWA."
+      ],
+      "pointsAr": [
+        "جديد: تطبيق سطح مكتب في desktop/ مبني بـ Tauri v2 (WebView النظام، ملف تنفيذي ~11MB — بدون Electron وبدون تنزيل Chromium): صفحة بدء صغيرة تتحقق من خادم Hush ثم تفتح تطبيق الويب الحقيقي داخل النافذة. روابط الغرف (/r/CODE) ودعوات السيرفرات تُفتح مباشرة داخل التطبيق عبر مخطط hush:// (hush://r/CODE وhush://s/ID?invite=...)، بما في ذلك روابط https:// الكاملة التي يُتجاهل مضيّفها أمنيًا؛ والنقر الثاني يركّز النافذة القائمة بدل فتح نافذة جديدة. ابنِه بـ npm --prefix desktop run build أو حمّل المثبّتات من سير عمل desktop في GitHub Actions.",
+        "جديد: 22 أمر سلاش (المجموع 41، إصدار الأوامر 1.3.0): ترفيه (/joke و/quote و/calc بحاسبة حسابية آمنة و/afk و/mood و/now)، وتحكم بالمكالمات (/mic و/cam و/screen و/hand و/deafen و/focus)، ومظهر (/night و/day و/large و/small و/lang ar|en)، وأدوات رسائل (/pin و/unpin في الغرف، و/search و/copy و/export).",
+        "جديد: أوامر الجهاز والمظهر (/mic و/cam و/screen و/hand و/deafen و/focus و/night و/day و/large و/small و/lang و/pin و/unpin و/search و/copy و/export) تُنفّذ محليًا في المتصفح قبل إرسال أي شيء، فتعمل داخل الغرف والسيرفرات المشفرة E2EE؛ والخادم ما زال يعيد نفس clientAction كاحتياطي.",
+        "جديد: قائمة أوامر بصرية: اضغط زر الأوامر في المحرر أو / في محرر فارغ لتصفح كل الأوامر الـ41 والبحث فيها مع ملخصات عربية/إنجليزية ثم النقر للإدراج.",
+        "جديد: جولة أول زيارة: شرح قصير ثنائي اللغة بسيط وكبير يبرز المحرر والأوامر والميكروفون/الكاميرا والإعدادات، ويمكن إعادته من أزرار الجولة، مع زر خط كبير بضغطة واحدة.",
+        "جديد: رابط \"افتح في تطبيق سطح المكتب\" في بطاقة دعوة الغرفة، ومعالج بروتوكول في تطبيق الويب التقدمي PWA لتصل روابط hush:// أيضًا إلى التطبيق المثبت."
+      ]
+    },
     {
       "date": "2026-12-12",
       "ts": 1797200000000,

@@ -476,5 +476,20 @@ export const staticAr = {
   'Picture in picture off.': 'تم إيقاف الصورة داخل صورة.',
   'Rotate your phone for a bigger picture': 'أدر هاتفك للحصول على صورة أكبر',
   Haptics: 'الاهتزاز',
-  'Keep screen awake': 'إبقاء الشاشة مضاءة'
+  'Keep screen awake': 'إبقاء الشاشة مضاءة',
+
+  // Commands menu, tour & desktop app (v15.4)
+  Commands: 'الأوامر',
+  'Take a tour': 'جولة تعريفية',
+  'Open in desktop app': 'افتح في تطبيق سطح المكتب',
+  'Desktop app': 'تطبيق سطح المكتب',
+  'Desktop & mobile apps': 'تطبيقات سطح المكتب والهاتف',
+  'Hush, right on your device.': 'Hush، على جهازك مباشرة.',
+  'A feather-light desktop app (no Electron) plus the installable web app for phones. Room links like': 'تطبيق سطح مكتب خفيف جدًا (بدون Electron) مع تطبيق ويب قابل للتثبيت للهواتف. روابط الغرف مثل',
+  'and server invites open straight inside the app — no browser tabs to hunt for.': 'ودعوات السيرفرات تُفتح مباشرة داخل التطبيق — دون البحث عن تبويبات المتصفح.',
+  'Open the Hush app': 'افتح تطبيق Hush',
+  'Get the desktop app': 'احصل على تطبيق سطح المكتب',
+  'Tiny native window — a few megabytes, not an Electron whale.': 'نافذة أصلية صغيرة — بضعة ميغابايتات، لا حوت Electron.',
+  'Click a room or invite link anywhere and Hush opens right there.': 'انقر أي رابط غرفة أو دعوة في أي مكان وسيفتح Hush هناك مباشرة.',
+  'Same web app inside — rooms, servers, calls and commands all keep working.': 'نفس تطبيق الويب في الداخل — الغرف والسيرفرات والمكالمات والأوامر كلها تعمل كما هي.'
 };
