@@ -44,6 +44,7 @@ import {
   extensionOf
 } from './upload-utils.js';
 import { inspectClientUpload, safeClientAttachmentUrl } from './hush-guard-client.js';
+import { handleLocalCommand } from './chat-commands.js';
 import { createTextAttachmentPreview } from './attachment-preview.js';
 
 const $ = (s, r = document) => r.querySelector(s);
@@ -2045,18 +2046,9 @@ function handleMessagesClick(event) {
 async function sendFromComposer() {
   let text = els.messageInput.value.replace(/\s+$/g, '');
   if (!text.trim()) { els.messageInput.focus(); return; }
-  const command = text.trim().match(/^\/([a-z]+)(?:\s+([\s\S]*))?$/i);
+  const command = text.trim().match(/^\/([a-z0-9]+)(?:\s+([\s\S]*))?$/i);
   if (command) {
     const name = command[1].toLowerCase();
-    const argument = (command[2] || '').trim();
-    if (name === 'help' || name === 'commands') {
-      stopTyping();
-      showLocalChatNotice(t('server.commandsHelp'));
-      els.messageInput.value = '';
-      try { sessionStorage.removeItem(draftKey()); } catch { /* ignore */ }
-      autosize();
-      return;
-    }
     if (name === 'clear') {
       stopTyping();
       state.messages = [];
@@ -2067,20 +2059,54 @@ async function sendFromComposer() {
       autosize();
       return;
     }
-    if (name === 'me') {
-      if (!argument) { toast(t('server.commandUsage'), 'info', 3200); return; }
-      text = `${state.selfName} ${argument}`;
-    } else if (name === 'shrug') {
-      text = [argument, '¯\\_(ツ)_/¯'].filter(Boolean).join(' ');
-    } else {
-      toast(t('server.unknownCommand', { command: `/${name}` }), 'error', 3200);
+    // Full command catalog runs on the server (works with E2EE because only
+    // the command line is sent, never the message history).
+    els.messageInput.value = '';
+    try { sessionStorage.removeItem(draftKey()); } catch { /* ignore */ }
+    autosize();
+    stopTyping();
+    let commandResponse = null;
+    try {
+      commandResponse = await emitAck('server:command', {
+        text: text.slice(0, 400),
+        channelId: state.channelId,
+        lang: locale()
+      });
+    } catch { /* fall through to the local helper */ }
+    if (commandResponse?.ok) {
+      els.messageInput.focus();
       return;
     }
+    if (commandResponse?.error && commandResponse.error !== 'not-a-command') {
+      const key = commandResponse.error === 'rate-limited' ? 'error.rateLimited'
+        : commandResponse.error === 'muted' ? 'error.muted'
+          : 'error.sendFailed';
+      toast(t(key), 'error', 3800);
+      els.messageInput.focus();
+      return;
+    }
+    const local = handleLocalCommand({
+      text,
+      scope: 'server',
+      lang: locale(),
+      selfName: state.selfName || 'Guest',
+      localOnly: true,
+      notice: (message) => showLocalChatNotice(message)
+    });
+    if (local.handled) {
+      if (!local.text) { els.messageInput.focus(); return; }
+      text = local.text;
+    } else {
+      toast(t('server.unknownCommand', { command: `/${name}` }), 'error', 3200);
+      els.messageInput.focus();
+      return;
+    }
+  } else {
+    els.messageInput.value = '';
+    try { sessionStorage.removeItem(draftKey()); } catch { /* ignore */ }
+    autosize();
+    stopTyping();
   }
-  els.messageInput.value = '';
-  try { sessionStorage.removeItem(draftKey()); } catch { /* ignore */ }
-  autosize();
-  stopTyping();
   let outboundText = text.slice(0, 2000);
   let e2ee = null;
   if (isEncryptedServer()) {

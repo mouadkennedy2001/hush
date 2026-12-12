@@ -46,6 +46,7 @@ import {
   extensionOf
 } from './upload-utils.js';
 import { inspectClientUpload, safeClientAttachmentUrl } from './hush-guard-client.js';
+import { handleLocalCommand, parseLocalCommand } from './chat-commands.js';
 import { createTextAttachmentPreview } from './attachment-preview.js';
 
 const $ = (selector, root = document) => root.querySelector(selector);
@@ -3280,6 +3281,12 @@ async function sendChat({ text = '', attachment = null } = {}) {
     return false;
   }
 
+  // Slash commands travel as a dedicated event so they still work when the
+  // room is end-to-end encrypted (the server never sees message plaintext).
+  if (!attachment && text.trim().startsWith('/')) {
+    return sendRoomCommand(text);
+  }
+
   try {
     const e2ee = await encryptText(state.roomEncryption.key, text, { serverId: state.code, kid: state.roomEncryption.kid });
     const response = await emitAck('chat:send', { text: '', e2ee, attachment });
@@ -3289,6 +3296,62 @@ async function sendChat({ text = '', attachment = null } = {}) {
     toast(errorText(error, 'error.sendFailed'), 'error', 4200);
     return false;
   }
+}
+
+/** Execute a `/command` in a room (local entries first, then the server). */
+async function sendRoomCommand(rawText) {
+  const parsed = parseLocalCommand(rawText);
+  if (!parsed) return false;
+
+  const clearView = () => {
+    state.messages = [];
+    renderMessages();
+  };
+
+  if (parsed.name === 'clear') {
+    clearView();
+    toast(t('server.clearLocal'), 'info', 3600);
+    return true;
+  }
+
+  try {
+    const response = await emitAck('room:command', {
+      text: rawText.slice(0, 400),
+      lang: locale()
+    });
+    if (response?.ok) {
+      if (response.action === 'clear') {
+        clearView();
+        toast(t('server.clearLocal'), 'info', 3600);
+      }
+      return true;
+    }
+    if (response && response.error && response.error !== 'not-a-command') {
+      const key = response.error === 'rate-limited' ? 'error.rateLimited'
+        : response.error === 'muted' ? 'error.muted'
+          : 'error.sendFailed';
+      toast(t(key), 'error', 3800);
+      return false;
+    }
+  } catch { /* fall through to the local helper */ }
+
+  // Server unreachable or command transport failed: keep /help, /me and
+  // /shrug usable locally instead of shouting the command into the chat.
+  const local = handleLocalCommand({
+    text: rawText,
+    scope: 'room',
+    lang: locale(),
+    selfName: state.selfName || 'Guest',
+    localOnly: true,
+    clear: clearView,
+    notice: (message) => toast(message, 'info', 5200)
+  });
+  if (local.handled) {
+    if (local.text) return sendChat({ text: local.text });
+    return true;
+  }
+  toast(t('server.unknownCommand', { command: `/${parsed.name}` }), 'error', 3600);
+  return false;
 }
 
 /* ---------------- Paste any supported file (Ctrl+V) ---------------- */

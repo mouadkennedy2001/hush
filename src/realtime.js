@@ -28,6 +28,15 @@ import {
 import { hashValue, cleanDeviceId, stripInvisible, spamScore, activeBans } from './security.js';
 import { isValidServerId, isValidChannelId, cleanProfilePicture } from './servers.js';
 import { cleanAttachmentCrypto, cleanE2eeEnvelope } from './e2ee.js';
+import { executeCommand, MAX_REMIND_MS } from './commands.js';
+import {
+  DEFAULT_VOICE_CHANNEL_TTL_MS,
+  DEFAULT_VOICE_REAPER_INTERVAL_MS,
+  shouldReapVoiceChannel,
+  voiceChannelTtlFromEnv,
+  voiceReaperIntervalFromEnv
+} from './voice-reaper.js';
+import { HUSH_VERSION } from './constants.js';
 
 const RATE_WINDOW_MS = 5000;
 const RATE_MAX = 12;
@@ -118,7 +127,18 @@ function clientIp(socket) {
   return socket.handshake.address || 'unknown';
 }
 
-export function attachRealtime(io, { rooms, servers, sessions = null, maxParticipants = MAX_PARTICIPANTS } = {}) {
+export function attachRealtime(io, {
+  rooms,
+  servers,
+  sessions = null,
+  maxParticipants = MAX_PARTICIPANTS,
+  audit = null,
+  guard = null,
+  version = HUSH_VERSION,
+  pingVersion = '1.6.0',
+  voiceChannelTtlMs = voiceChannelTtlFromEnv(),
+  voiceReaperIntervalMs = voiceReaperIntervalFromEnv()
+} = {}) {
   if (!rooms) throw new Error('attachRealtime requires a RoomManager');
   // servers is OPTIONAL: standalone rooms work without it. When provided,
   // the server system is fully separate (its own chat + voice channels).
@@ -276,8 +296,224 @@ export function attachRealtime(io, { rooms, servers, sessions = null, maxPartici
     try { serverOnline.delete(serverId); } catch { /* ignore */ }
     try { voiceOccupancy.delete(serverId); } catch { /* ignore */ }
     try { tempOccupancy.delete(serverId); } catch { /* ignore */ }
+    try { voiceIdleSince.delete(serverId); } catch { /* ignore */ }
     try { io.to(`server:${serverId}`).emit('server:tempRooms:updated', { tempRooms: [] }); } catch { /* ignore */ }
     try { io.to(`server:${serverId}`).emit('server:voice:occupancy', { voiceOccupancy: {}, tempOccupancy: {} }); } catch { /* ignore */ }
+  }
+
+  /* -------- v15.2: audit + command plumbing shared by rooms and servers -------- */
+
+  const auditLog = audit && typeof audit.record === 'function' ? audit : null;
+  const reminderTimers = new Set();
+
+  function recordAudit(event = {}) {
+    // Auditing is best-effort: a broken log must never break chat.
+    try { auditLog?.record(event); } catch { /* ignore */ }
+  }
+
+  function guardSnapshot() {
+    try {
+      const stats = guard && typeof guard.stats === 'function' ? guard.stats() : null;
+      if (!stats) return { mode: 'off', inspected: 0, scanned: 0, blocked: 0, skipped: 0 };
+      return stats;
+    } catch {
+      return { mode: 'off', inspected: 0, scanned: 0, blocked: 0, skipped: 0 };
+    }
+  }
+
+  function commandLanguage(value) {
+    return String(value || '').toLowerCase().startsWith('ar') ? 'ar' : 'en';
+  }
+
+  function roomCommandContext(room) {
+    const people = [...room.participants.values()].map((person) => ({
+      name: person.name,
+      isHost: room.hostId === person.id,
+      micOn: Boolean(person.micOn)
+    }));
+    people.push({ name: 'Hush Guard', isGuard: true });
+    return {
+      stats: {
+        name: room.name || room.code,
+        people: room.participants.size + 1,
+        messages: Array.isArray(room.messages) ? room.messages.length : 0,
+        createdAt: room.createdAt
+      },
+      people,
+      guard: guardSnapshot(),
+      invite: { code: room.code },
+      audit: auditLog ? auditLog.list({ roomCode: room.code, limit: 30 }) : [],
+      version,
+      pingVersion
+    };
+  }
+
+  function serverCommandContext(server, deviceId) {
+    const online = serverOnlineList(server.id, deviceId);
+    const people = online.map((person) => ({ name: person.name, isHost: false, micOn: false }));
+    people.push({ name: 'Hush Guard', isGuard: true });
+    for (const members of Object.values(voiceOccupancySnapshot(server.id))) {
+      for (const member of members) {
+        const match = people.find((person) => person.name === member.name);
+        if (match) match.micOn = true;
+      }
+    }
+    return {
+      stats: {
+        name: server.name,
+        people: online.length + 1,
+        messages: 0,
+        channels: server.channels.length,
+        createdAt: server.createdAt
+      },
+      people,
+      guard: guardSnapshot(),
+      invite: { code: server.inviteCode, link: '' },
+      audit: auditLog ? auditLog.list({ serverId: server.id, limit: 30 }) : [],
+      version,
+      pingVersion
+    };
+  }
+
+  function roomSystemMessage(text, extra = {}) {
+    return {
+      id: randomUUID(),
+      type: 'text',
+      text: String(text ?? '').slice(0, 1800),
+      authorId: 'hush-guard',
+      authorName: 'Hush Guard',
+      authorPictureUrl: '',
+      authorDeviceType: 'shield',
+      createdAt: Date.now(),
+      reactions: {},
+      isGuard: true,
+      ...extra
+    };
+  }
+
+  function serverSystemMessage(channelId, text, extra = {}) {
+    return {
+      id: randomUUID(),
+      type: 'text',
+      text: String(text ?? '').slice(0, 1800),
+      attachment: null,
+      authorId: 'hush-guard',
+      authorDeviceId: 'hush-guard',
+      authorName: 'Hush Guard',
+      authorPictureUrl: '',
+      createdAt: Date.now(),
+      reactions: {},
+      channelId,
+      replyTo: null,
+      isGuard: true,
+      ...extra
+    };
+  }
+
+  /**
+   * Schedule a /remind timer. Reminders are best-effort: if the room/server
+   * disappeared before the deadline the timer simply does nothing.
+   */
+  function scheduleReminder({ roomCode = null, serverId = null, channelId = null, dueAt, text, by = '' }) {
+    const delay = Math.max(0, Math.min(MAX_REMIND_MS, Number(dueAt) - Date.now() || 0));
+    const timer = setTimeout(() => {
+      reminderTimers.delete(timer);
+      const line = `⏰ ${by ? `${by}, ` : ''}${String(text || '').slice(0, 300)}`;
+      try {
+        if (roomCode) {
+          const room = typeof rooms.get === 'function' ? rooms.get(roomCode) : null;
+          if (room) {
+            const message = roomSystemMessage(line);
+            Promise.resolve(rooms.addMessage(room, message))
+              .then(() => io.to(channelFor(room.code)).emit('chat:message', message))
+              .catch(() => {});
+          }
+        } else if (serverId && channelId) {
+          const fresh = servers && typeof servers.get === 'function' ? servers.get(serverId) : null;
+          if (fresh) {
+            const message = serverSystemMessage(channelId, line);
+            Promise.resolve(servers.addMessage(serverId, channelId, message))
+              .then(() => io.to(`server:${serverId}`).emit('server:chat:message', servers.publicMessage(message, '')))
+              .catch(() => {});
+          }
+        }
+      } catch { /* a timer must never throw */ }
+      recordAudit({ type: 'command.remind.fired', actor: by || 'system', detail: line, roomCode, serverId });
+    }, delay);
+    timer.unref?.();
+    reminderTimers.add(timer);
+    return timer;
+  }
+
+  /* -------- v15.2: voice lifecycle reaper -------- */
+
+  // serverId -> Map<channelId, timestamp when the channel was first seen empty>
+  const voiceIdleSince = new Map();
+  let reaperTimer = null;
+
+  async function reapVoiceChannels() {
+    if (!servers) return { tempRooms: 0, channels: 0 };
+    const now = Date.now();
+    let tempDeleted = 0;
+    let channelsDeleted = 0;
+    const touchedServers = new Set();
+
+    // Ghost temporary rooms: a room with no members must vanish. The inline
+    // leave handlers already do this; the reaper catches missed events.
+    for (const [serverId, map] of [...tempRooms]) {
+      for (const [roomId, room] of [...map]) {
+        if (room.members.size > 0) continue;
+        map.delete(roomId);
+        tempDeleted += 1;
+        touchedServers.add(serverId);
+        try { io.to(`server:${serverId}`).emit('server:tempRoom:deleted', { roomId, reason: 'empty' }); } catch { /* ignore */ }
+        recordAudit({ type: 'voice.temp-room.reaped', actor: 'system', serverId, detail: room.name });
+      }
+      if (!map.size) tempRooms.delete(serverId);
+    }
+
+    // Permanent voice channels: delete after the configured idle window.
+    if (voiceChannelTtlMs > 0) {
+      for (const server of servers.list()) {
+        if (!server) continue;
+        const occupiedChannels = voiceOccupancy.get(server.id);
+        let idle = voiceIdleSince.get(server.id);
+        for (const channel of server.channels) {
+          if (channel.type !== 'voice') continue;
+          const occupied = Boolean(occupiedChannels?.get(channel.id)?.size);
+          if (occupied) {
+            idle?.delete(channel.id);
+            continue;
+          }
+          if (!idle) { idle = new Map(); voiceIdleSince.set(server.id, idle); }
+          if (!idle.has(channel.id)) { idle.set(channel.id, now); continue; }
+          if (!shouldReapVoiceChannel({ occupied: false, idleSince: idle.get(channel.id), now, ttlMs: voiceChannelTtlMs })) continue;
+          const removed = await servers.deleteChannel(server.id, channel.id, server.ownerDeviceId);
+          if (!removed) continue;
+          idle.delete(channel.id);
+          channelsDeleted += 1;
+          touchedServers.add(server.id);
+          recordAudit({
+            type: 'voice.channel.reaped',
+            actor: 'system',
+            serverId: server.id,
+            detail: `${removed.name} removed after ${Math.round(voiceChannelTtlMs / 3_600_000)}h with no occupants`
+          });
+          try {
+            const latest = servers.get(server.id) || server;
+            io.to(`server:${server.id}`).emit('server:channels:updated', { server: servers.broadcastSummary(latest) });
+          } catch { /* ignore */ }
+        }
+        if (idle && !idle.size) voiceIdleSince.delete(server.id);
+      }
+    }
+
+    for (const serverId of touchedServers) {
+      try { io.to(`server:${serverId}`).emit('server:tempRooms:updated', { tempRooms: listTempRooms(serverId) }); } catch { /* ignore */ }
+      try { emitVoiceOccupancy(serverId); } catch { /* ignore */ }
+    }
+
+    return { tempRooms: tempDeleted, channels: channelsDeleted };
   }
 
   io.on('connection', (socket) => {
@@ -324,6 +560,8 @@ export function attachRealtime(io, { rooms, servers, sessions = null, maxPartici
           if (peerRoom.members.size === 0) {
             tempRooms.get(server.id)?.delete(tempRoomId);
             if (!tempRooms.get(server.id)?.size) tempRooms.delete(server.id);
+            io.to(serverChannelFor(server.id)).emit('server:tempRoom:deleted', { roomId: tempRoomId, reason: 'empty' });
+            recordAudit({ type: 'voice.temp-room.deleted', actor: participant.name, serverId: server.id, detail: peerRoom.name });
           }
         }
       }
@@ -358,6 +596,8 @@ export function attachRealtime(io, { rooms, servers, sessions = null, maxPartici
         if (room.members.size === 0) {
           tempRooms.get(server.id)?.delete(tempRoomId);
           if (!tempRooms.get(server.id)?.size) tempRooms.delete(server.id);
+          io.to(serverChannelFor(server.id)).emit('server:tempRoom:deleted', { roomId: tempRoomId, reason: 'empty' });
+          recordAudit({ type: 'voice.temp-room.deleted', actor: participant.name, serverId: server.id, detail: room.name });
         }
       }
       emitTempRooms(server.id);
@@ -554,6 +794,7 @@ export function attachRealtime(io, { rooms, servers, sessions = null, maxPartici
       const { room } = membership;
       const targetSocket = io.sockets.sockets.get(target.id);
       io.to(channelFor(room.code)).emit('admin:action', { type: 'kick', targetId: target.id, targetName: target.name, by: membership.participant.name });
+      recordAudit({ type: 'moderation.kick', actor: membership.participant.name, detail: target.name, roomCode: room.code, ipHash });
       if (targetSocket) { targetSocket.emit('admin:removed', { reason: 'kicked', by: membership.participant.name }); targetSocket.disconnect(true); }
       safeAck(ack, { ok: true });
     });
@@ -585,6 +826,7 @@ export function attachRealtime(io, { rooms, servers, sessions = null, maxPartici
       await rooms.addBan(room, ban);
       const targetSocket = io.sockets.sockets.get(target.id);
       io.to(channelFor(room.code)).emit('admin:action', { type: 'ban', targetId: target.id, targetName: target.name, by: membership.participant.name, minutes });
+      recordAudit({ type: 'moderation.ban', actor: membership.participant.name, detail: `${target.name} for ${minutes}m${ban.reason ? `: ${ban.reason}` : ''}`, roomCode: room.code, ipHash });
       if (targetSocket) { targetSocket.emit('admin:removed', { reason: 'banned', by: membership.participant.name, minutes }); targetSocket.disconnect(true); }
       safeAck(ack, { ok: true, ban });
     });
@@ -674,6 +916,7 @@ export function attachRealtime(io, { rooms, servers, sessions = null, maxPartici
       const removed = await rooms.deleteMessageAsAdmin(membership.room, messageId);
       if (!removed) return safeAck(ack, { ok: false, error: 'message-not-found' });
       io.to(channelFor(membership.room.code)).emit('chat:deleted', { messageId });
+      recordAudit({ type: 'moderation.message-delete', actor: membership.participant.name, detail: messageId, roomCode: membership.room.code, ipHash });
       safeAck(ack, { ok: true });
     });
 
@@ -699,33 +942,47 @@ export function attachRealtime(io, { rooms, servers, sessions = null, maxPartici
       if (text.length > MAX_MESSAGE_LENGTH) {
         return safeAck(ack, { ok: false, error: 'message-too-long' });
       }
-      // Slash commands (basic): /play, /help
+      // Slash commands: one shared engine for rooms and servers. New clients
+      // route commands through `room:command` (works with E2EE); this block
+      // keeps older/plaintext clients working.
       if (text.startsWith('/')) {
-        const cmd = text.split(/\s+/)[0].toLowerCase();
-        if (cmd === '/help') {
-          const helpMsg = { id: randomUUID(), type: 'text', text: '🛡️ Hush Guard commands: /play <url> - play/open a media link, /help - show this help. Owner/host has all commands.', authorId: 'hush-guard', authorName: 'Hush Guard', createdAt: Date.now(), reactions: {}, isGuard: true };
-          await rooms.addMessage(room, helpMsg);
-          io.to(channelFor(room.code)).emit('chat:message', helpMsg);
-          return safeAck(ack, { ok: true, id: helpMsg.id, createdAt: helpMsg.createdAt });
+        const outcome = executeCommand({
+          text,
+          scope: 'room',
+          lang: commandLanguage(payload.lang),
+          selfName: participant.name,
+          isStaff: isHost(),
+          context: roomCommandContext(room)
+        });
+        if (!outcome) return safeAck(ack, { ok: false, error: 'empty-message' });
+        recordAudit({
+          type: 'command.used',
+          actor: participant.name,
+          detail: `/${outcome.name}${outcome.ok ? '' : ` (${outcome.error})`}`,
+          roomCode: room.code,
+          ipHash
+        });
+        if (outcome.action === 'clear') {
+          return safeAck(ack, { ok: true, command: outcome.name, action: 'clear', text: outcome.text });
         }
-        if (cmd === '/play') {
-          const url = text.slice(5).trim();
-          if (!url) {
-            const errMsg = { id: randomUUID(), type: 'text', text: '🛡️ Usage: /play <audio|video|image url>', authorId: 'hush-guard', authorName: 'Hush Guard', createdAt: Date.now(), reactions: {}, isGuard: true };
-            await rooms.addMessage(room, errMsg);
-            io.to(channelFor(room.code)).emit('chat:message', errMsg);
-            return safeAck(ack, { ok: true, id: errMsg.id, createdAt: errMsg.createdAt });
-          }
-          const playMsg = { id: randomUUID(), type: 'text', text: `🛡️ Hush Guard playing: ${url}`, authorId: 'hush-guard', authorName: 'Hush Guard', createdAt: Date.now(), reactions: {}, isGuard: true, playUrl: url };
-          await rooms.addMessage(room, playMsg);
-          io.to(channelFor(room.code)).emit('chat:message', playMsg);
-          return safeAck(ack, { ok: true, id: playMsg.id, createdAt: playMsg.createdAt });
+        if (outcome.action === 'remind') {
+          scheduleReminder({ roomCode: room.code, dueAt: outcome.remindAt, text: outcome.remindText, by: outcome.remindBy });
         }
-        // Unknown command
-        const unkMsg = { id: randomUUID(), type: 'text', text: `🛡️ Unknown command: ${cmd}. Type /help for commands.`, authorId: 'hush-guard', authorName: 'Hush Guard', createdAt: Date.now(), reactions: {}, isGuard: true };
-        await rooms.addMessage(room, unkMsg);
-        io.to(channelFor(room.code)).emit('chat:message', unkMsg);
-        return safeAck(ack, { ok: true, id: unkMsg.id, createdAt: unkMsg.createdAt });
+        try {
+          const guardMessage = roomSystemMessage(outcome.text, outcome.playUrl ? { playUrl: outcome.playUrl } : {});
+          await rooms.addMessage(room, guardMessage);
+          io.to(channelFor(room.code)).emit('chat:message', guardMessage);
+          return safeAck(ack, {
+            ok: true,
+            id: guardMessage.id,
+            createdAt: guardMessage.createdAt,
+            command: outcome.name,
+            text: outcome.text
+          });
+        } catch (error) {
+          console.error('room:command failed', error);
+          return safeAck(ack, { ok: false, error: 'send-failed' });
+        }
       }
 
       // Burst + interval anti-spam
@@ -792,10 +1049,68 @@ export function attachRealtime(io, { rooms, servers, sessions = null, maxPartici
           };
           await rooms.addMessage(room, guardMsg);
           io.to(channelFor(room.code)).emit('chat:message', guardMsg);
+          recordAudit({
+            type: 'upload.disclosed',
+            actor: message.authorName,
+            detail: `${message.attachment.name} (${message.attachment.mime || 'file'}, ${Math.round((message.attachment.size || 0) / 1024)} KB)`,
+            roomCode: room.code,
+            ipHash
+          });
         }
         safeAck(ack, { ok: true, id: message.id, createdAt: message.createdAt });
       } catch (error) {
         console.error('chat:send failed', error);
+        safeAck(ack, { ok: false, error: 'send-failed' });
+      }
+    });
+
+    // Command transport for encrypted rooms: the composer text stays local,
+    // only the command line reaches the server, so /help works even when the
+    // chat itself is end-to-end encrypted.
+    socket.on('room:command', async (payload = {}, ack) => {
+      if (!membership) return safeAck(ack, { ok: false, error: 'not-in-room' });
+      if (socket.data.mutedUntil && Date.now() < socket.data.mutedUntil) {
+        return safeAck(ack, { ok: false, error: 'muted', until: socket.data.mutedUntil });
+      }
+      if (!allowRateFor(socket, 'commandRate', RATE_MAX)) return safeAck(ack, { ok: false, error: 'rate-limited' });
+      const { room, participant } = membership;
+      const text = String(payload.text ?? '').slice(0, 400);
+      if (!text.startsWith('/')) return safeAck(ack, { ok: false, error: 'not-a-command' });
+      const outcome = executeCommand({
+        text,
+        scope: 'room',
+        lang: commandLanguage(payload.lang),
+        selfName: participant.name,
+        isStaff: isHost(),
+        context: roomCommandContext(room)
+      });
+      if (!outcome) return safeAck(ack, { ok: false, error: 'not-a-command' });
+      recordAudit({
+        type: 'command.used',
+        actor: participant.name,
+        detail: `/${outcome.name}${outcome.ok ? '' : ` (${outcome.error})`}`,
+        roomCode: room.code,
+        ipHash
+      });
+      if (outcome.action === 'clear') {
+        return safeAck(ack, { ok: true, command: outcome.name, action: 'clear', text: outcome.text });
+      }
+      if (outcome.action === 'remind') {
+        scheduleReminder({ roomCode: room.code, dueAt: outcome.remindAt, text: outcome.remindText, by: outcome.remindBy });
+      }
+      try {
+        const guardMessage = roomSystemMessage(outcome.text, outcome.playUrl ? { playUrl: outcome.playUrl } : {});
+        await rooms.addMessage(room, guardMessage);
+        io.to(channelFor(room.code)).emit('chat:message', guardMessage);
+        safeAck(ack, {
+          ok: true,
+          command: outcome.name,
+          id: guardMessage.id,
+          createdAt: guardMessage.createdAt,
+          text: outcome.text
+        });
+      } catch (error) {
+        console.error('room:command failed', error);
         safeAck(ack, { ok: false, error: 'send-failed' });
       }
     });
@@ -1214,40 +1529,41 @@ export function attachRealtime(io, { rooms, servers, sessions = null, maxPartici
       // never has the key and cannot inspect the plaintext.
       const e2ee = cleanE2eeEnvelope(payload.e2ee);
       const text = e2ee ? '' : cleanMessageText(stripInvisible(payload.text));
-      // Server slash commands (non-E2EE)
+      // Server slash commands: same shared engine as rooms. New clients use
+      // `server:command`; this keeps plaintext/older clients working.
       if (!e2ee && text.startsWith('/')) {
-        const cmd = text.split(/\s+/)[0].toLowerCase();
-        if (cmd === '/help') {
-          const helpMsg = { id: randomUUID(), type: 'text', text: '🛡️ Hush Guard (Server): /play <url> - play/open media link, /help - this help. Owner/Assistant have extended controls in UI.', attachment: null, authorId: 'hush-guard', authorDeviceId: 'hush-guard', authorName: 'Hush Guard', authorPictureUrl: '', createdAt: Date.now(), reactions: {}, channelId, replyTo: null, isGuard: true };
-          await servers.addMessage(server.id, channelId, helpMsg);
-          const roomChan = serverChannelFor(server.id);
-          io.to(roomChan).except(socket.id).emit('server:chat:message', servers.publicMessage(helpMsg, ''));
-          socket.emit('server:chat:message', servers.publicMessage(helpMsg, deviceId));
-          return safeAck(ack, { ok: true, id: helpMsg.id });
+        const outcome = executeCommand({
+          text,
+          scope: 'server',
+          lang: commandLanguage(payload.lang),
+          selfName: participant.name,
+          isStaff: servers.hasPermission(freshServer, deviceId, 'moderate_members'),
+          context: serverCommandContext(freshServer, deviceId)
+        });
+        if (!outcome) return safeAck(ack, { ok: false, error: 'empty-message' });
+        recordAudit({
+          type: 'command.used',
+          actor: participant.name,
+          detail: `/${outcome.name}${outcome.ok ? '' : ` (${outcome.error})`}`,
+          serverId: server.id
+        });
+        if (outcome.action === 'clear') {
+          return safeAck(ack, { ok: true, command: outcome.name, action: 'clear', text: outcome.text });
         }
-        if (cmd === '/play') {
-          const url = text.slice(5).trim();
-          if (!url) {
-            const errMsg = { id: randomUUID(), type: 'text', text: '🛡️ Usage: /play <audio|video|image url>', attachment: null, authorId: 'hush-guard', authorDeviceId: 'hush-guard', authorName: 'Hush Guard', authorPictureUrl: '', createdAt: Date.now(), reactions: {}, channelId, replyTo: null, isGuard: true };
-            await servers.addMessage(server.id, channelId, errMsg);
-            const roomChan = serverChannelFor(server.id);
-            io.to(roomChan).except(socket.id).emit('server:chat:message', servers.publicMessage(errMsg, ''));
-            socket.emit('server:chat:message', servers.publicMessage(errMsg, deviceId));
-            return safeAck(ack, { ok: true, id: errMsg.id });
-          }
-          const playMsg = { id: randomUUID(), type: 'text', text: `🛡️ Hush Guard playing: ${url}`, attachment: null, authorId: 'hush-guard', authorDeviceId: 'hush-guard', authorName: 'Hush Guard', authorPictureUrl: '', createdAt: Date.now(), reactions: {}, channelId, replyTo: null, isGuard: true, playUrl: url };
-          await servers.addMessage(server.id, channelId, playMsg);
-          const roomChan = serverChannelFor(server.id);
-          io.to(roomChan).except(socket.id).emit('server:chat:message', servers.publicMessage(playMsg, ''));
-          socket.emit('server:chat:message', servers.publicMessage(playMsg, deviceId));
-          return safeAck(ack, { ok: true, id: playMsg.id });
+        if (outcome.action === 'remind') {
+          scheduleReminder({ serverId: server.id, channelId, dueAt: outcome.remindAt, text: outcome.remindText, by: outcome.remindBy });
         }
-        const unkMsg = { id: randomUUID(), type: 'text', text: `🛡️ Unknown command: ${cmd}. Type /help`, attachment: null, authorId: 'hush-guard', authorDeviceId: 'hush-guard', authorName: 'Hush Guard', authorPictureUrl: '', createdAt: Date.now(), reactions: {}, channelId, replyTo: null, isGuard: true };
-        await servers.addMessage(server.id, channelId, unkMsg);
-        const roomChan = serverChannelFor(server.id);
-        io.to(roomChan).except(socket.id).emit('server:chat:message', servers.publicMessage(unkMsg, ''));
-        socket.emit('server:chat:message', servers.publicMessage(unkMsg, deviceId));
-        return safeAck(ack, { ok: true, id: unkMsg.id });
+        try {
+          const guardMessage = serverSystemMessage(channelId, outcome.text, outcome.playUrl ? { playUrl: outcome.playUrl } : {});
+          await servers.addMessage(server.id, channelId, guardMessage);
+          const roomChan = serverChannelFor(server.id);
+          io.to(roomChan).except(socket.id).emit('server:chat:message', servers.publicMessage(guardMessage, ''));
+          socket.emit('server:chat:message', servers.publicMessage(guardMessage, deviceId));
+          return safeAck(ack, { ok: true, id: guardMessage.id, command: outcome.name, text: outcome.text });
+        } catch (error) {
+          console.error('server:command failed', error);
+          return safeAck(ack, { ok: false, error: 'send-failed' });
+        }
       }
       const attachment = cleanServerAttachment(payload.attachment, server.id, channelId);
       if (freshServer.e2ee?.enabled) {
@@ -1333,10 +1649,68 @@ export function attachRealtime(io, { rooms, servers, sessions = null, maxPartici
           await servers.addMessage(server.id, channelId, guardMsg);
           io.to(room).except(socket.id).emit('server:chat:message', servers.publicMessage(guardMsg, ''));
           socket.emit('server:chat:message', servers.publicMessage(guardMsg, deviceId));
+          recordAudit({
+            type: 'upload.disclosed',
+            actor: message.authorName,
+            detail: `${message.attachment.name} (${message.attachment.mime || 'file'}, ${Math.round((message.attachment.size || 0) / 1024)} KB)`,
+            serverId: server.id
+          });
         }
         safeAck(ack, { ok: true, id: message.id });
       } catch (error) {
         console.error('server:chat:send failed', error);
+        safeAck(ack, { ok: false, error: 'send-failed' });
+      }
+    });
+
+    // Command transport for E2EE servers. The command line is plaintext by
+    // design (it is an instruction, not a message); the reply is a public
+    // guard/system message so encrypted chat history stays untouched.
+    socket.on('server:command', async (payload = {}, ack) => {
+      if (!servers || !serverMembership) return safeAck(ack, { ok: false, error: 'not-in-server' });
+      if (socket.data.mutedUntil && Date.now() < socket.data.mutedUntil) return safeAck(ack, { ok: false, error: 'muted' });
+      if (!allowRateFor(socket, 'commandRate', RATE_MAX)) return safeAck(ack, { ok: false, error: 'rate-limited' });
+      const fresh = servers.get(serverMembership.server.id);
+      if (!fresh) return safeAck(ack, { ok: false, error: 'server-not-found' });
+      serverMembership.server = fresh;
+      const { deviceId, participant } = serverMembership;
+      if (!servers.isMember(fresh, deviceId)) return safeAck(ack, { ok: false, error: 'not-member' });
+      if (servers.isBanned(fresh, deviceId)) return safeAck(ack, { ok: false, error: 'banned' });
+      const channelId = String(payload.channelId || '');
+      const channel = fresh.channels.find((c) => c.id === channelId && c.type === 'text');
+      if (!channel) return safeAck(ack, { ok: false, error: 'channel-not-found' });
+      const text = String(payload.text ?? '').slice(0, 400);
+      if (!text.startsWith('/')) return safeAck(ack, { ok: false, error: 'not-a-command' });
+      const outcome = executeCommand({
+        text,
+        scope: 'server',
+        lang: commandLanguage(payload.lang),
+        selfName: participant.name,
+        isStaff: servers.hasPermission(fresh, deviceId, 'moderate_members'),
+        context: serverCommandContext(fresh, deviceId)
+      });
+      if (!outcome) return safeAck(ack, { ok: false, error: 'not-a-command' });
+      recordAudit({
+        type: 'command.used',
+        actor: participant.name,
+        detail: `/${outcome.name}${outcome.ok ? '' : ` (${outcome.error})`}`,
+        serverId: fresh.id
+      });
+      if (outcome.action === 'clear') {
+        return safeAck(ack, { ok: true, command: outcome.name, action: 'clear', text: outcome.text });
+      }
+      if (outcome.action === 'remind') {
+        scheduleReminder({ serverId: fresh.id, channelId, dueAt: outcome.remindAt, text: outcome.remindText, by: outcome.remindBy });
+      }
+      try {
+        const guardMessage = serverSystemMessage(channelId, outcome.text, outcome.playUrl ? { playUrl: outcome.playUrl } : {});
+        await servers.addMessage(fresh.id, channelId, guardMessage);
+        const roomChan = serverChannelFor(fresh.id);
+        io.to(roomChan).except(socket.id).emit('server:chat:message', servers.publicMessage(guardMessage, ''));
+        socket.emit('server:chat:message', servers.publicMessage(guardMessage, deviceId));
+        safeAck(ack, { ok: true, command: outcome.name, id: guardMessage.id, text: outcome.text });
+      } catch (error) {
+        console.error('server:command failed', error);
         safeAck(ack, { ok: false, error: 'send-failed' });
       }
     });
@@ -1542,6 +1916,7 @@ export function attachRealtime(io, { rooms, servers, sessions = null, maxPartici
           }
         }
         io.to(serverChannelFor(fresh.id)).emit('server:members:updated', { server: servers.broadcastSummary(fresh) });
+        recordAudit({ type: 'moderation.kick', actor: serverMembership.participant.name, detail: targetDeviceId, serverId: fresh.id });
         safeAck(ack, { ok: true });
       } catch (error) {
         console.error('server:kick failed', error);
@@ -1623,6 +1998,7 @@ export function attachRealtime(io, { rooms, servers, sessions = null, maxPartici
         emitTempRooms(fresh.id);
         emitVoiceOccupancy(fresh.id);
         io.to(serverChannelFor(fresh.id)).emit('server:tempRoom:joined', { roomId: id, name });
+        recordAudit({ type: 'voice.temp-room.created', actor: participant.name, serverId: fresh.id, detail: name });
         safeAck(ack, { ok: true, room: { id, name, creatorName: participant.name, memberCount: 1, members: [{ id: socket.id, name: participant.name }] }, tempRooms: listTempRooms(fresh.id) });
       } catch (error) {
         console.error('server:tempRoom:create failed', error);
@@ -1910,4 +2286,23 @@ export function attachRealtime(io, { rooms, servers, sessions = null, maxPartici
       });
     }
   });
+
+  if (voiceReaperIntervalMs > 0) {
+    reaperTimer = setInterval(() => {
+      reapVoiceChannels().catch((error) => {
+        console.error('voice reaper failed', error);
+      });
+    }, voiceReaperIntervalMs);
+    reaperTimer.unref?.();
+  }
+
+  return {
+    reapVoice: reapVoiceChannels,
+    stop() {
+      if (reaperTimer) clearInterval(reaperTimer);
+      reaperTimer = null;
+      for (const timer of reminderTimers) clearTimeout(timer);
+      reminderTimers.clear();
+    }
+  };
 }

@@ -40,11 +40,14 @@ import {
   MAX_CUSTOM_SOUNDS_PER_SERVER,
   UI_SOUND_IDS,
   MIN_ROOM_PASSWORD_LENGTH,
-  MAX_ROOM_PASSWORD_LENGTH
+  MAX_ROOM_PASSWORD_LENGTH,
+  HUSH_VERSION
 } from './constants.js';
 import { normalizeCustomSound } from './rooms.js';
 import { uploadTtlMsFromEnv } from './upload-cleanup.js';
 import { createHushGuard } from './hush-guard-server.js';
+import { AuditLog } from './audit-log.js';
+import { voiceChannelTtlFromEnv, voiceReaperIntervalFromEnv } from './voice-reaper.js';
 
 const ROOT = path.resolve(path.dirname(fileURLToPath(import.meta.url)), '..');
 
@@ -77,12 +80,32 @@ function rateLimiter({ windowMs, max, sweepMs = Math.max(windowMs * 4, 60_000) }
   };
 }
 
+const UPLOAD_UNSAFE_CHARS = /[\u0000-\u001f\u007f\u200b-\u200f\u202a-\u202e\u2066-\u2069\ufeff]/g;
+// Any executable segment, including double extensions: "report.pdf.exe",
+// "invoice.exe.pdf", "shell.sh.txt". The trailing boundary keeps plain names
+// such as "budget.js.json" (a JSON file) from being misread as ".js".
+const UPLOAD_EXECUTABLE_SEGMENT = /\.(?:exe|com|bat|cmd|sh|bash|ps1|vbs?|js|mjs|cjs|jar|msi|scr|pif|hta|dll|php\d?|jsp|py|rb|pl)(?:$|[.\s])/i;
+
+function normalizeUploadName(name) {
+  let value = String(name ?? 'File');
+  // NFKC folds full-width and compatibility characters into their ASCII
+  // lookalikes before any check, so "ｅｘｅ" cannot slip past a regex.
+  try { value = value.normalize('NFKC'); } catch { /* older runtime */ }
+  return value.replace(UPLOAD_UNSAFE_CHARS, '').trim();
+}
+
 function cleanUploadName(name) {
-  return String(name ?? 'File')
-    .replace(/[\u0000-\u001f\u007f]/g, '')
-    .replace(/[\u200B-\u200F\u202A-\u202E\u2066-\u2069\uFEFF]/g, '')
-    .trim()
-    .slice(0, 120) || 'File';
+  return normalizeUploadName(name).replace(/\s+/g, ' ').slice(0, 120) || 'File';
+}
+
+// Shared by every multer fileFilter: returns true when a filename contains an
+// executable/double extension, traversal, or invisible character abuse.
+function dangerousUploadName(name) {
+  const normalized = normalizeUploadName(name).toLowerCase();
+  if (!normalized) return false;
+  if (normalized.includes('/') || normalized.includes('\\') || normalized.includes('..')) return true;
+  if (UPLOAD_EXECUTABLE_SEGMENT.test(normalized)) return true;
+  return normalized.split(/\s+/).some((segment) => UPLOAD_EXECUTABLE_SEGMENT.test(segment));
 }
 
 function hushGuardHttpFailure(result) {
@@ -208,6 +231,10 @@ export async function createHushServer({
     ? await createSupabaseServerStore({ log })
     : injectedServerStore;
   const hushGuard = createHushGuard({ mode: hushGuardMode, scanner: hushGuardScanner || undefined, log });
+  // v15.2 audit log: bounded in-memory ring + JSONL file, shared by rooms
+  // and servers. Best-effort persistence; never blocks a request.
+  const audit = new AuditLog({ dataDir, log });
+  await audit.init();
   const uploadTtlMs = uploadTtlMsFromEnv();
   const rooms = new RoomManager({ dataDir, uploadsDir, idleTtlMs, historyTtlMs, uploadTtlMs, log });
   await rooms.init();
@@ -246,11 +273,9 @@ export async function createHushServer({
     req.serverSession = session;
     next();
   };
-  const attachParams = { rooms, servers, sessions };
-
   const app = express();
   const server = http.createServer(app);
-  // PING OP v1.0 hardening: TCP_NODELAY (setNoDelay) + short keep-alive (see PING OP/src/server.js).
+  // PING OP v1.6 hardening: TCP_NODELAY (setNoDelay) + short keep-alive (see PING OP/src/server.js).
   const pingOpServer = createPingServer();
   pingOpServer.applyHardening(server);
   // Large uploads legitimately take minutes on slow connections. Node's
@@ -267,6 +292,11 @@ export async function createHushServer({
     pingInterval: 5000,
     pingTimeout: 8000,
     transports: ['websocket', 'polling'],
+    // PING OP v1.6: perframe deflate adds CPU + jitter to every tiny ping
+    // frame. Latency probes are tiny and chat is already compact, so turning
+    // compression off is a net win for RTT stability.
+    perMessageDeflate: false,
+    httpCompression: false,
     cors: { origin: false },
     allowRequest(req, callback) {
       const origin = req.headers.origin;
@@ -281,8 +311,27 @@ export async function createHushServer({
   });
 
   // PING OP socket echo lives in the library; realtime owns everything else.
+  const pingVersion = pingOpServer.getStats()?.version || '1.6.0';
   pingOpServer.attach(io);
-  attachRealtime(io, attachParams);
+  io.engine?.on?.('connection', (engineSocket) => {
+    try { engineSocket.transport?.socket?.setNoDelay?.(true); } catch { /* ignore */ }
+  });
+  const attachParams = {
+    rooms,
+    servers,
+    sessions,
+    audit,
+    guard: hushGuard,
+    version: HUSH_VERSION,
+    pingVersion,
+    voiceChannelTtlMs: voiceChannelTtlFromEnv(),
+    voiceReaperIntervalMs: voiceReaperIntervalFromEnv()
+  };
+  const realtime = attachRealtime(io, attachParams);
+  const voiceLifecycle = {
+    channelTtlMs: attachParams.voiceChannelTtlMs,
+    reaperIntervalMs: attachParams.voiceReaperIntervalMs
+  };
 
   app.disable('x-powered-by');
   // H3: only trust X-Forwarded-For when we know we are behind a proxy.
@@ -362,6 +411,17 @@ export async function createHushServer({
   app.post('/api/ping/stats', pingStatsLimit, (req, res) => {
     try { pingOpServer.reportStats(req.body || {}); } catch { /* ignore */ }
     res.json({ ok: true });
+  });
+
+  // PING OP 1.6: one no-store snapshot for the UI badge / ops dashboards.
+  const pingOpReadLimit = rateLimiter({ windowMs: 60_000, max: 120 });
+  app.get('/api/ping/op', pingOpReadLimit, (req, res) => {
+    res.setHeader('Cache-Control', 'no-store');
+    try {
+      res.json({ ok: true, version: pingVersion, ...pingOpServer.getStats(), label: pingOpServer.arabicLabel?.() || '' });
+    } catch {
+      res.status(503).json({ ok: false, error: 'ping-op-unavailable' });
+    }
   });
 
   // ICE servers for WebRTC (STUN + TURN). TURN credentials are short-lived
@@ -498,10 +558,14 @@ export async function createHushServer({
     try {
       res.json({
         ok: true,
+        version: HUSH_VERSION,
         rooms: await rooms.currentRoomCount(),
         uptime: Math.round(process.uptime()),
         // PING OP aggregate (server-side echo picture) for ops dashboards.
-        ping: pingOpServer.getStats()
+        ping: pingOpServer.getStats(),
+        guard: hushGuard.stats(),
+        audit: audit.stats(),
+        voice: voiceLifecycle
       });
     } catch (error) {
       next(error);
@@ -846,6 +910,22 @@ export async function createHushServer({
     res.json({ ok: true, messages: messages.map((message) => servers.publicMessage(message, viewer)) });
   });
 
+  // Hush audit trail for one server: staff-only, sanitized, newest first.
+  const auditReadLimit = rateLimiter({ windowMs: 60_000, max: 30 });
+  app.get('/api/servers/:id/audit', auditReadLimit, requireServerSession, (req, res) => {
+    const server = servers.get(req.params.id);
+    if (!server) return res.status(404).json({ error: 'server-not-found' });
+    const actor = req.serverSession.deviceId;
+    if (!servers.hasPermission(server, actor, 'manage_settings')) return res.status(403).json({ error: 'not-admin' });
+    res.setHeader('Cache-Control', 'no-store');
+    res.json({
+      ok: true,
+      serverId: server.id,
+      stats: audit.stats(),
+      entries: audit.list({ serverId: server.id, limit: req.query.limit })
+    });
+  });
+
   app.post('/api/servers/:id/channels', serverLimit, requireServerSession, async (req, res) => {
     const name = cleanChannelName(req.body?.name);
     if (!name) return res.status(400).json({ error: 'invalid-channel' });
@@ -947,9 +1027,8 @@ export async function createHushServer({
         return callback(null, true);
       }
       const extension = path.extname(file.originalname).toLowerCase();
-      const lowerName = String(file.originalname || '').toLowerCase();
-      const dangerous = /\.(exe|sh|bat|js|svg|php|jsp|py)$/.test(lowerName);
-      if (dangerous || lowerName.includes('.exe') || lowerName.includes('.sh')) {
+      const dangerous = dangerousUploadName(file.originalname);
+      if (dangerous) {
         const error = new Error('unsupported-file-type');
         error.status = 415;
         return callback(error);
@@ -1113,9 +1192,8 @@ export async function createHushServer({
     fileFilter(req, file, callback) {
       const extension = path.extname(file.originalname).toLowerCase();
       // Block double extensions like photo.jpg.exe and script-y names.
-      const lowerName = String(file.originalname || '').toLowerCase();
-      const dangerous = /\.(exe|sh|bat|js|svg|php|jsp|py)$/.test(lowerName);
-      if (dangerous || lowerName.includes('.exe') || lowerName.includes('.sh')) {
+      const dangerous = dangerousUploadName(file.originalname);
+      if (dangerous) {
         const error = new Error('unsupported-file-type');
         error.status = 415;
         return callback(error);
@@ -1195,8 +1273,7 @@ export async function createHushServer({
     limits: { fileSize: MAX_BOARD_AUDIO_BYTES, files: 2 },
     fileFilter(req, file, callback) {
       const extension = path.extname(file.originalname).toLowerCase();
-      const lowerName = String(file.originalname || '').toLowerCase();
-      const dangerous = /\.(exe|sh|bat|js|svg|php|jsp|py)$/.test(lowerName);
+      const dangerous = dangerousUploadName(file.originalname);
       if (file.fieldname === 'image') {
         if (dangerous || !BOARD_IMAGE_EXTENSIONS.has(extension) || !BOARD_IMAGE_MIME_TYPES.has(file.mimetype)) {
           const error = new Error('unsupported-file-type');
@@ -1324,8 +1401,7 @@ export async function createHushServer({
     limits: { fileSize: MAX_SERVER_ICON_BYTES, files: 1 },
     fileFilter(req, file, callback) {
       const extension = path.extname(file.originalname).toLowerCase();
-      const lowerName = String(file.originalname || '').toLowerCase();
-      const dangerous = /\.(exe|sh|bat|js|svg|php|jsp|py)$/.test(lowerName);
+      const dangerous = dangerousUploadName(file.originalname);
       if (dangerous || !BOARD_IMAGE_EXTENSIONS.has(extension) || !BOARD_IMAGE_MIME_TYPES.has(file.mimetype)) {
         const error = new Error('unsupported-file-type');
         error.status = 415;
@@ -1594,6 +1670,8 @@ export async function createHushServer({
     rooms,
     servers,
     feedback,
+    audit,
+    realtime,
     config: { publicDir, dataDir, uploadsDir },
     async start(listenPort = port, listenHost = host) {
       if (started) return server.address();
@@ -1662,6 +1740,7 @@ export async function createHushServer({
     async stop() {
       rooms.stopCleanup();
       cleanupStarted = false;
+      try { realtime.stop(); } catch { /* ignore */ }
       if (serverCleanupTimer) clearInterval(serverCleanupTimer);
       serverCleanupTimer = null;
       if (uploadCleanupTimer) clearInterval(uploadCleanupTimer);
@@ -1685,6 +1764,7 @@ export async function createHushServer({
           );
         }
       }
+      await audit.stop().catch(() => {});
       started = false;
     }
   };

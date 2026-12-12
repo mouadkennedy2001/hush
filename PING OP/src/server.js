@@ -1,5 +1,5 @@
 /**
- * PING OP v1.5 — Node server adapter.
+ * PING OP v1.6 — Node server adapter.
  *
  * attach(io) registers `ping:request` (echo + server clock + seq,
  * rate-limited per socket) echoing { ok, t, seq, serverTime, op, version }.
@@ -52,8 +52,22 @@ export function createPingServer(options = {}) {
   const maxPerSocketPerSecond = Math.max(1, Math.min(50, Math.round(Number(options.maxPerSocketPerSecond) || 5)));
   const maxPacketAgeMs = Math.max(1000, Math.min(120_000, Number(options.maxPacketAgeMs) || 30_000));
   const traffic = { received: 0, answered: 0, rateLimited: 0, stale: 0, invalid: 0 };
+  // v1.6: engine-level socket counters. Ops can see how many transports are
+  // open without scraping Socket.IO internals, and every transport gets
+  // TCP_NODELAY so a probe is never delayed by Nagle.
+  const sockets = { connected: 0, total: 0 };
 
   function attach(io) {
+    if (io?.engine?.on) {
+      io.engine.on('connection', (engineSocket) => {
+        sockets.connected += 1;
+        sockets.total += 1;
+        try { engineSocket.transport?.socket?.setNoDelay?.(true); } catch { /* ignore */ }
+        engineSocket.on?.('close', () => {
+          sockets.connected = Math.max(0, sockets.connected - 1);
+        });
+      });
+    }
     io.on('connection', (socket) => {
       socket.data.pingOpHits = [];
       socket.on('ping:request', (payload = {}, ack) => {
@@ -129,7 +143,7 @@ export function createPingServer(options = {}) {
   }
 
   function getStats() {
-    return { ...pingOp.getStats(), reported: lastReported, traffic: { ...traffic } };
+    return { ...pingOp.getStats(), reported: lastReported, traffic: { ...traffic }, sockets: { ...sockets } };
   }
 
   return { attach, httpHandler, applyHardening, getStats, reportStats, pingOp, arabicLabel };

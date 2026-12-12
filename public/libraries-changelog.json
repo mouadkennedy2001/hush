@@ -1,7 +1,83 @@
 {
-  "version": "libraries-3.5.0",
-  "updated": "2026-12-11",
+  "version": "libraries-3.6.0",
+  "updated": "2026-12-12",
   "entries": [
+    {
+      "date": "2026-12-12",
+      "ts": 1797100000000,
+      "library": "commands",
+      "version": "1.1.0",
+      "kind": "feature",
+      "titleEn": "commands 1.1.0 — one shared slash-command catalog for rooms and servers",
+      "titleAr": "commands 1.1.0 — كتالوج أوامر سلاش واحد مشترك للغرف والخوادم",
+      "pointsEn": [
+        "New src/commands.js parses, validates and executes /help /play /me /shrug /roll /flip /8ball /time /ping /stats /who /whois /guard /audit /invite /poll /remind /clear /version with bilingual help and per-command error text.",
+        "Rooms and servers receive commands over the dedicated room:command / server:command socket events, so E2EE chats still get the full catalog; public/js/chat-commands.js keeps a small local fallback for /clear, /help, /me and /shrug when offline.",
+        "Moderator-only commands (/invite, /poll, /remind) are gated server-side; reminders are capped (MAX_REMIND_MS) and timers are unref'd and cleared on shutdown."
+      ],
+      "pointsAr": [
+        "جديد src/commands.js يحلل ويتحقق وينفذ /help /play /me /shrug /roll /flip /8ball /time /ping /stats /who /whois /guard /audit /invite /poll /remind /clear /version مع مساعدة ثنائية اللغة ونص خطأ لكل أمر.",
+        "الغرف والخوادم تستقبل الأوامر عبر حدثي room:command / server:command المخصصين، فتحصل محادثات E2EE على الكتالوج الكامل؛ ويحتفظ public/js/chat-commands.js ببديل محلي صغير لـ /clear و/help و/me و/shrug عند انقطاع الاتصال.",
+        "أوامر المشرفين فقط (/invite و/poll و/remind) محمية على الخادم؛ والتذكيرات محدودة (MAX_REMIND_MS) ومؤقتاتها unref وتُمسح عند الإغلاق."
+      ]
+    },
+    {
+      "date": "2026-12-12",
+      "ts": 1797099900000,
+      "library": "audit",
+      "version": "1.0.0",
+      "kind": "feature",
+      "titleEn": "audit 1.0.0 — bounded audit log with JSONL persistence",
+      "titleAr": "audit 1.0.0 — سجل تدقيق محدود مع حفظ JSONL",
+      "pointsEn": [
+        "New src/audit-log.js keeps a bounded in-memory ring and appends sanitized JSONL at <dataDir>/audit.log, with rotation, list(), stats() and init()/stop().",
+        "Records joins, kicks, bans, channel/server deletions, upload disclosures, temporary voice room creation/removal and Hush Guard blocks, so moderation actions can be reviewed later.",
+        "Owners can read the audit through GET /api/servers/:id/audit; /api/health includes the latest audit stats and guard counters."
+      ],
+      "pointsAr": [
+        "جديد src/audit-log.js يحتفظ بحلقة ذاكرة محدودة ويضيف JSONL مُطهّرًا في <dataDir>/audit.log، مع تدوير وlist() وstats() وinit()/stop().",
+        "يسجل الانضمام والطرد والحظر وحذف القنوات/الخوادم وإفصاحات الرفع وإنشاء/إزالة غرف الصوت المؤقتة وحظر Hush Guard، لمراجعة إجراءات الإشراف لاحقًا.",
+        "يمكن للمالك قراءة التدقيق عبر GET /api/servers/:id/audit؛ و /api/health يتضمن أحدث إحصاءات التدقيق وعدّادات الحارس."
+      ]
+    },
+    {
+      "date": "2026-12-12",
+      "ts": 1797099800000,
+      "library": "hush-guard",
+      "version": "v1.1",
+      "kind": "security",
+      "titleEn": "Hush Guard v1.1 — hardened client checks and verifiable server stats",
+      "titleAr": "Hush Guard v1.1 — فحص عميل مقوّى وإحصاءات خادم قابلة للتحقق",
+      "pointsEn": [
+        "Client: NFKC normalization, bidi/zero-width and deceptive filename detection, dangerous double extensions and stricter attachment URL prefix checks; the server remains authoritative.",
+        "Server: inspected/clean/blocked/skipped/unavailable/disabled counters with stats(), surfaced in /api/health, the audit trail and /guard.",
+        "Upload routes normalize names with NFKC and strip control characters before storage, rejecting executable and double extensions."
+      ],
+      "pointsAr": [
+        "العميل: توحيد NFKC وكشف أحرف الاتجاه/العرض الصفري والأسماء المخادعة والامتدادات المزدوجة الخطرة وتدقيق أشد لبادئة رابط المرفق؛ ويبقى الخادم المرجع النهائي.",
+        "الخادم: عدّادات مفحوص/نظيف/ممنوع/متخطى/غير متاح/معطل مع stats()، تظهر في /api/health وسجل التدقيق و/guard.",
+        "مسارات الرفع توحّد الأسماء بـ NFKC وتزيل أحرف التحكم قبل الحفظ، وترفض الامتدادات التنفيذية والمزدوجة."
+      ]
+    },
+    {
+      "date": "2026-12-12",
+      "ts": 1797099700000,
+      "library": "ping-op",
+      "version": "1.6.0",
+      "kind": "update",
+      "titleEn": "PING OP 1.6.0 — lower latency (تحسين البنق)",
+      "titleAr": "PING OP 1.6.0 — تحسين البنق وزمن استجابة أقل",
+      "pointsEn": [
+        "perMessageDeflate and httpCompression are disabled for Socket.IO so tiny ping frames are not compressed and delayed on every round.",
+        "TCP_NODELAY is enabled on engine sockets and the engine keeps O(1) traffic counters, removing Nagle batching from the probe path.",
+        "PING_OP_VERSION, /api/ping/op, the badge and the mirrored public/js/ping-op engine all report 1.6.0 with the same APIs."
+      ],
+      "pointsAr": [
+        "تم تعطيل perMessageDeflate وhttpCompression في Socket.IO حتى لا تُضغط إطارات البنق الصغيرة وتتأخر في كل جولة.",
+        "تم تفعيل TCP_NODELAY على سوكتات المحرك مع عدّادات حركة O(1)، لإزالة تجميع Nagle من مسار المسبار.",
+        "PING_OP_VERSION و /api/ping/op والشارة والمحرك المنسوخ public/js/ping-op كلها تعرض 1.6.0 بنفس الواجهات."
+      ]
+    },
     {
       "date": "2026-12-11",
       "ts": 1797000000000,

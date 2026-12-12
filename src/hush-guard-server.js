@@ -84,28 +84,60 @@ export function createHushGuard({
 } = {}) {
   if (!['off', 'enforce'].includes(mode)) throw new Error('invalid-hush-guard-mode');
 
+  // v15.2 counters: shown by /guard and GET /api/health so operators can see
+  // whether enforcement is actually doing work (and how much it blocked).
+  const counters = {
+    inspected: 0,
+    clean: 0,
+    blocked: 0,
+    skipped: 0,
+    unavailable: 0,
+    disabled: 0
+  };
+
   async function inspect(scan, { route = 'upload', encrypted = false } = {}) {
-    if (mode === 'off') return { status: 'disabled' };
+    if (mode === 'off') {
+      counters.disabled += 1;
+      return { status: 'disabled' };
+    }
+    counters.inspected += 1;
     if (encrypted) {
+      counters.skipped += 1;
       log.info?.(`Hush Guard skipped encrypted upload (${route})`);
       return { status: 'skipped-encrypted' };
     }
     try {
       const result = await scan();
-      if (result?.status === 'clean') return result;
+      if (result?.status === 'clean') {
+        counters.clean += 1;
+        return result;
+      }
       if (result?.status === 'infected') {
+        counters.blocked += 1;
         log.warn?.(`Hush Guard blocked infected upload (${route}): ${result.signature || 'unknown-signature'}`);
         return result;
       }
       throw new Error('clamd-invalid-result');
     } catch (error) {
+      counters.unavailable += 1;
       log.error?.(`Hush Guard scanner unavailable (${route}): ${error.message}`);
       return { status: 'unavailable' };
     }
   }
 
+  function stats() {
+    return {
+      mode,
+      ...counters,
+      scanned: counters.inspected,
+      blocked: counters.blocked,
+      skipped: counters.skipped
+    };
+  }
+
   return {
     mode,
+    stats,
     inspectFile(filePath, options) {
       return inspect(() => scanner.scanFile(filePath), options);
     },

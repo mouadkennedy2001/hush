@@ -1,6 +1,31 @@
 {
-  "version": "15.0.0",
+  "version": "15.2.0",
   "entries": [
+    {
+      "date": "2026-12-12",
+      "ts": 1797100000000,
+      "kind": "feature",
+      "kindEn": "Feature",
+      "kindAr": "ميزة",
+      "titleEn": "v15.2: Hush Guard hardening, full slash-command catalog, voice room lifecycle, audit log, PING OP 1.6",
+      "titleAr": "v15.2: تقوية Hush Guard، كتالوج أوامر سلاش كامل، دورة حياة غرف الصوت، سجل تدقيق، وPING OP 1.6",
+      "pointsEn": [
+        "SECURITY Hush Guard client: NFKC normalization, bidi/zero-width and deceptive-filename detection, dangerous double extensions (file.pdf.exe) and stricter URL prefix checks; the server keeps counting inspected/clean/blocked/skipped/unavailable/disabled files and exposes guard stats to health and audit.",
+        "NEW shared command catalog for rooms and servers via room:command / server:command (E2EE safe): /help /play /me /shrug /roll /flip /8ball /time /ping /stats /who /whois /guard /audit /invite /poll /remind /clear /version, with bilingual help and moderator-only commands.",
+        "NEW voice lifecycle: temporary voice rooms are deleted immediately when the last member leaves, while permanent voice channels are auto-removed after 50h idle (HUSH_VOICE_CHANNEL_TTL_MS) by a periodic reaper (HUSH_VOICE_REAPER_INTERVAL_MS, 0 disables).",
+        "NEW audit library: bounded in-memory ring plus JSONL persistence at <dataDir>/audit.log for joins, kicks, bans, channel/server deletions, upload disclosures, temporary rooms and guard events; owners can read GET /api/servers/:id/audit.",
+        "PERF PING OP 1.6 reduces latency with disabled perMessageDeflate/httpCompression, TCP_NODELAY on engine sockets and O(1) engine counters; /api/ping/op and the shared badge now report 1.6.0.",
+        "SECURITY upload filenames are NFKC-normalized and stripped of control characters; executable and double extensions are rejected before storage in every upload route."
+      ],
+      "pointsAr": [
+        "أمان: عميل Hush Guard يوحّد NFKC ويكشف أحرف الاتجاه/العرض الصفري وأسماء الملفات المخادعة والامتدادات المزدوجة الخطرة (file.pdf.exe) وروابط غير مطابقة؛ ويعدّ الخادم الملفات المفحوصة/النظيفة/الممنوعة/المتخطاة/غير المتاحة/المعطلة ويعرض إحصاءات الحارس في الصحة وسجل التدقيق.",
+        "جديد: كتالوج أوامر مشترك للغرف والخوادم عبر room:command / server:command (متوافق مع E2EE): /help /play /me /shrug /roll /flip /8ball /time /ping /stats /who /whois /guard /audit /invite /poll /remind /clear /version، مع مساعدة ثنائية اللغة وأوامر للمشرفين فقط.",
+        "جديد: دورة حياة الصوت: غرف الصوت المؤقتة تُحذف فور خروج آخر عضو، والقنوات الصوتية الدائمة تُزال تلقائيًا بعد 50 ساعة خمول (HUSH_VOICE_CHANNEL_TTL_MS) عبر منظّف دوري (HUSH_VOICE_REAPER_INTERVAL_MS، و0 يعطّله).",
+        "جديد: مكتبة التدقيق: حلقة ذاكرة محدودة مع حفظ JSONL في <dataDir>/audit.log للانضمام والطرد والحظر وحذف القنوات/الخوادم وإفصاحات الرفع والغرف المؤقتة وأحداث الحارس؛ ويمكن للمالك قراءة GET /api/servers/:id/audit.",
+        "أداء: PING OP 1.6 يقلل زمن الاستجابة بتعطيل perMessageDeflate/httpCompression وTCP_NODELAY على سوكتات المحرك وعدّادات محرك O(1)؛ و /api/ping/op والشارة المشتركة تعرضان 1.6.0.",
+        "أمان: أسماء الرفع تُوحّد بـ NFKC وتُنظّف من أحرف التحكم، وتُرفض الامتدادات التنفيذية والمزدوجة قبل الحفظ في كل مسارات الرفع."
+      ]
+    },
     {
       "date": "2026-12-11",
       "ts": 1797000000000,

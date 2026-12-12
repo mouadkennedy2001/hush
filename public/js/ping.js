@@ -1,7 +1,7 @@
 import { t, onLanguageChange } from './i18n.js';
 import { createPingOp, createPacketScheduler, PING_OP_VERSION } from './ping-op/ping-op.js';
 
-// Live latency ("ping") meter — powered by PING OP v1.5 (see PING OP/src/client.js):
+// Live latency ("ping") meter — powered by PING OP v1.6 (see PING OP/src/client.js):
 // - up to 3 parallel probes per round (usually 1 on a stable link), take the
 //   MIN (best) RTT — kills polling/queue jitter without flooding the server
 //   (v3 used 3 fixed probes, which added contention and raised the very ping

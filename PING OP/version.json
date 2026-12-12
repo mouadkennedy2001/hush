@@ -1,8 +1,8 @@
 {
   "name": "ping-op",
-  "version": "1.5.1",
+  "version": "1.6.0",
   "status": "active",
-  "description": "PING OP v1.5.1 — adaptive ping library written from scratch (loss-aware offline state + bounded options).",
+  "description": "PING OP v1.6 — adaptive ping library written from scratch (loss-aware offline state, bounded options, compression-free transport).",
   "writtenFromScratch": true,
   "entrypoints": [
     "src/ping-op.js",

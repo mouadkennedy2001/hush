@@ -46,7 +46,7 @@
  * No I/O, no timers, no DOM — unit-testable in plain Node.
  */
 
-export const PING_OP_VERSION = '1.5.1';
+export const PING_OP_VERSION = '1.6.0';
 export const PING_OP_NAME = 'ping-op';
 
 export const MAX_SAMPLES = 60;

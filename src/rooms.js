@@ -290,6 +290,16 @@ export class RoomManager {
     return room;
   }
 
+  /**
+   * Non-creating lookup used by timers (reminders, reapers) that must not
+   * resurrect an idle room just to post a message into it.
+   */
+  get(rawCode) {
+    const code = normalizeCode(rawCode);
+    if (!isValidCode(code)) return null;
+    return this.#rooms.get(code) ?? null;
+  }
+
   async codeExists(code) {
     if (this.#rooms.has(code)) return true;
     try {

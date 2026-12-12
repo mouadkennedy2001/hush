@@ -33,6 +33,9 @@ Zerouki Ahmed Mouad (زروقي احمد معاذ)
 - **Optional Supabase storage** — server metadata and history in Postgres, and AES-256-GCM-encrypted files in a private Storage bucket.
 - **Microphone processing** — a WebAudio chain documented in [`mic/README.md`](./mic/README.md).
 - **Log and feedback board** — a bilingual changelog dialog and a server-backed board for bug reports and feature suggestions.
+- **Slash commands** — a shared catalog in rooms and servers: `/help`, `/play`, `/me`, `/shrug`, `/roll`, `/flip`, `/8ball`, `/time`, `/ping`, `/stats`, `/who`, `/whois`, `/guard`, `/audit`, `/invite`, `/poll`, `/remind`, `/clear`, and `/version`. Commands travel over dedicated socket events, so they also work in E2EE chats; `/help` is bilingual.
+- **Voice channel lifecycle** — temporary voice rooms are deleted as soon as the last member leaves; empty permanent voice channels are removed after 50 hours of inactivity (configurable) so servers do not accumulate dead channels.
+- **Audit log** — joins, kicks, bans, channel/server deletions, upload disclosures, temporary rooms, and Hush Guard actions are kept in a bounded memory ring and appended to `<DATA_DIR>/audit.log`; owners can read `GET /api/servers/:id/audit`.
 
 ## Quick start
 
@@ -74,6 +77,8 @@ to the browser.
 | `HUSH_GUARD_MAX_SCAN_BYTES` | `125829120` (120 MiB) | Maximum byte count streamed to ClamAV |
 | `HUSH_TRUST_PROXY` | `0` | Set to `1` only behind a known reverse proxy; otherwise `X-Forwarded-For` is spoofable |
 | `HUSH_UPLOAD_TTL_DAYS` | `7` | How long unreferenced room/server upload files are kept before the orphan sweep deletes them |
+| `HUSH_VOICE_CHANNEL_TTL_MS` | `180000000` (50 hours) | Idle time after which an empty permanent voice channel is deleted; temporary voice rooms are deleted as soon as they empty |
+| `HUSH_VOICE_REAPER_INTERVAL_MS` | `300000` (5 minutes) | How often the voice-channel reaper runs; `0` disables it |
 | `UPLOAD_QUOTA_BYTES` | `536870912` (512 MB) | Per-server upload storage budget |
 | `STUN_URLS` | Google STUN list | Comma-separated STUN URLs |
 | `TURN_URLS` | Open Relay static-auth URLs | Comma-separated TURN URLs |

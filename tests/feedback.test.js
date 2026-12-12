@@ -308,7 +308,7 @@ test('feedback UI has two separate buttons, safe rendering and bilingual strings
   assert.match(ui, /'feedback\.cycleNote'/, 'the 30-day lifecycle is explained in the UI');
 
   const changelog = JSON.parse(await readFile(path.join(PUBLIC, 'changelog.json'), 'utf8'));
-  assert.equal(changelog.version, '15.0.0');
+  assert.equal(changelog.version, '15.2.0');
   const feedbackEntry = changelog.entries.find((e) => /v15/i.test(e.titleEn) && /feedback/i.test(e.titleEn));
   assert.ok(feedbackEntry, 'v15 feedback entry present');
   assert.equal(feedbackEntry.kind, 'feature');
