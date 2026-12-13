@@ -1202,3 +1202,42 @@ body, .message-text, .commands-row-summary, .feedback-cycle { overflow-wrap: any
 
 /* ---------- Keyboard focus is always visible ---------- */
 :focus-visible { outline: 2px solid var(--color-signal-blue); outline-offset: 2px; }
+
+/* ==========================================================================
+   v15.7 responsive deep-fix layer
+   --------------------------------------------------------------------------
+   Found by a full per-page audit at 320px-2560px (plus short landscape):
+   landing/room/server never scrolled sideways, but a few touch targets were
+   still below 44px, the room stage was taller than tiny phones need, and
+   printing dumped the whole app chrome onto paper.
+   ========================================================================== */
+
+@media (pointer: coarse) {
+  .nav-utility .btn-sm,
+  .nav-utility .nav-support,
+  .nav-core .theme-toggle,
+  .nav-core .lang-toggle { min-width: 44px; }
+  .server-channel-del { min-width: 44px; min-height: 44px; }
+}
+
+@media (max-width: 380px) {
+  .stage { min-height: min(460px, 78dvh); }
+}
+
+/* ---------- Print: transcript, not app chrome ---------- */
+@media print {
+  .site-nav, .room-bar, .control-bar, .composer, .chat-fab, .stage,
+  .tour-card, .app-prompt, .app-update, .more-sheet, .more-scrim, .bar-menu,
+  .server-channels, .server-members, .server-invite-card, .server-owner-tools,
+  .server-settings-toggle, .hero-visual, .footer, .nav-utility, .nav-links {
+    display: none !important;
+  }
+  html, body, .room-shell, .room-body, .server-body, .server-main, .room-main {
+    height: auto !important;
+    overflow: visible !important;
+    display: block !important;
+  }
+  .side-panel, .server-stage { max-height: none !important; overflow: visible !important; }
+  .messages { overflow: visible !important; max-height: none !important; }
+  body { background: #fff; color: #000; }
+}

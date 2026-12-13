@@ -304,7 +304,7 @@
   }
 
   .server-channel { min-height: 42px; }
-  .server-channel-del { min-width: 36px; min-height: 36px; justify-content: center; }
+  .server-channel-del { min-width: 44px; min-height: 44px; justify-content: center; }
   .server-settings-toggle { min-height: 46px; }
   .server-owner-tools { padding: 10px; }
 }

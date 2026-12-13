@@ -1,6 +1,27 @@
 {
-  "version": "15.6.0",
+  "version": "15.7.0",
   "entries": [
+    {
+      "date": "2026-12-13",
+      "ts": 1797500000000,
+      "kind": "feature",
+      "kindEn": "Feature",
+      "kindAr": "ميزة",
+      "titleEn": "v15.7: deeper responsive polish for every screen, all libraries updated to latest (dotenv 18, Supabase 1.10/2.120, Tauri CLI 2.13.1) with zero vulnerabilities, libraries-log fixes and a clean print view",
+      "titleAr": "v15.7: تحسين تجاوب أعمق لكل الشاشات، وتحديث كل المكتبات لأحدث إصداراتها (dotenv 18 وSupabase 1.10/2.120 وTauri CLI 2.13.1) بصفر ثغرات، وإصلاحات سجل المكتبات وطباعة نظيفة",
+      "pointsEn": [
+        "IMPROVED responsive deep-audit at 320px-2560px plus short landscape across landing, rooms, servers and dialogs: mic setting sliders now stack label-over-slider on small phones instead of being starved by a fixed column, the server channel delete button is a full 44px touch target, nav icon buttons keep 44px width on touch screens, the room stage fits tiny phones, and the 404 page viewport matches the rest of the site.",
+        "UPDATED every library to its latest release: dotenv 16.6.1 to 18.0.10 (with quiet: true for its new logging), @supabase/server to 1.10.0 and @supabase/supabase-js to 2.120.0 (verified against the server store), @tauri-apps/cli to 2.13.1, and mediasoup-client correctly moved to devDependencies with the SFU bundle rebuilt. npm audit reports 0 vulnerabilities.",
+        "FIXED the Libraries log: a new Dependencies tab documents this update inside the site, and entries from libraries the dialog did not know were being mislabeled as mic — they now show their own names.",
+        "NEW print stylesheet: printing a room or server now produces a clean chat transcript instead of app chrome, toolbars and dialogs."
+      ],
+      "pointsAr": [
+        "تحسين: تدقيق تجاوب معمّق من 320px إلى 2560px مع الوضع الأفقي القصير في الصفحة الرئيسية والغرف والسيرفرات والحوارات: منزلقات إعدادات الميكروفون تتكدّس (التسمية فوق المنزلق) على الهواتف الصغيرة بدل أن يضغطها عمود ثابت، وزر حذف القناة في السيرفر أصبح هدف لمس 44px كاملًا، وأزرار التنقل الأيقونية تحفظ عرض 44px على الشاشات اللمسية، ومسرح الغرفة يناسب الهواتف الدقيقة، وviewport صفحة 404 صار موحدًا مع بقية الموقع.",
+        "تحديث: كل المكتبات لأحدث إصداراتها: ‏dotenv من 16.6.1 إلى 18.0.10 (مع quiet: true لسلوك تسجيله الجديد)، و@supabase/server إلى 1.10.0 و@supabase/supabase-js إلى 2.120.0 (تم التحقق منهما ضد مخزن الخادم)، و@tauri-apps/cli إلى 2.13.1، ونقل mediasoup-client بشكل صحيح إلى devDependencies مع إعادة بناء حزمة SFU. وفحص npm audit يفيد بصفر ثغرات.",
+        "إصلاح: سجل المكتبات داخل الموقع: تبويب «التبعيات» الجديد يوثّق هذا التحديث داخل الموقع، وإدخالات المكتبات غير المعروفة سابقًا كانت تظهر خطأً باسم mic — أصبحت الآن تعرض أسماءها الحقيقية.",
+        "جديد: أنماط طباعة: طباعة غرفة أو سيرفر تنتج الآن نص محادثة نظيفًا بدل واجهة التطبيق وأشرطة الأدوات والحوارات."
+      ]
+    },
     {
       "date": "2026-12-13",
       "ts": 1797300000000,

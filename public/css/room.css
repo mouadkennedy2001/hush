@@ -2467,6 +2467,12 @@ html[data-theme="dark"] .control[aria-pressed="true"] {
   width: 100%;
   accent-color: var(--color-deep-signal);
 }
+/* v15.7: on narrow phones the fixed 150px label column starved the slider;
+   stack label above slider+value so the range stays comfortably draggable. */
+@media (max-width: 480px) {
+  .mic-slider-row { grid-template-columns: minmax(0, 1fr) 52px; }
+  .mic-slider-row > label { grid-column: 1 / -1; }
+}
 .mic-toggles {
   margin: 0;
 }

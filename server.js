@@ -10,7 +10,7 @@ import { createHushServer } from './src/app.js';
 
 const ROOT = path.dirname(fileURLToPath(import.meta.url));
 for (const file of ['.env.local', '.env']) {
-  const { error } = dotenv.config({ path: path.join(ROOT, file) });
+  const { error } = dotenv.config({ path: path.join(ROOT, file), quiet: true });
   if (error && error.code !== 'ENOENT') throw error;
 }
 

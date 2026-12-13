@@ -1,7 +1,7 @@
 import { t, getLanguage, onLanguageChange } from './i18n.js';
 import { playSound } from './sounds.js';
 
-// Dedicated Libraries log (mic + PING OP) — separate from the main Log.
+// Dedicated Libraries log (mic, PING OP, deps, ...) — separate from the main Log.
 // Data comes from /api/libraries-changelog (public/libraries-changelog.json).
 // Bilingual: entries carry En/Ar fields and re-render on language change.
 // Filter tabs: All / mic / ping-op. Search filters titles + points.
@@ -25,7 +25,11 @@ function libraryLabel(lib) {
   if (lib === 'ping-op') return getLanguage() === 'ar' ? 'PING OP — تحسين البنق' : 'PING OP — Ping Optimizer';
   if (lib === 'giphy') return getLanguage() === 'ar' ? 'Giphy — صور GIF' : 'Giphy — GIF search';
   if (lib === 'soundboard') return getLanguage() === 'ar' ? 'soundboard — لوحة الصوت' : 'soundboard — Soundboard';
-  return getLanguage() === 'ar' ? 'mic — المايك' : 'mic — Microphone';
+  if (lib === 'deps') return getLanguage() === 'ar' ? 'deps — التبعيات' : 'deps — Dependencies';
+  if (lib === 'mic') return getLanguage() === 'ar' ? 'mic — المايك' : 'mic — Microphone';
+  // v15.7 fix: unknown/newer libraries (commands, audit, hush-guard, ...) used
+  // to be mislabeled as "mic". Show their own id instead of a wrong name.
+  return String(lib || 'mic');
 }
 
 function ensureDialog() {
@@ -84,7 +88,8 @@ function renderTabs(dialog) {
     { id: 'mic', label: 'mic' },
     { id: 'ping-op', label: getLanguage() === 'ar' ? 'PING OP — تحسين البنق' : 'PING OP' },
     { id: 'giphy', label: 'Giphy' },
-    { id: 'soundboard', label: getLanguage() === 'ar' ? 'لوحة الصوت' : 'Soundboard' }
+    { id: 'soundboard', label: getLanguage() === 'ar' ? 'لوحة الصوت' : 'Soundboard' },
+    { id: 'deps', label: getLanguage() === 'ar' ? 'التبعيات' : 'Dependencies' }
   ];
   for (const f of filters) {
     const tab = el('button', 'emoji-tab', f.label);
