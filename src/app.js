@@ -653,7 +653,13 @@ export async function createHushServer({
       'invalid-device': 400,
       'invalid-item': 404,
       'invalid-type': 400,
-      'not-owned': 403
+      'not-owned': 403,
+      'invalid-price': 400,
+      'invalid-payload': 400,
+      'invalid-achievement': 400,
+      'insufficient-coins': 402,
+      'item-exists': 409,
+      'ad-limit': 429
     };
     const status = statusByCode[error?.code];
     if (status) return res.status(status).json({ error: error.code });
@@ -668,7 +674,23 @@ export async function createHushServer({
   app.get('/api/store/catalog', storeReadLimit, async (req, res, next) => {
     try {
       const items = await store.getCatalog();
-      res.json({ ok: true, free: true, backend: store.backend || 'custom', items });
+      // v15.9: credit each designer design with its designer's public name.
+      const names = new Map();
+      for (const item of items) {
+        const designerId = item?.designerDeviceId || '';
+        if (!designerId || names.has(designerId)) continue;
+        try {
+          const designer = await store.getUser(designerId);
+          names.set(designerId, String(designer?.displayName || ''));
+        } catch {
+          names.set(designerId, '');
+        }
+      }
+      const enriched = items.map((item) => ({
+        ...item,
+        designerName: item?.designerDeviceId ? (names.get(item.designerDeviceId) || '') : ''
+      }));
+      res.json({ ok: true, free: true, backend: store.backend || 'custom', items: enriched });
     } catch (error) {
       next(error);
     }
@@ -710,6 +732,46 @@ export async function createHushServer({
       const displayName = req.body?.displayName ?? req.body?.name ?? '';
       const profile = await withProfilePicture(await store.setDisplayName(req.params.deviceId, displayName));
       res.json({ ok: true, profile });
+    } catch (error) {
+      storeFailure(error, res, next);
+    }
+  });
+
+  // Hush Coins + Designer (v15.9): publish a design (free or coin-priced),
+  // read the wallet, claim a once/twice-daily ad coin, and grant one-off
+  // achievement coins. Purchases ride the claim endpoint above.
+  app.post('/api/store/:deviceId/publish', storeWriteLimit, async (req, res, next) => {
+    try {
+      const published = await store.publish(req.params.deviceId, req.body || {});
+      const profile = await withProfilePicture(published.profile);
+      res.status(201).json({ ok: true, item: published.item, profile, wallet: published.wallet });
+    } catch (error) {
+      storeFailure(error, res, next);
+    }
+  });
+
+  app.get('/api/store/:deviceId/coins/wallet', storeReadLimit, async (req, res, next) => {
+    try {
+      const wallet = await store.getWallet(req.params.deviceId);
+      res.json({ ok: true, wallet });
+    } catch (error) {
+      storeFailure(error, res, next);
+    }
+  });
+
+  app.post('/api/store/:deviceId/coins/ad', storeWriteLimit, async (req, res, next) => {
+    try {
+      const wallet = await store.claimAdReward(req.params.deviceId);
+      res.status(201).json({ ok: true, wallet });
+    } catch (error) {
+      storeFailure(error, res, next);
+    }
+  });
+
+  app.post('/api/store/:deviceId/coins/achievement', storeWriteLimit, async (req, res, next) => {
+    try {
+      const result = await store.grantAchievement(req.params.deviceId, req.body?.key ?? req.body?.achievement ?? '');
+      res.json({ ok: true, ...result });
     } catch (error) {
       storeFailure(error, res, next);
     }
@@ -1659,6 +1721,11 @@ export async function createHushServer({
 
   app.get('/u/:deviceId', (req, res) => {
     res.sendFile(path.join(publicDir, 'profile.html'));
+  });
+
+  // Hush Designer (v15.9): anyone can design + publish store items.
+  app.get('/designer', (req, res) => {
+    res.sendFile(path.join(publicDir, 'designer.html'));
   });
 
   app.get('/r/:code', (req, res) => {

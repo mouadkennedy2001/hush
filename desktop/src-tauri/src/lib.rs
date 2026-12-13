@@ -117,10 +117,19 @@ fn current_os() -> &'static str {
 
 /// Fetch the latest GitHub release and return update info when it is
 /// newer than this build. Pure network + parsing; never panics.
+/// One retry guards against a transient GitHub/network hiccup turning
+/// into a wrong "you are up to date" (or a scary error) — v15.9.
 fn fetch_latest_update() -> Option<UpdateInfo> {
+    fetch_latest_update_once().or_else(|| {
+        std::thread::sleep(Duration::from_millis(600));
+        fetch_latest_update_once()
+    })
+}
+
+fn fetch_latest_update_once() -> Option<UpdateInfo> {
     let response = ureq::get(RELEASES_API)
-        .timeout(Duration::from_secs(10))
-        .set("User-Agent", "HushDesktop/15.5")
+        .timeout(Duration::from_secs(15))
+        .set("User-Agent", concat!("HushDesktop/", env!("CARGO_PKG_VERSION")))
         .set("Accept", "application/vnd.github+json")
         .call()
         .ok()?;
@@ -299,7 +308,7 @@ fn probe_http(url: String) -> bool {
     let target = format!("{}/api/health", url.trim_end_matches('/'));
     match ureq::get(&target)
         .timeout(Duration::from_secs(5))
-        .set("User-Agent", "HushDesktop/15.5")
+        .set("User-Agent", concat!("HushDesktop/", env!("CARGO_PKG_VERSION")))
         .call()
     {
         Ok(response) => (200..300).contains(&response.status()),
@@ -309,26 +318,50 @@ fn probe_http(url: String) -> bool {
 }
 
 /// Check GitHub Releases for a newer desktop build. Returns the cached
-/// result when the startup check already found one.
+/// result when the startup check already found one. Network failures are
+/// reported as Err (with the real reason) instead of a silent None, so the
+/// UI can show what actually went wrong and offer a retry — v15.9.
 #[tauri::command]
-fn check_for_update(state: State<'_, UpdateCache>) -> Option<UpdateInfo> {
+async fn check_for_update(
+    state: State<'_, UpdateCache>,
+) -> Result<Option<UpdateInfo>, String> {
     if let Ok(cache) = state.0.lock() {
         if let Some(info) = cache.clone() {
-            return Some(info);
+            return Ok(Some(info));
         }
     }
-    let info = fetch_latest_update()?;
-    if let Ok(mut cache) = state.0.lock() {
-        *cache = Some(info.clone());
+    let info = tauri::async_runtime::spawn_blocking(fetch_latest_update)
+        .await
+        .map_err(|e| format!("update check task failed: {e}"))?;
+    match info {
+        Some(info) => {
+            if let Ok(mut cache) = state.0.lock() {
+                *cache = Some(info.clone());
+            }
+            Ok(Some(info))
+        }
+        None => {
+            // Distinguish "already latest" from "could not reach GitHub":
+            // probe once more and surface a readable error when offline.
+            let reachable = ureq::get(RELEASES_API)
+                .timeout(Duration::from_secs(8))
+                .set(
+                    "User-Agent",
+                    concat!("HushDesktop/", env!("CARGO_PKG_VERSION")),
+                )
+                .call()
+                .is_ok();
+            if reachable {
+                Ok(None)
+            } else {
+                Err("Could not reach GitHub Releases. Check your connection and try again."
+                    .to_string())
+            }
+        }
     }
-    Some(info)
 }
 
-/// Download the update installer to the temp folder and return its path.
-/// Only https URLs are accepted so a remote page cannot steer this to a
-/// local file or an arbitrary scheme.
-#[tauri::command]
-fn download_update(url: String, name: String) -> Result<String, String> {
+fn download_update_blocking(url: String, name: String) -> Result<String, String> {
     if !url.starts_with("https://") {
         return Err("update url must be https".to_string());
     }
@@ -336,13 +369,13 @@ fn download_update(url: String, name: String) -> Result<String, String> {
     let target = std::env::temp_dir().join(&file_name);
     let response = ureq::get(&url)
         .timeout(Duration::from_secs(600))
-        .set("User-Agent", "HushDesktop/15.5")
+        .set("User-Agent", concat!("HushDesktop/", env!("CARGO_PKG_VERSION")))
         .call()
-        .map_err(|e| e.to_string())?;
+        .map_err(|e| format!("download failed: {e}"))?;
     let mut reader = response.into_reader();
     let mut file =
         std::fs::File::create(&target).map_err(|e| format!("create {}: {e}", target.display()))?;
-    std::io::copy(&mut reader, &mut file).map_err(|e| e.to_string())?;
+    std::io::copy(&mut reader, &mut file).map_err(|e| format!("download failed: {e}"))?;
     file.flush().map_err(|e| e.to_string())?;
     target
         .to_str()
@@ -350,11 +383,17 @@ fn download_update(url: String, name: String) -> Result<String, String> {
         .ok_or_else(|| "installer path is not valid UTF-8".to_string())
 }
 
-/// Launch a downloaded installer. Windows NSIS runs silently (`/S`) and
-/// MSI via msiexec; macOS/Linux open the file with the OS handler. On
-/// Windows the app then quits so the installer can replace its files.
+/// Download the update installer to the temp folder and return its path.
+/// Only https URLs are accepted so a remote page cannot steer this to a
+/// local file or an arbitrary scheme.
 #[tauri::command]
-fn launch_installer(app: AppHandle, path: String) -> Result<(), String> {
+async fn download_update(url: String, name: String) -> Result<String, String> {
+    tauri::async_runtime::spawn_blocking(move || download_update_blocking(url, name))
+        .await
+        .map_err(|e| format!("download task failed: {e}"))?
+}
+
+fn launch_installer_blocking(app: AppHandle, path: String) -> Result<(), String> {
     let installer = std::path::Path::new(&path);
     if !installer.is_file() {
         return Err(format!("installer not found: {path}"));
@@ -389,11 +428,40 @@ fn launch_installer(app: AppHandle, path: String) -> Result<(), String> {
     if cfg!(target_os = "windows") {
         QUIT_REQUESTED.store(true, Ordering::SeqCst);
         std::thread::spawn(move || {
-            std::thread::sleep(Duration::from_millis(800));
+            // Give the NSIS installer a moment to take over before we exit,
+            // so it never races a still-running app holding the exe files.
+            std::thread::sleep(Duration::from_millis(1500));
             app.exit(0);
         });
     }
     Ok(())
+}
+
+/// Launch a downloaded installer. Windows NSIS runs silently (`/S`) and
+/// MSI via msiexec; macOS/Linux open the file with the OS handler. On
+/// Windows the app then quits so the installer can replace its files.
+#[tauri::command]
+fn launch_installer(app: AppHandle, path: String) -> Result<(), String> {
+    launch_installer_blocking(app, path)
+}
+
+/// One-shot update (v15.9): check GitHub, download the installer for this
+/// OS and launch it — all inside Rust, off the main thread. The web UI
+/// makes a single invoke instead of chaining check → download → launch,
+/// which was the fragile path behind the old "update always errors".
+/// Returns the installed version on success; errors carry the real reason.
+#[tauri::command]
+async fn install_update(app: AppHandle) -> Result<String, String> {
+    let app_for_task = app.clone();
+    tauri::async_runtime::spawn_blocking(move || -> Result<String, String> {
+        let info = fetch_latest_update()
+            .ok_or_else(|| "No newer Hush version is available right now.".to_string())?;
+        let path = download_update_blocking(info.asset_url.clone(), info.asset_name.clone())?;
+        launch_installer_blocking(app_for_task, path)?;
+        Ok(info.version)
+    })
+    .await
+    .map_err(|e| format!("update task failed: {e}"))?
 }
 
 /// Show a native OS notification for a mention received while the app
@@ -473,6 +541,7 @@ pub fn run() {
             check_for_update,
             download_update,
             launch_installer,
+            install_update,
             notify_message,
             get_autostart,
             set_autostart
@@ -619,6 +688,46 @@ mod tests {
             select_update_asset(&assets, "linux").unwrap().1,
             "https://x/app.deb"
         );
+    }
+
+    #[test]
+    #[ignore = "live network probe of the GitHub Releases API (manual diagnosis)"]
+    fn probe_live_github_latest_release() {
+        match ureq::get(super::RELEASES_API)
+            .timeout(std::time::Duration::from_secs(10))
+            .set("User-Agent", concat!("HushDesktop/", env!("CARGO_PKG_VERSION")))
+            .set("Accept", "application/vnd.github+json")
+            .call()
+        {
+            Ok(response) => {
+                let status = response.status();
+                let body = response.into_string().unwrap_or_default();
+                println!("github api status={} body_head={}", status, &body[..body.len().min(300)]);
+            }
+            Err(error) => println!("github api error={}", error),
+        }
+        let info = super::fetch_latest_update();
+        println!("fetch_latest_update -> {:?}", info);
+
+        // Also exercise the real download path against the current release.
+        let response = ureq::get(super::RELEASES_API)
+            .set("User-Agent", "HushDesktop")
+            .call()
+            .expect("api call");
+        let release: serde_json::Value =
+            serde_json::from_str(&response.into_string().expect("body")).expect("json");
+        if let Some((name, url)) = super::select_update_asset(release.get("assets").unwrap(), "windows") {
+            println!("selected asset {} -> {}", name, url);
+            match super::download_update_blocking(url, name) {
+                Ok(path) => {
+                    let size = std::fs::metadata(&path).map(|m| m.len()).unwrap_or(0);
+                    println!("download_update ok path={} size={}", path, size);
+                }
+                Err(error) => println!("download_update FAILED: {}", error),
+            }
+        } else {
+            println!("no windows asset selected");
+        }
     }
 
     #[test]

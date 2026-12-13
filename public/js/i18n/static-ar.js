@@ -482,6 +482,9 @@ export const staticAr = {
 
   // Hush Store & public profiles (v15.8)
   'Hush Store': 'متجر Hush',
+  'Hush Designer': 'مصمم Hush',
+  'Designer': 'المصمم',
+  'Hush Coins': 'عملات Hush',
   'Free forever': 'مجاني دائمًا',
   'Free profile decorations, emoji packs, and sound packs — saved for this device.':
     'زينة بروفايل وحزم إيموجي وأصوات مجانية — محفوظة لهذا الجهاز.',

@@ -27,6 +27,7 @@ function libraryLabel(lib) {
   if (lib === 'soundboard') return getLanguage() === 'ar' ? 'soundboard — لوحة الصوت' : 'soundboard — Soundboard';
   if (lib === 'deps') return getLanguage() === 'ar' ? 'deps — التبعيات' : 'deps — Dependencies';
   if (lib === 'store') return getLanguage() === 'ar' ? 'store — متجر Hush' : 'store — Hush Store';
+  if (lib === 'designer') return getLanguage() === 'ar' ? 'designer — مصمم Hush' : 'designer — Hush Designer';
   if (lib === 'mic') return getLanguage() === 'ar' ? 'mic — المايك' : 'mic — Microphone';
   // v15.7 fix: unknown/newer libraries (commands, audit, hush-guard, ...) used
   // to be mislabeled as "mic". Show their own id instead of a wrong name.
@@ -91,7 +92,8 @@ function renderTabs(dialog) {
     { id: 'giphy', label: 'Giphy' },
     { id: 'soundboard', label: getLanguage() === 'ar' ? 'لوحة الصوت' : 'Soundboard' },
     { id: 'deps', label: getLanguage() === 'ar' ? 'التبعيات' : 'Dependencies' },
-    { id: 'store', label: getLanguage() === 'ar' ? 'متجر Hush' : 'Hush Store' }
+    { id: 'store', label: getLanguage() === 'ar' ? 'متجر Hush' : 'Hush Store' },
+    { id: 'designer', label: getLanguage() === 'ar' ? 'مصمم Hush' : 'Hush Designer' }
   ];
   for (const f of filters) {
     const tab = el('button', 'emoji-tab', f.label);

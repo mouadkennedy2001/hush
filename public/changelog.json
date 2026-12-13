@@ -1,6 +1,27 @@
 {
-  "version": "15.8.0",
+  "version": "15.9.0",
   "entries": [
+    {
+      "date": "2026-12-13",
+      "ts": 1797700000000,
+      "kind": "feature",
+      "kindEn": "Feature",
+      "kindAr": "ميزة",
+      "titleEn": "v15.9: desktop update fixed for good (one-shot Rust installer), Hush Designer — design store items and sell them for Hush Coins earned from once/twice-daily local ads + achievement coins, and deeper responsive polish",
+      "titleAr": "v15.9: إصلاح تحديث التطبيق نهائيًا (مثبّت Rust بخطوة واحدة)، ومصمم Hush — صمّم عناصر المتجر وبِعها بعملات Hush تُكتسب من إعلانات محلية مرة أو مرتين يوميًا + مكافآت إنجاز، وتجاوب أعمق",
+      "pointsEn": [
+        "FIXED desktop updating (it always errored before): the web UI used to chain three separate Rust calls from the loaded page, and on remote pages the Tauri bridge object is often missing. Now a single Rust command (install_update) checks GitHub Releases, downloads the right installer for your OS and launches it — all off the main thread. The JavaScript bridge falls back to __TAURI_INTERNALS__.invoke, shows the real error text, retries once, and finally opens the direct installer link. Manual checks no longer bounce you to the releases page on failure.",
+        "NEW Hush Designer at /designer: a wide, friendly studio with a live animated profile preview. Design avatar frames, banners, name colors and themes (colors, gradients, glow, patterns, pulse/shine/spin/float motion, name fonts), emoji packs and sound packs — individually or as a bundle — with presets, a Randomize button and drafts saved on this device. Publish instantly, free or priced in Hush Coins, under your public profile name.",
+        "NEW Hush Coins economy in the Store: designer items show a coin badge and a Buy button, credit their designer, and track sales. Coins come from a small local Hush ad card (1 completed ad = 1 coin, at most 1–2 coins a day per device, shown in the site and the desktop app) and from achievements: first profile name +1, first claim +1, first published design +2. Balances and the coin ledger live in Supabase (hush_store_wallets / hush_store_coin_events) with the same local-file fallback as the rest of the store.",
+        "IMPROVED responsiveness again: the Designer stacks preview-over-controls on tablets and phones, pickers and buttons get full 48px touch targets, the ad card becomes a bottom sheet on small screens, and store cards wrap cleanly at 320px. Decorations you equip now animate (pulse/shine/spin/float), carry patterns and name fonts in rooms, servers, the store and public profiles."
+      ],
+      "pointsAr": [
+        "إصلاح: تحديث تطبيق سطح المكتب (كان يخطئ دائمًا): كانت الواجهة تسلسل ثلاثة نداءات Rust منفصلة من الصفحة المحملة، وعلى الصفحات البعيدة غالبًا ما يغيب جسر Tauri. الآن أمر Rust واحد (install_update) يتحقق من إصدارات GitHub وينزّل مثبت نظامك ويطلقه — كله خارج الخيط الرئيسي. وجسر JavaScript يرجع إلى __TAURI_INTERNALS__.invoke ويعرض نص الخطأ الحقيقي ويعيد المحاولة مرة ثم يفتح رابط المثبت مباشرة. والفحص اليدوي لم يعد يفتح صفحة الإصدارات عند الفشل.",
+        "جديد: مصمم Hush على ‎/designer‎: استوديو واسع وودود بمعاينة بروفايل حية متحركة. صمّم إطارات أفاتار وبنرات وألوان اسم وثيمات (ألوان وتدرجات وتوهج وأنماط وحركات نبض/بريق/دوران/طفو وخطوط اسم) وحزم إيموجي وأصوات — منفردة أو كحزمة — مع إعدادات جاهزة وزر عشوائي ومسودات محفوظة على جهازك. انشر فورًا مجانًا أو بسعر عملات Hush باسم بروفايلك العام.",
+        "جديد: اقتصاد عملات Hush في المتجر: عناصر المصممين تعرض شارة عملات وزر شراء وتُنسَب لمصممها مع عدّاد مبيعات. العملات تأتي من بطاقة إعلان Hush المحلية (1 إعلان مكتمل = عملة واحدة، بحد أقصى عملة أو عملتين يوميًا لكل جهاز، في الموقع والتطبيق) ومن الإنجازات: أول اسم بروفايل +1، أول مطالبة +1، أول تصميم منشور +2. الأرصدة وسجل العملات في Supabase ‏(hush_store_wallets / hush_store_coin_events) مع البديل المحلي نفسه.",
+        "تحسين التجاوب مجددًا: المصمم يكدّس المعاينة فوق أدوات التحكم على اللوحيات والهواتف، والمنتقيات والأزرار أصبحت أهداف لمس 48px كاملة، وبطاقة الإعلان تصبح ورقة سفلية على الشاشات الصغيرة، وبطاقات المتجر تلتف نظيفًا عند 320px. والزينة المجهّزة تتحرك الآن (نبض/بريق/دوران/طفو) وتحمل أنماطًا وخطوط أسماء في الغرف والسيرفرات والمتجر والبروفايلات العامة."
+      ]
+    },
     {
       "date": "2026-12-13",
       "ts": 1797600000000,

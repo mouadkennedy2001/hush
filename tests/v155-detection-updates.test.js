@@ -79,7 +79,7 @@ test('v15.5 Rust shell checks, downloads and launches updates; tray + autostart 
   assert.match(lib, /CARGO_PKG_VERSION/, 'compares against the running build');
 
   const cargo = await read('desktop/src-tauri/Cargo.toml');
-  assert.match(cargo, /version = "15\.8\.0"/);
+  assert.match(cargo, /version = "15\.9\.0"/);
   assert.match(cargo, /tray-icon/, 'tray feature enabled');
   assert.match(cargo, /tauri-plugin-autostart/, 'autostart plugin');
   assert.match(cargo, /tauri-plugin-notification/, 'notification plugin');
@@ -93,8 +93,10 @@ test('v15.5 web update banner listens for hush:update-available and falls back t
   const update = await read('public/js/app-update.js');
   assert.match(update, /export function initAppUpdate/);
   assert.match(update, /hush:update-available/);
-  assert.match(update, /download_update/);
-  assert.match(update, /launch_installer/);
+  // v15.9: the web banner now calls the single install_update command
+  // (check+download+launch in Rust) instead of chaining download/launch.
+  assert.match(update, /install_update/);
+  assert.match(update, /__TAURI_INTERNALS__/, 'bridge fallback present');
   assert.match(update, /releases\/latest/, 'fallback opens the releases page');
   assert.match(update, /Update now/);
 });
@@ -106,7 +108,8 @@ test('v15.5 start page has manual update check and autostart toggle; desktop=1 o
   assert.match(html, /id="autostart-toggle"/);
   const main = await read('desktop/src/main.js');
   assert.match(main, /check_for_update/);
-  assert.match(main, /download_update/);
+  // v15.9 one-shot update command (was download_update + launch_installer).
+  assert.match(main, /install_update/);
   assert.match(main, /set_autostart/);
   assert.match(main, /desktop=1/);
   // the old /r|/s-only restriction is gone
@@ -138,17 +141,17 @@ test('v15.5 release workflows attach only Hush_* installers per bundle folder', 
 
 /* ---------------- Version ---------------- */
 
-test('v15.5 version is 15.8.0 in package, constants, changelog and desktop config', async () => {
+test('v15.5 version is 15.9.0 in package, constants, changelog and desktop config', async () => {
   const pkg = JSON.parse(await read('package.json'));
-  assert.equal(pkg.version, '15.8.0');
+  assert.equal(pkg.version, '15.9.0');
   const constants = await read('src/constants.js');
-  assert.match(constants, /HUSH_VERSION = '15\.8\.0'/);
+  assert.match(constants, /HUSH_VERSION = '15\.9\.0'/);
   const changelog = JSON.parse(await read('public/changelog.json'));
-  assert.equal(changelog.version, '15.8.0');
-  assert.match(changelog.entries[0].titleEn, /^v15\.8:/);
+  assert.equal(changelog.version, '15.9.0');
+  assert.match(changelog.entries[0].titleEn, /^v15\.9:/);
   assert.ok(changelog.entries.some((e) => /^v15\.6: fully responsive/.test(e.titleEn)), 'v15.6 entry still present below v15.7');
   assert.ok(changelog.entries.some((e) => /^v15\.5: smarter/.test(e.titleEn)), 'v15.5 entry still present below v15.7');
   assert.equal(changelog.entries[0].pointsEn.length, changelog.entries[0].pointsAr.length);
   const conf = JSON.parse(await read('desktop/src-tauri/tauri.conf.json'));
-  assert.equal(conf.version, '15.8.0');
+  assert.equal(conf.version, '15.9.0');
 });
