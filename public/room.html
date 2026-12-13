@@ -22,6 +22,7 @@
   <link rel="stylesheet" href="/css/base.css" />
   <link rel="stylesheet" href="/css/room.css" />
   <link rel="stylesheet" href="/css/feedback.css" />
+  <link rel="stylesheet" href="/css/store.css" />
   <link rel="stylesheet" href="/css/mobile.css" />
   <script src="/js/pwa.js" defer></script>
 </head>
@@ -344,6 +345,7 @@
         <button class="btn btn-quiet btn-sm" type="button" data-open-log title="Log" aria-label="Log">
           <span data-log-label>Log</span><span class="log-dot" data-log-badge hidden aria-hidden="true"></span>
         </button>
+        <a class="btn btn-quiet btn-sm" href="/store" title="Hush Store" aria-label="Hush Store"><span>Hush Store</span></a>
         <button class="btn btn-quiet btn-sm" type="button" data-open-libraries-log title="Libraries" aria-label="Libraries">
           <span data-libraries-label>Libraries</span><span class="log-dot" data-libraries-badge hidden aria-hidden="true"></span>
         </button>
@@ -1189,6 +1191,7 @@
   </noscript>
 
   <script src="/socket.io/socket.io.js"></script>
+  <script type="module" src="/js/store-applied.js"></script>
   <script type="module" src="/js/room.js"></script>
 </body>
 </html>

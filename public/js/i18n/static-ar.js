@@ -480,6 +480,30 @@ export const staticAr = {
   Haptics: 'الاهتزاز',
   'Keep screen awake': 'إبقاء الشاشة مضاءة',
 
+  // Hush Store & public profiles (v15.8)
+  'Hush Store': 'متجر Hush',
+  'Free forever': 'مجاني دائمًا',
+  'Free profile decorations, emoji packs, and sound packs — saved for this device.':
+    'زينة بروفايل وحزم إيموجي وأصوات مجانية — محفوظة لهذا الجهاز.',
+  'Your public profile': 'بروفايلك العام',
+  'Profile name': 'اسم البروفايل',
+  'Choose a display name': 'اختر اسمًا معروضًا',
+  'Save name': 'احفظ الاسم',
+  'Copy profile link': 'انسخ رابط البروفايل',
+  'My public profile': 'بروفايلي العام',
+  'Visit the Hush Store': 'زر متجر Hush',
+  'All items': 'كل العناصر',
+  'Avatar frames': 'إطارات الأفاتار',
+  Banners: 'البنرات',
+  'Name colors': 'ألوان الاسم',
+  Themes: 'الثيمات',
+  'Emoji packs': 'حزم الإيموجي',
+  'Sound packs': 'حزم الأصوات',
+  'JavaScript is required to open the Hush Store. / يلزم تفعيل JavaScript لفتح متجر Hush.':
+    'يلزم تفعيل JavaScript لفتح متجر Hush.',
+  'JavaScript is required to view this profile. / يلزم تفعيل JavaScript لعرض هذا البروفايل.':
+    'يلزم تفعيل JavaScript لعرض هذا البروفايل.',
+
   // Commands menu, tour & desktop app (v15.4)
   Commands: 'الأوامر',
   'Hush Commander': 'قائد أوامر Hush',

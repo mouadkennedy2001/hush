@@ -3159,6 +3159,7 @@ function renderMembers() {
     const isOwnerMember = member.isOwner;
     const isOnline = isSelf || (member.memberId && onlineMemberIds.has(member.memberId)) || (member.deviceId && onlineDeviceIds.has(member.deviceId));
     li.classList.toggle('is-online', isOnline);
+    li.classList.toggle('is-self', isSelf);
     const avatar = document.createElement('span');
     avatar.className = `person-avatar tone-${toneFor(member.key)}`;
     renderProfileAvatar(avatar, member.pictureUrl, initials(member.name));

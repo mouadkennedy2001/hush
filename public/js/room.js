@@ -2068,6 +2068,7 @@ function renderPeople() {
     item.className = 'person';
     item.dataset.participant = participant.id;
     if (state.speaking.has(participant.id)) item.classList.add('is-speaking');
+    item.classList.toggle('is-self', participant.id === state.selfId);
 
     const avatar = document.createElement('span');
     avatar.className = `person-avatar tone-${toneFor(participant.id)}`;

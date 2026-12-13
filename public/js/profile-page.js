@@ -1,0 +1,193 @@
+import { initI18n, onLanguageChange, t, getLanguage } from './i18n.js';
+import { initTheme } from './theme.js';
+import { renderProfileAvatar } from './profile-store.js';
+
+initI18n();
+initTheme();
+
+const COLOR_RE = /^#[0-9a-f]{6}(?:[0-9a-f]{2})?$/i;
+const GLOW_RE = /^rgba\(\s*\d{1,3}\s*,\s*\d{1,3}\s*,\s*\d{1,3}\s*,\s*(?:0|1|0?\.\d+)\s*\)$/i;
+const GRADIENT_RE = /^(?:linear|radial)-gradient\([#a-z0-9\s.,%()-]+\)$/i;
+const DEVICE_ID_RE = /^[a-zA-Z0-9-]{8,64}$/;
+
+const TYPE_LABELS = {
+  'avatar-frame': ['Avatar frames', 'إطارات الأفاتار'],
+  banner: ['Banners', 'البنرات'],
+  'name-color': ['Name colors', 'ألوان الاسم'],
+  theme: ['Themes', 'الثيمات'],
+  'emoji-pack': ['Emoji packs', 'حزم الإيموجي'],
+  'sound-pack': ['Sound packs', 'حزم الأصوات']
+};
+
+const els = {
+  loading: document.querySelector('#profile-loading'),
+  card: document.querySelector('#profile-card'),
+  error: document.querySelector('#profile-error'),
+  errorTitle: document.querySelector('#profile-error-title'),
+  banner: document.querySelector('#profile-banner'),
+  avatar: document.querySelector('#profile-avatar'),
+  name: document.querySelector('#profile-name'),
+  copy: document.querySelector('#profile-copy'),
+  items: document.querySelector('#profile-items'),
+  empty: document.querySelector('#profile-empty'),
+  collectionTitle: document.querySelector('#profile-collection-title'),
+  copyLink: document.querySelector('#profile-copy-link'),
+  openStore: document.querySelector('#profile-open-store'),
+  status: document.querySelector('#profile-status')
+};
+
+let profile = null;
+
+function safeColor(value) {
+  const color = String(value || '').trim();
+  return COLOR_RE.test(color) ? color : '';
+}
+
+function safeGradient(value) {
+  const gradient = String(value || '').trim();
+  return GRADIENT_RE.test(gradient) && !/url\s*\(|expression|javascript:/i.test(gradient) ? gradient : '';
+}
+
+function itemName(item) {
+  const ar = getLanguage() === 'ar';
+  return String((ar ? item.nameAr : item.nameEn) || item.nameEn || item.nameAr || item.id || '');
+}
+
+function itemDescription(item) {
+  const ar = getLanguage() === 'ar';
+  return String((ar ? item.descriptionAr : item.descriptionEn) || item.descriptionEn || item.descriptionAr || '');
+}
+
+function typeLabel(type) {
+  const labels = TYPE_LABELS[type];
+  return labels ? labels[getLanguage() === 'ar' ? 1 : 0] : type;
+}
+
+function initials(name) {
+  const clean = String(name || '').trim();
+  return clean ? clean.slice(0, 2).toUpperCase() : '?';
+}
+
+function displayName() {
+  return String(profile?.displayName || '').trim() || t('store.defaultName');
+}
+
+function deviceIdFromPath() {
+  const match = window.location.pathname.match(/^\/u\/([^/]+)\/?$/);
+  if (!match) return '';
+  try {
+    const decoded = decodeURIComponent(match[1]);
+    return DEVICE_ID_RE.test(decoded) ? decoded : '';
+  } catch {
+    return '';
+  }
+}
+
+function showError(message) {
+  if (els.loading) els.loading.hidden = true;
+  if (els.card) els.card.hidden = true;
+  if (els.error) els.error.hidden = false;
+  if (els.errorTitle) els.errorTitle.textContent = message;
+  document.title = t('profile.notFound');
+}
+
+function renderProfile() {
+  if (!profile) return;
+  const name = displayName();
+  const equipped = profile.equippedItems && typeof profile.equippedItems === 'object' ? profile.equippedItems : {};
+  const equippedIds = profile.equipped && typeof profile.equipped === 'object' ? profile.equipped : {};
+
+  if (els.loading) els.loading.hidden = true;
+  if (els.error) els.error.hidden = true;
+  if (els.card) els.card.hidden = false;
+
+  if (els.banner) {
+    els.banner.style.background = '';
+    const background = equipped.banner?.payload?.background;
+    if (background && safeGradient(background)) els.banner.style.background = safeGradient(background);
+  }
+
+  if (els.avatar) {
+    els.avatar.style.outline = '';
+    els.avatar.style.boxShadow = '';
+    const frame = equipped['avatar-frame']?.payload || {};
+    if (frame.color && safeColor(frame.color)) {
+      els.avatar.style.outline = `2px solid ${safeColor(frame.color)}`;
+      els.avatar.style.outlineOffset = '2px';
+    }
+    if (frame.glow && GLOW_RE.test(String(frame.glow).trim())) {
+      els.avatar.style.boxShadow = `0 0 0 5px ${String(frame.glow).trim()}`;
+    }
+    renderProfileAvatar(els.avatar, profile.pictureUrl || '', initials(name));
+  }
+
+  if (els.name) {
+    els.name.textContent = name;
+    els.name.style.color = '';
+    const nameColor = equipped['name-color']?.payload?.color;
+    if (nameColor && safeColor(nameColor)) els.name.style.color = safeColor(nameColor);
+  }
+
+  if (els.copy) els.copy.textContent = t('store.profileIntro');
+  if (els.collectionTitle) els.collectionTitle.textContent = t('profile.collection');
+  if (els.copyLink) els.copyLink.textContent = t('profile.copyLink');
+  if (els.openStore) els.openStore.textContent = t('profile.openStore');
+
+  document.title = t('meta.profileTitle', { name });
+
+  if (els.items) {
+    els.items.replaceChildren();
+    const owned = Array.isArray(profile.ownedItems) ? profile.ownedItems : [];
+    if (els.empty) els.empty.hidden = owned.length > 0;
+    if (els.empty) els.empty.textContent = t('profile.noItems');
+    for (const item of owned) {
+      const card = document.createElement('div');
+      card.className = 'public-profile-item';
+      const title = document.createElement('strong');
+      title.textContent = itemName(item);
+      const meta = document.createElement('span');
+      const isEquipped = equippedIds[item.type] === item.id;
+      meta.textContent = isEquipped ? `${typeLabel(item.type)} · ${t('profile.equipped')}` : typeLabel(item.type);
+      const desc = document.createElement('p');
+      desc.textContent = itemDescription(item);
+      card.append(title, meta, desc);
+      els.items.append(card);
+    }
+  }
+}
+
+async function loadProfile() {
+  const deviceId = deviceIdFromPath();
+  if (!deviceId) {
+    showError(t('profile.notFound'));
+    return;
+  }
+  try {
+    const response = await fetch(`/api/store/${encodeURIComponent(deviceId)}`, { cache: 'no-store' });
+    const data = await response.json().catch(() => ({}));
+    if (!response.ok || !data.profile) {
+      showError(response.status === 404 || response.status === 400 ? t('profile.notFound') : t('profile.loadFailed'));
+      return;
+    }
+    profile = data.profile;
+    renderProfile();
+  } catch {
+    showError(t('profile.loadFailed'));
+  }
+}
+
+els.copyLink?.addEventListener('click', async () => {
+  try {
+    await navigator.clipboard.writeText(window.location.href);
+    if (els.status) els.status.textContent = t('profile.linkCopied');
+  } catch {
+    window.prompt(t('profile.copyLink'), window.location.href);
+  }
+});
+
+onLanguageChange(() => {
+  if (profile) renderProfile();
+  else if (els.error && !els.error.hidden && els.errorTitle) els.errorTitle.textContent = t('profile.notFound');
+});
+
+loadProfile();

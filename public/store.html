@@ -1,0 +1,124 @@
+<!doctype html>
+<html lang="en">
+<head>
+  <meta charset="utf-8" />
+  <meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover, interactive-widget=resizes-content" />
+  <title>Hush Store — free profile decorations and packs</title>
+  <meta name="description" content="Free profile decorations, emoji packs, and sound packs — saved for this device." />
+  <meta name="theme-color" content="#9dbbf8" />
+  <meta name="mobile-web-app-capable" content="yes" />
+  <meta name="apple-mobile-web-app-capable" content="yes" />
+  <meta name="apple-mobile-web-app-title" content="Hush" />
+  <meta name="apple-mobile-web-app-status-bar-style" content="default" />
+  <script src="/js/lang-boot.js"></script>
+  <link rel="icon" href="/assets/favicon.svg" type="image/svg+xml" />
+  <link rel="apple-touch-icon" href="/assets/icon-180.png" />
+  <link rel="manifest" href="/manifest.webmanifest" />
+  <link rel="preconnect" href="https://fonts.googleapis.com" />
+  <link rel="preconnect" href="https://fonts.gstatic.com" crossorigin />
+  <link rel="stylesheet" href="https://fonts.googleapis.com/css2?family=IBM+Plex+Sans+Arabic:wght@400;500;600;700&family=Inter:wght@400;500;600;800&display=swap" />
+  <link rel="stylesheet" href="/css/tokens.css" />
+  <link rel="stylesheet" href="/css/base.css" />
+  <link rel="stylesheet" href="/css/landing.css" />
+  <link rel="stylesheet" href="/css/feedback.css" />
+  <link rel="stylesheet" href="/css/store.css" />
+  <link rel="stylesheet" href="/css/mobile.css" />
+  <script src="/js/pwa.js" defer></script>
+</head>
+<body class="store-page" data-title-key="meta.storeTitle">
+  <header class="store-topbar">
+    <div class="store-topbar-inner">
+      <a class="brand brand-sm" href="/" aria-label="Hush home">
+        <svg viewBox="0 0 28 28" aria-hidden="true">
+          <path d="M4 6.5A3.5 3.5 0 0 1 7.5 3h13A3.5 3.5 0 0 1 24 6.5v9a3.5 3.5 0 0 1-3.5 3.5H13l-5.5 4v-4H7.5A3.5 3.5 0 0 1 4 15.5v-9Z" fill="currentColor"/>
+          <circle cx="9.5" cy="11.5" r="1.5" fill="#fff"/>
+          <circle cx="14" cy="11.5" r="1.5" fill="#fff"/>
+          <circle cx="18.5" cy="11.5" r="1.5" fill="#fff"/>
+        </svg>
+        <span>Hush</span>
+      </a>
+      <div class="store-topbar-actions">
+        <button class="theme-toggle theme-toggle-sm" type="button" data-theme-toggle title="Switch to dark theme" aria-label="Switch to dark theme" aria-pressed="false">
+          <svg class="icon-moon" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.7" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true">
+            <path d="M21 12.8A9 9 0 1 1 11.2 3a7 7 0 0 0 9.8 9.8Z" />
+          </svg>
+          <svg class="icon-sun" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.7" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true">
+            <circle cx="12" cy="12" r="4" />
+            <path d="M12 2v2M12 20v2M2 12h2M20 12h2M4.9 4.9l1.4 1.4M17.7 17.7l1.4 1.4M4.9 19.1l1.4-1.4M17.7 6.3l1.4-1.4" />
+          </svg>
+          <span data-theme-label>Dark</span>
+        </button>
+        <button class="lang-toggle lang-toggle-sm" type="button" data-lang-toggle title="Switch language" aria-label="Switch language">
+          <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.7" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true">
+            <circle cx="12" cy="12" r="9" />
+            <path d="M3.5 9h17M3.5 15h17" />
+            <path d="M12 3a15 15 0 0 1 0 18a15 15 0 0 1 0-18Z" />
+          </svg>
+          <span data-lang-label>العربية</span>
+        </button>
+      </div>
+    </div>
+  </header>
+
+  <main class="store-shell">
+    <section class="store-hero">
+      <p class="store-eyebrow">Hush Store</p>
+      <h1>Hush Store</h1>
+      <p>Free profile decorations, emoji packs, and sound packs — saved for this device.</p>
+      <span class="store-free-note">Free forever</span>
+    </section>
+
+    <section class="store-preview-card" aria-label="Your public profile">
+      <div class="store-preview-banner" id="store-preview-banner"></div>
+      <div class="store-preview-body">
+        <div class="store-preview-avatar-wrap">
+          <span class="store-preview-avatar" id="store-preview-avatar"></span>
+        </div>
+        <div class="store-preview-name" id="store-preview-name">Your name</div>
+        <p class="store-preview-copy" id="store-preview-copy">This is how your equipped decorations look on your public profile.</p>
+      </div>
+    </section>
+
+    <section class="store-profile-settings">
+      <h2 class="store-settings-title">Your public profile</h2>
+      <p class="store-settings-copy">Profile name</p>
+      <form class="store-name-form" id="store-name-form">
+        <label class="store-name-field">
+          Profile name
+          <input id="store-name-input" type="text" maxlength="32" autocomplete="nickname" placeholder="Choose a display name" />
+        </label>
+        <button class="btn btn-primary" type="submit">Save name</button>
+      </form>
+      <div class="store-profile-actions">
+        <button class="btn btn-quiet" type="button" id="store-copy-link">Copy profile link</button>
+        <a class="btn btn-quiet" href="/" id="store-view-profile">My public profile</a>
+      </div>
+      <p class="store-status" id="store-status" role="status" aria-live="polite"></p>
+    </section>
+
+    <div class="store-filters" role="group" aria-label="Store categories">
+      <button class="store-filter" type="button" data-filter="all" aria-pressed="true">All items</button>
+      <button class="store-filter" type="button" data-filter="avatar-frame" aria-pressed="false">Avatar frames</button>
+      <button class="store-filter" type="button" data-filter="banner" aria-pressed="false">Banners</button>
+      <button class="store-filter" type="button" data-filter="name-color" aria-pressed="false">Name colors</button>
+      <button class="store-filter" type="button" data-filter="theme" aria-pressed="false">Themes</button>
+      <button class="store-filter" type="button" data-filter="emoji-pack" aria-pressed="false">Emoji packs</button>
+      <button class="store-filter" type="button" data-filter="sound-pack" aria-pressed="false">Sound packs</button>
+    </div>
+
+    <section class="store-grid" id="store-grid" aria-label="Hush Store">
+      <p id="store-loading">Loading the free store…</p>
+    </section>
+
+    <p class="store-footer-note" id="store-footer-note"></p>
+  </main>
+
+  <noscript>
+    <div style="position:fixed;inset:auto 16px 16px 16px;z-index:200;padding:14px 18px;border-radius:12px;background:#fff;color:#1b1b1b;box-shadow:0 8px 30px rgba(0,0,0,.25)">
+      JavaScript is required to open the Hush Store. / يلزم تفعيل JavaScript لفتح متجر Hush.
+    </div>
+  </noscript>
+
+  <script type="module" src="/js/store.js"></script>
+</body>
+</html>

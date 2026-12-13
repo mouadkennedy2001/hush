@@ -1,6 +1,6 @@
 {
   "name": "hush-rooms",
-  "version": "15.7.0",
+  "version": "15.8.0",
   "license": "MIT",
   "private": true,
   "description": "Self-hosted chat for text, voice, video, and screen sharing.",

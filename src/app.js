@@ -16,6 +16,7 @@ import { ServerManager, cleanServerName, cleanChannelName, cleanChannelType, cle
 import { attachRealtime } from './realtime.js';
 import { SessionStore, sessions as defaultSessionsStore } from './sessions.js';
 import { createSupabaseServerStore } from './supabase-server-store.js';
+import { createHushStoreStore } from './store-store.js';
 import { createPingServer } from '../PING OP/src/server.js';
 import { FeedbackStore, DEFAULT_CYCLE_DAYS, DEFAULT_GRACE_DAYS, DEFAULT_MAX_CHECKED, cleanVoterId } from './feedback.js';
 import { isGiphyConfigured, searchGifs, trendingGifs, randomGif, getGifById } from './giphy.js';
@@ -238,6 +239,7 @@ export async function createHushServer({
   historyTtlMs,
   log = console,
   serverStore: injectedServerStore,
+  hushStore: injectedHushStore,
   feedbackStore: injectedFeedbackStore,
   hushGuardMode,
   hushGuardScanner
@@ -275,6 +277,13 @@ export async function createHushServer({
       })
     : injectedFeedbackStore;
   if (feedback && typeof feedback.init === 'function') await feedback.init();
+  // Hush Store (v15.8): free catalog + claims live in Supabase when its
+  // schema is installed, otherwise in data/hush-store.json. Ownership is
+  // keyed by the same deviceId used everywhere else (no accounts).
+  const store = injectedHushStore === undefined
+    ? await createHushStoreStore({ dataDir, log })
+    : injectedHushStore;
+  if (store && typeof store.init === 'function') await store.init();
   // Full sessions (A1): opaque tokens bound to deviceId+serverId. Tests may
   // inject their own store; production uses a process-global store.
   const sessions = defaultSessionsStore;
@@ -630,6 +639,79 @@ export async function createHushServer({
         return res.status(400).json({ error: 'invalid-profile-id' });
       }
       next(error);
+    }
+  });
+
+  // Hush Store (v15.8): the catalog is free for everyone; claims and the
+  // public profile name are per-device and survive restarts in Supabase
+  // (or the local fallback file). These routes must stay ahead of the
+  // generic /api/store/:deviceId handler so /catalog is not read as an id.
+  const storeReadLimit = rateLimiter({ windowMs: 60_000, max: 180 });
+  const storeWriteLimit = rateLimiter({ windowMs: 60_000, max: 60 });
+  const storeFailure = (error, res, next) => {
+    const statusByCode = {
+      'invalid-device': 400,
+      'invalid-item': 404,
+      'invalid-type': 400,
+      'not-owned': 403
+    };
+    const status = statusByCode[error?.code];
+    if (status) return res.status(status).json({ error: error.code });
+    return next(error);
+  };
+  const withProfilePicture = async (profile) => {
+    if (!profile) return profile;
+    const picture = await ProfileManager.get(profile.deviceId, uploadsDir).catch(() => null);
+    return { ...profile, pictureUrl: picture?.pictureUrl || '' };
+  };
+
+  app.get('/api/store/catalog', storeReadLimit, async (req, res, next) => {
+    try {
+      const items = await store.getCatalog();
+      res.json({ ok: true, free: true, backend: store.backend || 'custom', items });
+    } catch (error) {
+      next(error);
+    }
+  });
+
+  app.get('/api/store/:deviceId', storeReadLimit, async (req, res, next) => {
+    try {
+      const profile = await withProfilePicture(await store.getUser(req.params.deviceId));
+      res.json({ ok: true, profile });
+    } catch (error) {
+      storeFailure(error, res, next);
+    }
+  });
+
+  app.post('/api/store/:deviceId/claim', storeWriteLimit, async (req, res, next) => {
+    try {
+      const itemId = req.body?.itemId ?? req.body?.item_id ?? '';
+      const profile = await withProfilePicture(await store.claim(req.params.deviceId, itemId));
+      res.status(201).json({ ok: true, profile });
+    } catch (error) {
+      storeFailure(error, res, next);
+    }
+  });
+
+  app.post('/api/store/:deviceId/equip', storeWriteLimit, async (req, res, next) => {
+    try {
+      const profile = await withProfilePicture(await store.equip(req.params.deviceId, {
+        itemId: req.body?.itemId ?? req.body?.item_id ?? '',
+        type: req.body?.type ?? ''
+      }));
+      res.json({ ok: true, profile });
+    } catch (error) {
+      storeFailure(error, res, next);
+    }
+  });
+
+  app.post('/api/store/:deviceId/profile', storeWriteLimit, async (req, res, next) => {
+    try {
+      const displayName = req.body?.displayName ?? req.body?.name ?? '';
+      const profile = await withProfilePicture(await store.setDisplayName(req.params.deviceId, displayName));
+      res.json({ ok: true, profile });
+    } catch (error) {
+      storeFailure(error, res, next);
     }
   });
 
@@ -1569,6 +1651,16 @@ export async function createHushServer({
     });
   });
 
+  // Hush Store + public profiles (v15.8). /u/<deviceId> is a shareable page
+  // for one device's public name, avatar, and equipped store items.
+  app.get('/store', (req, res) => {
+    res.sendFile(path.join(publicDir, 'store.html'));
+  });
+
+  app.get('/u/:deviceId', (req, res) => {
+    res.sendFile(path.join(publicDir, 'profile.html'));
+  });
+
   app.get('/r/:code', (req, res) => {
     res.sendFile(path.join(publicDir, 'room.html'));
   });
@@ -1693,8 +1785,9 @@ export async function createHushServer({
     servers,
     feedback,
     audit,
+    store,
     realtime,
-    config: { publicDir, dataDir, uploadsDir },
+    config: { publicDir, dataDir, uploadsDir, storeBackend: store?.backend || 'custom' },
     async start(listenPort = port, listenHost = host) {
       if (started) return server.address();
       await new Promise((resolve, reject) => {

@@ -24,6 +24,7 @@
   <link rel="stylesheet" href="/css/server.css" />
   <link rel="stylesheet" href="/css/mobile.css" />
   <link rel="stylesheet" href="/css/feedback.css" />
+  <link rel="stylesheet" href="/css/store.css" />
   <script src="/js/pwa.js" defer></script>
 </head>
 <body class="room-body server-body">
@@ -99,6 +100,7 @@
           <svg class="icon" aria-hidden="true"><use href="#i-copy"></use></svg>
           <span class="bar-action-label" data-i18n="server.invite">Invite</span>
         </button>
+        <a class="btn btn-quiet btn-sm" href="/store" title="Hush Store" aria-label="Hush Store"><span>Hush Store</span></a>
         <button class="btn btn-quiet btn-sm" type="button" data-open-libraries-log title="Libraries" aria-label="Libraries">
           <span data-libraries-label>Libraries</span><span class="log-dot" data-libraries-badge hidden aria-hidden="true"></span>
         </button>
@@ -442,6 +444,7 @@
   <div class="remote-audio" id="remote-audio" aria-hidden="true"></div>
   <noscript><div style="position:fixed;inset:auto 16px 16px 16px;z-index:200;padding:14px 18px;border-radius:12px;background:#fff;color:#1b1b1b">JavaScript is required. / يلزم تفعيل JavaScript.</div></noscript>
   <script src="/socket.io/socket.io.js"></script>
+  <script type="module" src="/js/store-applied.js"></script>
   <script type="module" src="/js/server.js"></script>
 </body>
 </html>
