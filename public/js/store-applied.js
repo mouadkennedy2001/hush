@@ -12,10 +12,14 @@ const STORE_VARS = [
   '--store-frame-accent',
   '--store-frame-glow',
   '--store-name-color',
+  '--store-name-secondary',
   '--store-theme-accent',
   '--store-theme-wash',
   '--store-banner'
 ];
+const STORE_ANIMATIONS = new Set(['pulse', 'shine', 'spin', 'float']);
+const STORE_PATTERNS = new Set(['dots', 'stripes', 'grid', 'sparkle']);
+const STORE_FONTS = new Set(['bold', 'rounded', 'mono', 'serif']);
 
 function safeColor(value) {
   const color = String(value || '').trim();
@@ -31,7 +35,11 @@ export function applyStoreCosmetics(profile) {
   const body = document.body;
   if (!body) return;
   for (const cls of [...body.classList]) {
-    if (cls.startsWith('store-equipped-') || cls.startsWith('store-item-')) body.classList.remove(cls);
+    if (
+      cls.startsWith('store-equipped-') || cls.startsWith('store-item-')
+      || cls.startsWith('store-anim-') || cls.startsWith('store-pattern-')
+      || cls.startsWith('store-font-')
+    ) body.classList.remove(cls);
   }
   for (const name of STORE_VARS) body.style.removeProperty(name);
 
@@ -67,6 +75,19 @@ export function applyStoreCosmetics(profile) {
       const banner = safeGradient(payload.background);
       if (banner) body.style.setProperty('--store-banner', banner);
     }
+    if (type === 'name-color') {
+      const secondary = safeColor(payload.secondary);
+      if (secondary) body.style.setProperty('--store-name-secondary', secondary);
+    }
+
+    // v15.9 designer motion: whitelisted animation / pattern / font tokens
+    // become body classes that store.css animates for this user's nodes.
+    const animation = String(payload.animation || '');
+    if (STORE_ANIMATIONS.has(animation)) body.classList.add(`store-anim-${animation}`);
+    const pattern = String(payload.pattern || '');
+    if (STORE_PATTERNS.has(pattern)) body.classList.add(`store-pattern-${pattern}`);
+    const font = String(payload.font || '');
+    if (STORE_FONTS.has(font)) body.classList.add(`store-font-${font}`);
   }
 }
 

@@ -43,6 +43,7 @@ let catalog = [];
 let profile = null;
 let activeFilter = 'all';
 let busyItemId = '';
+let wallet = null;
 
 function safeColor(value) {
   const color = String(value || '').trim();
@@ -80,6 +81,55 @@ function initials(name) {
 
 function setStatus(message) {
   if (els.status) els.status.textContent = message || '';
+}
+
+const ANIMATIONS = new Set(['pulse', 'shine', 'spin', 'float']);
+const PATTERNS = new Set(['dots', 'stripes', 'grid', 'sparkle']);
+const FONTS = new Set(['bold', 'rounded', 'mono', 'serif']);
+
+function animClasses(payload) {
+  const classes = [];
+  if (ANIMATIONS.has(String(payload?.animation || ''))) classes.push(`store-anim-${payload.animation}`);
+  if (PATTERNS.has(String(payload?.pattern || ''))) classes.push(`store-pattern-${payload.pattern}`);
+  if (FONTS.has(String(payload?.font || ''))) classes.push(`font-${payload.font}`);
+  return classes.join(' ');
+}
+
+function isCoinItem(item) {
+  return item?.price === 'coins' && Number(item?.priceCoins) > 0;
+}
+
+function publishBalance() {
+  const balance = wallet && typeof wallet.balance === 'number' ? wallet.balance : 0;
+  document.querySelectorAll('[data-coin-balance]').forEach((node) => {
+    node.textContent = String(balance);
+  });
+  const remaining = document.querySelector('[data-coin-remaining]');
+  if (remaining) remaining.textContent = String(wallet?.adRemainingToday ?? 0);
+}
+
+async function refreshWallet() {
+  try {
+    const response = await fetch(`/api/store/${encodeURIComponent(getDeviceId())}/coins/wallet`, { cache: 'no-store' });
+    if (!response.ok) return;
+    const data = await response.json().catch(() => ({}));
+    wallet = data.wallet || wallet;
+    publishBalance();
+  } catch { /* balance chip keeps its last value */ }
+}
+
+// One-off achievement coins (idempotent on the server).
+async function grantAchievement(key) {
+  try {
+    const response = await fetch(`/api/store/${encodeURIComponent(getDeviceId())}/coins/achievement`, {
+      method: 'POST',
+      headers: { 'Content-Type': 'application/json' },
+      body: JSON.stringify({ key })
+    });
+    if (!response.ok) return;
+    const data = await response.json().catch(() => ({}));
+    if (data.wallet) { wallet = data.wallet; publishBalance(); }
+  } catch { /* achievements are a bonus, never block the action */ }
 }
 
 async function requestJson(url, options = {}) {
@@ -124,6 +174,8 @@ function applyPreviewCosmetics() {
 
   const nameColor = equipped['name-color']?.payload?.color;
   if (nameColor && safeColor(nameColor)) els.previewName.style.color = safeColor(nameColor);
+  els.previewName.className = `store-preview-name ${animClasses(equipped['name-color']?.payload || {})}`.trim();
+  els.avatar.className = `store-preview-avatar ${animClasses(equipped['avatar-frame']?.payload || {})}`.trim();
 
   els.previewName.textContent = displayName();
   renderProfileAvatar(els.avatar, profile?.pictureUrl || '', initials(displayName()));
@@ -144,7 +196,7 @@ function buildPreview(item, previewName) {
 
   if (item.type === 'avatar-frame') {
     const sample = document.createElement('span');
-    sample.className = 'store-preview-avatar-sample';
+    sample.className = `store-preview-avatar-sample ${animClasses(payload)}`.trim();
     sample.textContent = initials(previewName);
     if (payload.color && safeColor(payload.color)) {
       sample.style.outline = `3px solid ${safeColor(payload.color)}`;
@@ -167,7 +219,7 @@ function buildPreview(item, previewName) {
 
   if (item.type === 'name-color') {
     const sample = document.createElement('span');
-    sample.className = 'store-preview-name-sample';
+    sample.className = `store-preview-name-sample ${animClasses(payload)}`.trim();
     sample.textContent = previewName;
     if (payload.color && safeColor(payload.color)) sample.style.color = safeColor(payload.color);
     wrap.append(sample);
@@ -251,13 +303,25 @@ function renderGrid() {
     title.textContent = itemName(item);
     titleWrap.append(type, title);
     const badge = document.createElement('span');
-    badge.className = 'store-badge';
-    badge.textContent = t('store.freeBadge');
+    badge.className = isCoinItem(item) ? 'store-badge store-badge-coins' : 'store-badge';
+    badge.textContent = isCoinItem(item)
+      ? t('store.coinsBadge', { coins: Number(item.priceCoins) })
+      : t('store.freeBadge');
     head.append(titleWrap, badge);
 
     const desc = document.createElement('p');
     desc.className = 'store-card-desc';
     desc.textContent = itemDescription(item);
+
+    if (item.designerDeviceId) {
+      const creditName = String(item.designerName || '').trim()
+        || `${item.designerDeviceId.slice(0, 8)}…`;
+      const credit = document.createElement('a');
+      credit.className = 'store-designer-credit';
+      credit.href = `/u/${encodeURIComponent(item.designerDeviceId)}`;
+      credit.textContent = t('store.byDesigner', { name: creditName });
+      desc.append(document.createElement('br'), credit);
+    }
 
     const foot = document.createElement('div');
     foot.className = 'store-card-foot';
@@ -267,24 +331,34 @@ function renderGrid() {
 
     const state = document.createElement('span');
     state.className = 'store-owned';
-    state.textContent = isEquipped ? t('store.applied') : isOwned ? t('store.owned') : t('store.freeBadge');
+    state.textContent = isEquipped
+      ? t('store.applied')
+      : isOwned
+        ? t('store.owned')
+        : isCoinItem(item)
+          ? t('store.coinsBadge', { coins: Number(item.priceCoins) })
+          : t('store.freeBadge');
     foot.append(state);
 
     if (!isOwned) {
       const button = document.createElement('button');
       button.type = 'button';
       button.className = 'btn btn-primary btn-sm';
-      button.textContent = t('store.claimFree');
+      button.textContent = isCoinItem(item)
+        ? t('store.buyCoins', { coins: Number(item.priceCoins) })
+        : t('store.claimFree');
       button.disabled = isBusy;
       button.addEventListener('click', async () => {
         busyItemId = item.id;
         renderGrid();
         try {
           profile = await postAction('claim', { itemId: item.id }) || profile;
-          setStatus(t('store.claimed'));
+          setStatus(isCoinItem(item) ? t('store.claimed') : t('store.claimed'));
+          if (isCoinItem(item)) await refreshWallet();
           afterProfileUpdate();
-        } catch {
-          setStatus(t('store.actionFailed'));
+          grantAchievement('first-claim');
+        } catch (error) {
+          setStatus(error?.message === 'insufficient-coins' ? t('store.insufficient') : t('store.actionFailed'));
           busyItemId = '';
           renderGrid();
         }
@@ -363,6 +437,7 @@ async function loadStore() {
     ]);
     catalog = Array.isArray(catalogData.items) ? catalogData.items : [];
     profile = userData.profile || null;
+    refreshWallet();
     if (els.footerNote) els.footerNote.textContent = '';
     if (els.nameInput) els.nameInput.value = String(profile?.displayName || '');
     afterProfileUpdate();
@@ -395,6 +470,7 @@ els.nameForm?.addEventListener('submit', async (event) => {
     profile = await postAction('profile', { displayName: displayNameValue }) || profile;
     setStatus(t('store.profileSaved'));
     afterProfileUpdate();
+    if (displayNameValue) grantAchievement('first-profile');
   } catch {
     setStatus(t('store.actionFailed'));
   }
@@ -406,6 +482,15 @@ els.copyLink?.addEventListener('click', async () => {
     setStatus(t('store.linkCopied'));
   } catch {
     window.prompt('Copy profile link', profileUrl());
+  }
+});
+
+window.addEventListener('hush:coins-changed', (event) => {
+  const balance = event.detail?.balance;
+  if (typeof balance === 'number') {
+    wallet = { ...(wallet || {}), balance };
+    publishBalance();
+    refreshWallet();
   }
 });
 

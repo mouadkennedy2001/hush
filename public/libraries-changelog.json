@@ -1,7 +1,28 @@
 {
-  "version": "libraries-3.8.0",
+  "version": "libraries-3.9.0",
   "updated": "2026-12-13",
   "entries": [
+    {
+      "date": "2026-12-13",
+      "ts": 1797650000000,
+      "library": "designer",
+      "version": "1.0.0",
+      "kind": "feature",
+      "titleEn": "designer 1.0.0 — Hush Designer studio, Hush Coins wallet/ledger and local ad cards, on the v15.8 store tables",
+      "titleAr": "designer 1.0.0 — استوديو مصمم Hush ومحفظة عملات Hush وسجلها وبطاقات الإعلانات المحلية، على جداول متجر v15.8",
+      "pointsEn": [
+        "Schema: supabase/migrations/20261213000100_hush_store_coins_designer.sql adds price_coins, designer_device_id and sales_count to hush_store_items (price check relaxed to free|coins) and creates hush_store_wallets (balance, ad_day, ad_count, achievements jsonb per device) and hush_store_coin_events (append-only ledger). RLS enabled, no policies — secret key only, same as v15.8.",
+        "src/store-catalog.js: normalizeStoreCatalogItem now honors only well-formed coins prices (1..999) and carries designerDeviceId/salesCount; cleanPayload validates designer tokens (hex colors, rgba glow, CSS gradients, animation pulse/shine/spin/float, patterns dots/stripes/grid/sparkle, name fonts) and buildDesignerItem validates publish requests. src/store-store.js adds getWallet/claimAdReward (deterministic 1–2/day limit from deviceId+date hash)/grantAchievement (first-profile +1, first-claim +1, first-publish +2)/publish to BOTH the Supabase and local stores; coin purchases ride claim() and bump sales_count.",
+        "API: POST /api/store/:deviceId/publish, GET .../coins/wallet, POST .../coins/ad, POST .../coins/achievement with typed codes insufficient-coins (402), item-exists (409), ad-limit (429). Catalog rows gain designerName from the designer profile. Desktop: Rust install_update (spawn_blocking check+download+launch) replaces the fragile 3-call JS chain; JS bridges resolve __TAURI__ then __TAURI_INTERNALS__.invoke.",
+        "UI: /designer (designer.html/js/css) with live animated preview, presets, Randomize, drafts in localStorage hush:designer-draft-v1; public/js/hush-ads.js + hush-ads.css self-promo cards on landing/room/server/store/profile/designer pages (3s watch then claim via the ad endpoint); store badges/buy/designer credits, store-anim-*/store-pattern-*/store-font-* classes in store.css and store-applied.js."
+      ],
+      "pointsAr": [
+        "المخطط: الهجرة ‏supabase/migrations/20261213000100_hush_store_coins_designer.sql تضيف price_coins وdesigner_device_id وsales_count إلى ‏hush_store_items ‏(وتُرخي قيد السعر إلى free|coins) وتنشئ ‏hush_store_wallets ‏(رصيد ويوم إعلان وعدّاده وإنجازات jsonb لكل جهاز) و‏hush_store_coin_events ‏(سجل إلحاقي فقط). تفعيل RLS بلا سياسات — بالمفتاح السري فقط كما في v15.8.",
+        "الكتالوج والمخزن: normalizeStoreCatalogItem يحترم الآن أسعار العملات السليمة فقط (1..999) ويحمل designerDeviceId/salesCount؛ وcleanPayload يتحقق من رموز المصمم (ألوان hex وتوهج rgba وتدرجات CSS وحركات pulse/shine/spin/float وأنماط dots/stripes/grid/sparkle وخطوط أسماء) وbuildDesignerItem يتحقق من طلبات النشر. ويضيف ‏src/store-store.js دوال getWallet/claimAdReward ‏(حد حتمي 1–2 يوميًا من هاش deviceId+date) وgrantAchievement ‏(+1/+1/+2) وpublish لكلا المخزنين Supabase والمحلي؛ وشراء العملات يمر عبر claim() ‏ويزيد sales_count.",
+        "الواجهات: POST /api/store/:deviceId/publish وGET .../coins/wallet وPOST .../coins/ad وPOST .../coins/achievement بأكواد ‏insufficient-coins ‏(402) وitem-exists ‏(409) وad-limit ‏(429). وصفوف الكتالوج تكسب designerName من بروفايل المصمم. سطح المكتب: أمر Rust ‏install_update ‏(spawn_blocking للفحص+التنزيل+الإطلاق) يحل محل سلسلة JS الهشة؛ وجسور JS تجرب ‏__TAURI__ ثم ‏__TAURI_INTERNALS__.invoke.",
+        "الواجهة: ‎/designer‎ ‏(designer.html/js/css) بمعاينة حية متحركة وإعدادات مسبقة وزر عشوائي ومسودات في localStorage بمفتاح ‏hush:designer-draft-v1؛ وبطاقات إعلانات ‏public/js/hush-ads.js في الصفحات الرئيسية والغرف والسيرفرات والمتجر والبروفايل والمصمم (مشاهدة 3 ثوانٍ ثم مطالبة عبر نقطة الإعلان)؛ وشارات/شراء/نسب عملات في المتجر وأصناف ‏store-anim-*/store-pattern-*/store-font-* في ‏store.css و‏store-applied.js."
+      ]
+    },
     {
       "date": "2026-12-13",
       "ts": 1797550000000,

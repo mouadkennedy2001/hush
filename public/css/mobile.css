@@ -1224,10 +1224,56 @@ body, .message-text, .commands-row-summary, .feedback-cycle { overflow-wrap: any
   .stage { min-height: min(460px, 78dvh); }
 }
 
+/* ---------- v15.9 responsive deep layer: designer, ads, store ---------- */
+@media (max-width: 940px) {
+  .designer-layout { grid-template-columns: 1fr; }
+  .designer-preview-col { position: static; order: -1; }
+  .store-topbar-actions { flex-wrap: wrap; }
+}
+
+@media (max-width: 680px) {
+  .designer-shell,
+  .store-shell { width: calc(100% - 20px); }
+  .designer-type-grid { grid-template-columns: repeat(2, 1fr); }
+  .designer-text-grid { grid-template-columns: 1fr; }
+  .designer-panel { padding: 16px; }
+  .designer-colors input[type="color"] { width: 52px; height: 48px; }
+  .designer-pick-emoji { min-width: 52px; min-height: 52px; }
+  .designer-pick-sound { min-height: 48px; }
+  .designer-seg button { min-height: 48px; }
+  .designer-publish-row .btn { flex: 1 1 100%; }
+  .store-card { padding: 16px; }
+  .store-card-foot { flex-wrap: wrap; gap: 8px; }
+  .store-card-foot .btn { min-height: 44px; }
+  .coin-chip { min-height: 44px; }
+  .hush-ad-card { inset-inline: 10px; bottom: 10px; width: auto; }
+  .hush-ad-actions .btn { min-height: 44px; flex: 1 1 auto; }
+  .hush-ad-close { min-width: 44px; min-height: 44px; }
+}
+
+@media (max-width: 420px) {
+  .designer-type-grid { grid-template-columns: 1fr 1fr; }
+  .designer-preset { width: 44px; height: 44px; }
+  .store-preview-avatar,
+  .public-profile-avatar { width: 72px; height: 72px; }
+  .store-preview-banner,
+  .public-profile-banner { min-height: 96px; }
+}
+
+@media (pointer: coarse) {
+  .designer-type-btn,
+  .designer-seg button,
+  .designer-pick-emoji,
+  .designer-pick-sound,
+  .store-filter,
+  .store-sound-chip { min-height: 48px; }
+  .designer-colors input[type="range"] { height: 48px; }
+}
+
 /* ---------- Print: transcript, not app chrome ---------- */
 @media print {
   .site-nav, .room-bar, .control-bar, .composer, .chat-fab, .stage,
-  .tour-card, .app-prompt, .app-update, .more-sheet, .more-scrim, .bar-menu,
+  .tour-card, .app-prompt, .app-update, .hush-ad-card, .more-sheet, .more-scrim, .bar-menu,
   .server-channels, .server-members, .server-invite-card, .server-owner-tools,
   .server-settings-toggle, .hero-visual, .footer, .nav-utility, .nav-links {
     display: none !important;

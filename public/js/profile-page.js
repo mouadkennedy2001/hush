@@ -118,6 +118,9 @@ function renderProfile() {
     if (frame.glow && GLOW_RE.test(String(frame.glow).trim())) {
       els.avatar.style.boxShadow = `0 0 0 5px ${String(frame.glow).trim()}`;
     }
+    const frameAnim = ['pulse', 'shine', 'spin', 'float'].includes(String(frame.animation || ''))
+      ? ` store-anim-${frame.animation}` : '';
+    els.avatar.className = `public-profile-avatar${frameAnim}`;
     renderProfileAvatar(els.avatar, profile.pictureUrl || '', initials(name));
   }
 
@@ -126,6 +129,12 @@ function renderProfile() {
     els.name.style.color = '';
     const nameColor = equipped['name-color']?.payload?.color;
     if (nameColor && safeColor(nameColor)) els.name.style.color = safeColor(nameColor);
+    const namePayload = equipped['name-color']?.payload || {};
+    const nameAnim = ['pulse', 'shine', 'spin', 'float'].includes(String(namePayload.animation || ''))
+      ? ` store-anim-${namePayload.animation}` : '';
+    const nameFont = ['bold', 'rounded', 'mono', 'serif'].includes(String(namePayload.font || ''))
+      ? ` font-${namePayload.font}` : '';
+    els.name.className = `public-profile-name${nameAnim}${nameFont}`;
   }
 
   if (els.copy) els.copy.textContent = t('store.profileIntro');

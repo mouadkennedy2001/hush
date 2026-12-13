@@ -212,7 +212,15 @@
     if (tauri && tauri.core && typeof tauri.core.invoke === 'function') {
       return tauri.core.invoke(name, args || {});
     }
+    // v15.9: __TAURI_INTERNALS__ fallback for pages where __TAURI__ is absent.
+    if (window.__TAURI_INTERNALS__ && typeof window.__TAURI_INTERNALS__.invoke === 'function') {
+      return window.__TAURI_INTERNALS__.invoke(name, args || {});
+    }
     return Promise.reject(new Error('no tauri bridge'));
+  }
+  function errorText(error) {
+    if (!error) return 'unknown error';
+    return typeof error === 'string' ? error : String(error.message || error);
   }
   function setUpdateStatus(text) {
     if (!updateStatusEl) return;
@@ -234,25 +242,37 @@
             setUpdateStatus(STR.upToDate);
           }
         })
-        .catch(function () {
-          setUpdateStatus(STR.updateFailed);
-          window.open(STR.releasesPage, '_blank');
+        .catch(function (error) {
+          // v15.9: show the real reason; do NOT auto-open the releases page
+          // for a failed manual check — the user just pressed the button.
+          setUpdateStatus(STR.updateFailed + ' (' + errorText(error) + ')');
         });
     });
   }
   if (updateNowBtn) {
     updateNowBtn.addEventListener('click', function () {
       if (!pendingUpdate) return;
+      updateNowBtn.disabled = true;
       setUpdateStatus(STR.downloading);
-      invoke('download_update', { url: pendingUpdate.assetUrl, name: pendingUpdate.assetName || '' })
-        .then(function (filePath) {
-          setUpdateStatus(STR.installing);
-          return invoke('launch_installer', { path: String(filePath || '') });
-        })
-        .catch(function () {
-          setUpdateStatus(STR.updateFailed);
-          window.open(STR.releasesPage, '_blank');
-        });
+      // v15.9: single Rust command (check + download + launch), one retry,
+      // then open the direct installer link — never dead-end.
+      function attemptInstall(retriesLeft) {
+        return invoke('install_update')
+          .then(function () { setUpdateStatus(STR.installing); })
+          .catch(function (error) {
+            if (retriesLeft > 0) {
+              setUpdateStatus(STR.downloading);
+              return new Promise(function (resolve) { setTimeout(resolve, 800); })
+                .then(function () { return attemptInstall(retriesLeft - 1); });
+            }
+            setUpdateStatus(STR.updateFailed + ' (' + errorText(error) + ')');
+            var target = (pendingUpdate && pendingUpdate.assetUrl) || STR.releasesPage;
+            window.open(target, '_blank');
+            if (updateNowBtn) updateNowBtn.disabled = false;
+            return null;
+          });
+      }
+      attemptInstall(1);
     });
   }
   // "Start with the system" toggle (tauri-plugin-autostart via Rust).

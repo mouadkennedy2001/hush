@@ -402,6 +402,159 @@
   font-size: 0.875rem;
 }
 
+/* Coins + designer credit (v15.9) */
+.store-badge-coins {
+  background: linear-gradient(135deg, #fef3c7, #fde68a);
+  color: #92400e;
+}
+
+.coin-chip {
+  display: inline-flex;
+  align-items: center;
+  gap: 6px;
+  min-height: 40px;
+  padding: 7px 14px;
+  border: 1px solid var(--line-blue);
+  border-radius: 999px;
+  background: var(--wash-sky);
+  color: var(--color-deep-signal);
+  font-weight: var(--font-weight-bold, 700);
+  font-size: 0.875rem;
+}
+
+.store-designer-credit {
+  display: block;
+  margin-top: 4px;
+  color: var(--color-accent);
+  font-size: 0.8125rem;
+  font-weight: var(--font-weight-semibold);
+  text-decoration: none;
+}
+
+.store-designer-credit:hover { text-decoration: underline; }
+
+/* Designer motion (v15.9): whitelisted animation/pattern/font tokens. */
+body.store-anim-pulse .message.is-self .message-avatar,
+body.store-anim-pulse .tile.is-self .tile-avatar > span,
+.store-preview-avatar-sample.store-anim-pulse {
+  animation: hush-pulse 1.6s ease-in-out infinite;
+}
+
+body.store-anim-float .message.is-self .message-avatar,
+body.store-anim-float .tile.is-self .tile-avatar > span,
+.store-preview-avatar-sample.store-anim-float {
+  animation: hush-float 2.6s ease-in-out infinite;
+}
+
+body.store-anim-spin .message.is-self .message-avatar,
+body.store-anim-spin .tile.is-self .tile-avatar > span,
+.store-preview-avatar-sample.store-anim-spin {
+  animation: hush-spin-ring 5s linear infinite;
+}
+
+body.store-anim-shine .message.is-self .message-author,
+.store-preview-name-sample.store-anim-shine {
+  background: linear-gradient(90deg, var(--store-name-color, currentColor), var(--store-name-secondary, var(--color-accent)), var(--store-name-color, currentColor));
+  background-size: 200% 100%;
+  -webkit-background-clip: text;
+  background-clip: text;
+  color: transparent !important;
+  animation: hush-shine-sweep 2.4s linear infinite;
+}
+
+body.store-pattern-dots .room-bar,
+body.store-pattern-stripes .room-bar,
+body.store-pattern-grid .room-bar,
+body.store-pattern-sparkle .room-bar {
+  position: relative;
+}
+
+body.store-pattern-dots .room-bar::after,
+body.store-pattern-stripes .room-bar::after,
+body.store-pattern-grid .room-bar::after,
+body.store-pattern-sparkle .room-bar::after {
+  content: "";
+  position: absolute;
+  inset: 0;
+  pointer-events: none;
+  opacity: 0.3;
+}
+
+body.store-pattern-dots .room-bar::after {
+  background-image: radial-gradient(rgba(255, 255, 255, 0.85) 1.4px, transparent 1.5px);
+  background-size: 16px 16px;
+}
+
+body.store-pattern-stripes .room-bar::after {
+  background-image: repeating-linear-gradient(45deg, rgba(255, 255, 255, 0.5) 0 4px, transparent 4px 14px);
+}
+
+body.store-pattern-grid .room-bar::after {
+  background-image:
+    linear-gradient(rgba(255, 255, 255, 0.45) 1px, transparent 1px),
+    linear-gradient(90deg, rgba(255, 255, 255, 0.45) 1px, transparent 1px);
+  background-size: 18px 18px;
+}
+
+body.store-pattern-sparkle .room-bar::after {
+  background-image: radial-gradient(rgba(255, 255, 255, 0.95) 1.2px, transparent 2px);
+  background-size: 26px 26px;
+}
+
+body.store-font-bold .message.is-self .message-author,
+body.store-font-bold .person.is-self .person-name { font-weight: 800; }
+
+body.store-font-mono .message.is-self .message-author,
+body.store-font-mono .person.is-self .person-name {
+  font-family: ui-monospace, "Cascadia Mono", Consolas, monospace;
+}
+
+body.store-font-serif .message.is-self .message-author,
+body.store-font-serif .person.is-self .person-name { font-family: Georgia, serif; }
+
+body.store-font-rounded .message.is-self .message-author,
+body.store-font-rounded .person.is-self .person-name {
+  font-family: "Baloo 2", "IBM Plex Sans Arabic", system-ui, sans-serif;
+}
+
+.store-preview-name-sample.font-bold { font-weight: 800; }
+.store-preview-name-sample.font-mono { font-family: ui-monospace, Consolas, monospace; }
+.store-preview-name-sample.font-serif { font-family: Georgia, serif; }
+.store-preview-name-sample.font-rounded { font-family: "Baloo 2", "IBM Plex Sans Arabic", system-ui, sans-serif; }
+
+@keyframes hush-pulse {
+  0%, 100% { transform: scale(1); }
+  50% { transform: scale(1.07); }
+}
+
+@keyframes hush-float {
+  0%, 100% { transform: translateY(0); }
+  50% { transform: translateY(-6px); }
+}
+
+@keyframes hush-spin-ring {
+  from { rotate: 0deg; }
+  to { rotate: 360deg; }
+}
+
+@keyframes hush-shine-sweep {
+  0% { background-position: -200% 50%; }
+  100% { background-position: 200% 50%; }
+}
+
+@media (prefers-reduced-motion: reduce) {
+  body.store-anim-pulse .message.is-self .message-avatar,
+  body.store-anim-float .message.is-self .message-avatar,
+  body.store-anim-spin .message.is-self .message-avatar,
+  body.store-anim-shine .message.is-self .message-author,
+  .store-preview-avatar-sample.store-anim-pulse,
+  .store-preview-avatar-sample.store-anim-float,
+  .store-preview-avatar-sample.store-anim-spin,
+  .store-preview-name-sample.store-anim-shine {
+    animation: none;
+  }
+}
+
 /* Equipped cosmetics on the current user's own room/server elements. */
 body.store-equipped-avatar-frame .message.is-self .message-avatar,
 body.store-equipped-avatar-frame .person.is-self .person-avatar {

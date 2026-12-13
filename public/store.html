@@ -22,6 +22,7 @@
   <link rel="stylesheet" href="/css/landing.css" />
   <link rel="stylesheet" href="/css/feedback.css" />
   <link rel="stylesheet" href="/css/store.css" />
+  <link rel="stylesheet" href="/css/hush-ads.css" />
   <link rel="stylesheet" href="/css/mobile.css" />
   <script src="/js/pwa.js" defer></script>
 </head>
@@ -38,6 +39,8 @@
         <span>Hush</span>
       </a>
       <div class="store-topbar-actions">
+        <span class="coin-chip" title="Hush Coins">Coins <span data-coin-balance>0</span></span>
+        <a class="btn btn-primary btn-sm" href="/designer">Hush Designer</a>
         <button class="theme-toggle theme-toggle-sm" type="button" data-theme-toggle title="Switch to dark theme" aria-label="Switch to dark theme" aria-pressed="false">
           <svg class="icon-moon" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.7" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true">
             <path d="M21 12.8A9 9 0 1 1 11.2 3a7 7 0 0 0 9.8 9.8Z" />
@@ -65,7 +68,7 @@
       <p class="store-eyebrow">Hush Store</p>
       <h1>Hush Store</h1>
       <p>Free profile decorations, emoji packs, and sound packs — saved for this device.</p>
-      <span class="store-free-note">Free forever</span>
+      <span class="store-free-note">Most items free forever · designer items for Hush Coins: <span data-coin-balance>0</span> (<span data-coin-remaining>0</span> ad coin(s) left today)</span>
     </section>
 
     <section class="store-preview-card" aria-label="Your public profile">
@@ -119,6 +122,7 @@
     </div>
   </noscript>
 
+  <script type="module" src="/js/hush-ads.js"></script>
   <script type="module" src="/js/store.js"></script>
 </body>
 </html>

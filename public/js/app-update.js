@@ -27,6 +27,25 @@ function tauriCore() {
   return t && t.core && typeof t.core.invoke === 'function' ? t.core : null;
 }
 
+// v15.9 bridge resolver: on remote (https) pages `window.__TAURI__` is
+// sometimes absent while the IPC function still exists. Fall back to
+// `window.__TAURI_INTERNALS__.invoke`, and finally to a minimal shim.
+function tauriInvoke() {
+  const core = tauriCore();
+  if (core) return (name, args) => core.invoke(name, args || {});
+  const internals = typeof window !== 'undefined' ? window.__TAURI_INTERNALS__ : null;
+  if (internals && typeof internals.invoke === 'function') {
+    return (name, args) => internals.invoke(name, args || {});
+  }
+  return null;
+}
+
+function errorText(error) {
+  if (!error) return 'unknown error';
+  if (typeof error === 'string') return error;
+  return String(error.message || error);
+}
+
 function el(tagName, className, text) {
   const node = document.createElement(tagName);
   if (className) node.className = className;
@@ -49,32 +68,50 @@ function rememberDismissed(version) {
 }
 
 async function runUpdate(info, statusEl, updateButton) {
-  const core = tauriCore();
-  const fallback = () => window.open(RELEASES_URL, '_blank', 'noopener');
-  if (!core) {
-    fallback();
+  const invoke = tauriInvoke();
+  updateButton.disabled = true;
+  statusEl.hidden = false;
+  statusEl.textContent = pick(
+    'Downloading and installing the update… Hush will restart.',
+    'جارٍ تنزيل التحديث وتثبيته… سيُعاد تشغيل Hush.'
+  );
+  const openDirect = () => {
+    const url = info && info.assetUrl ? String(info.assetUrl) : RELEASES_URL;
+    window.open(url, '_blank', 'noopener');
+  };
+  if (!invoke) {
+    statusEl.textContent = pick(
+      'Automatic install is unavailable in this window — opening the download directly.',
+      'التثبيت التلقائي غير متاح في هذه النافذة — سنفتح التنزيل مباشرة.'
+    );
+    openDirect();
+    updateButton.disabled = false;
     return;
   }
-  updateButton.disabled = true;
-  statusEl.textContent = pick('Downloading the update…', 'جارٍ تنزيل التحديث…');
-  statusEl.hidden = false;
-  try {
-    const filePath = await core.invoke('download_update', {
-      url: info.assetUrl,
-      name: info.assetName || ''
-    });
-    statusEl.textContent = pick('Installing… Hush will restart.', 'جارٍ التثبيت… سيُعاد تشغيل Hush.');
-    await core.invoke('launch_installer', { path: String(filePath || '') });
-  } catch {
-    // Bridge/permissions hiccup: the releases page is one click away.
-    statusEl.textContent = pick(
-      'Automatic install was unavailable — opening the downloads page.',
-      'تعذّر التثبيت التلقائي — سنفتح صفحة التحميل.'
-    );
-    fallback();
-  } finally {
-    updateButton.disabled = false;
+  // v15.9: one Rust command does check + download + launch. One retry,
+  // then fall back to the direct asset link with the real error shown.
+  let lastError = null;
+  for (let attempt = 0; attempt < 2; attempt += 1) {
+    try {
+      // eslint-disable-next-line no-await-in-loop
+      await invoke('install_update');
+      statusEl.textContent = pick('Installing… Hush will restart.', 'جارٍ التثبيت… سيُعاد تشغيل Hush.');
+      return;
+    } catch (error) {
+      lastError = error;
+      if (attempt === 0) {
+        statusEl.textContent = pick('Retrying the update…', 'جارٍ إعادة محاولة التحديث…');
+        // eslint-disable-next-line no-await-in-loop
+        await new Promise((resolve) => setTimeout(resolve, 800));
+      }
+    }
   }
+  statusEl.textContent = pick(
+    `Automatic install failed (${errorText(lastError)}). Opening the download directly — run the installer to finish.`,
+    `تعذّر التثبيت التلقائي (${errorText(lastError)}). سنفتح التنزيل مباشرة — شغّل المثبت لإكمال التحديث.`
+  );
+  openDirect();
+  updateButton.disabled = false;
 }
 
 export function showUpdateBanner(info) {
@@ -140,9 +177,9 @@ export function initAppUpdate() {
     }).catch(() => { /* event bridge unavailable */ });
   }
 
-  const core = tauriCore();
-  if (core) {
-    core.invoke('check_for_update')
+  const invoke = tauriInvoke();
+  if (invoke) {
+    invoke('check_for_update')
       .then((info) => { if (info) showUpdateBanner(info); })
       .catch(() => { /* Rust will emit the event when a check completes */ });
   }

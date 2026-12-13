@@ -33,6 +33,9 @@ function item(id, type, nameEn, nameAr, descriptionEn, descriptionAr, sortOrder,
     descriptionEn,
     descriptionAr,
     price: 'free',
+    priceCoins: 0,
+    designerDeviceId: '',
+    salesCount: 0,
     sortOrder,
     payload: Object.freeze(payload)
   });
@@ -248,31 +251,100 @@ function cleanText(value, max) {
     .slice(0, max);
 }
 
+const HEX_RE = /^#[0-9a-f]{6}(?:[0-9a-f]{2})?$/i;
+const GLOW_RE = /^rgba\(\s*\d{1,3}\s*,\s*\d{1,3}\s*,\s*\d{1,3}\s*,\s*(?:0|1|0?\.\d+)\s*\)$/i;
+const GRADIENT_RE = /^(?:linear|radial)-gradient\([#a-z0-9\s.,%()-]+\)$/i;
+// v15.9 designer vocabularies — anything outside these lists is dropped.
+export const STORE_ANIMATIONS = Object.freeze(['none', 'pulse', 'shine', 'spin', 'float']);
+export const STORE_PATTERNS = Object.freeze(['none', 'dots', 'stripes', 'grid', 'sparkle']);
+export const STORE_FONTS = Object.freeze(['inherit', 'bold', 'rounded', 'mono', 'serif']);
+const STORE_ANIMATION_SET = new Set(STORE_ANIMATIONS);
+const STORE_PATTERN_SET = new Set(STORE_PATTERNS);
+const STORE_FONT_SET = new Set(STORE_FONTS);
+
 function cleanPayload(type, payload) {
   const source = payload && typeof payload === 'object' && !Array.isArray(payload) ? payload : {};
   if (type === 'emoji-pack') {
     return {
-      emojiIds: (Array.isArray(source.emojiIds) ? source.emojiIds : [])
+      emojiIds: [...new Set((Array.isArray(source.emojiIds) ? source.emojiIds : [])
         .map(String)
-        .filter((id) => CUSTOM_EMOJI_SET.has(id))
+        .filter((id) => CUSTOM_EMOJI_SET.has(id)))]
         .slice(0, 24)
     };
   }
   if (type === 'sound-pack') {
     return {
-      soundIds: (Array.isArray(source.soundIds) ? source.soundIds : [])
+      soundIds: [...new Set((Array.isArray(source.soundIds) ? source.soundIds : [])
         .map(String)
-        .filter((id) => SOUNDBOARD_SET.has(id))
+        .filter((id) => SOUNDBOARD_SET.has(id)))]
         .slice(0, 24)
     };
   }
   const clean = {};
-  for (const [key, value] of Object.entries(source)) {
-    if (typeof value === 'string' && /^[a-z][a-z0-9-]{0,31}$/i.test(key) && value.length <= 240) {
-      clean[key] = value;
-    }
+  for (const key of ['color', 'accent', 'wash', 'color2', 'color3']) {
+    if (typeof source[key] === 'string' && HEX_RE.test(source[key].trim())) clean[key] = source[key].trim();
   }
+  if (typeof source.glow === 'string' && GLOW_RE.test(source.glow.trim())) clean.glow = source.glow.trim();
+  if (typeof source.background === 'string'
+    && GRADIENT_RE.test(source.background.trim())
+    && !/url\s*\(|expression|javascript:/i.test(source.background)) {
+    clean.background = source.background.trim();
+  }
+  if (typeof source.secondary === 'string' && HEX_RE.test(source.secondary.trim())) clean.secondary = source.secondary.trim();
+  if (STORE_ANIMATION_SET.has(String(source.animation || ''))) clean.animation = String(source.animation);
+  if (STORE_PATTERN_SET.has(String(source.pattern || ''))) clean.pattern = String(source.pattern);
+  if (STORE_FONT_SET.has(String(source.font || ''))) clean.font = String(source.font);
   return clean;
+}
+
+/** v15.9: clamp a coin price to the safe range (0 = free). */
+export function cleanPriceCoins(value) {
+  const n = Math.trunc(Number(value ?? 0));
+  if (!Number.isFinite(n) || n < 0) return 0;
+  return Math.min(n, 999);
+}
+
+const DEVICE_ID_RE = /^[a-zA-Z0-9-]{8,64}$/;
+
+/**
+ * Validate a designer publish request into a catalog item (v15.9).
+ * Returns { item } or throws an Error with a stable .code.
+ */
+export function buildDesignerItem(input, designerDeviceId) {
+  const fail = (code, message) => {
+    const error = new Error(message);
+    error.code = code;
+    throw error;
+  };
+  const source = input && typeof input === 'object' ? input : {};
+  const id = String(source.id || '').trim();
+  const type = String(source.type || '');
+  if (!isStoreItemId(id)) fail('invalid-item', 'Pick a short item id like my-_frame.');
+  if (!isStoreType(type)) fail('invalid-type', 'Pick a valid design type.');
+  const nameEn = cleanText(source.nameEn ?? source.name_en ?? source.name, 80);
+  if (!nameEn) fail('invalid-item', 'Give your design a name.');
+  const priceCoins = cleanPriceCoins(source.priceCoins ?? source.price_coins);
+  const price = priceCoins > 0 ? 'coins' : 'free';
+  if (source.price === 'coins' && priceCoins < 1) fail('invalid-price', 'Coin items need a price of at least 1 coin.');
+  const payload = cleanPayload(type, source.payload);
+  if (type === 'emoji-pack' && !payload.emojiIds?.length) fail('invalid-payload', 'Pick at least one emoji for the pack.');
+  if (type === 'sound-pack' && !payload.soundIds?.length) fail('invalid-payload', 'Pick at least one sound for the pack.');
+  const designer = DEVICE_ID_RE.test(String(designerDeviceId || '')) ? String(designerDeviceId) : '';
+  if (!designer) fail('invalid-device', 'A valid device id is required.');
+  return Object.freeze({
+    id,
+    type,
+    nameEn,
+    nameAr: cleanText(source.nameAr ?? source.name_ar, 80) || nameEn,
+    descriptionEn: cleanText(source.descriptionEn ?? source.description_en, 180),
+    descriptionAr: cleanText(source.descriptionAr ?? source.description_ar, 180),
+    price,
+    priceCoins,
+    designerDeviceId: designer,
+    salesCount: 0,
+    sortOrder: Number.isFinite(Number(source.sortOrder)) ? Math.trunc(Number(source.sortOrder)) : 10000,
+    payload: Object.freeze(payload)
+  });
 }
 
 /**
@@ -284,6 +356,11 @@ export function normalizeStoreCatalogItem(row) {
   const id = String(row.id || '');
   const type = String(row.type || '');
   if (!isStoreItemId(id) || !isStoreType(type)) return null;
+  // v15.9: only a well-formed coins price is honored; anything else
+  // (including legacy 'paid' rows) stays free with 0 coins.
+  const priceCoins = cleanPriceCoins(row.priceCoins ?? row.price_coins);
+  const price = String(row.price || 'free') === 'coins' && priceCoins > 0 ? 'coins' : 'free';
+  const designerRaw = String(row.designerDeviceId ?? row.designer_device_id ?? '');
   return {
     id,
     type,
@@ -291,7 +368,10 @@ export function normalizeStoreCatalogItem(row) {
     nameAr: cleanText(row.nameAr ?? row.name_ar, 80),
     descriptionEn: cleanText(row.descriptionEn ?? row.description_en, 180),
     descriptionAr: cleanText(row.descriptionAr ?? row.description_ar, 180),
-    price: 'free',
+    price,
+    priceCoins: price === 'coins' ? priceCoins : 0,
+    designerDeviceId: DEVICE_ID_RE.test(designerRaw) ? designerRaw : '',
+    salesCount: Math.max(0, Math.trunc(Number(row.salesCount ?? row.sales_count) || 0)),
     sortOrder: Number.isFinite(Number(row.sortOrder ?? row.sort_order)) ? Number(row.sortOrder ?? row.sort_order) : 0,
     payload: cleanPayload(type, row.payload)
   };

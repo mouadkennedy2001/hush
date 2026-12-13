@@ -4,6 +4,7 @@ import { createAdminClient } from '@supabase/server/core';
 import {
   STORE_CATALOG,
   STORE_TYPES,
+  buildDesignerItem,
   isStoreItemId,
   isStoreType,
   normalizeStoreCatalogItem,
@@ -26,6 +27,48 @@ const DEVICE_ID_RE = /^[a-zA-Z0-9-]{8,64}$/;
 const ITEMS_TABLE = 'hush_store_items';
 const CLAIMS_TABLE = 'hush_store_claims';
 const PROFILES_TABLE = 'hush_store_profiles';
+const WALLETS_TABLE = 'hush_store_wallets';
+const COIN_EVENTS_TABLE = 'hush_store_coin_events';
+
+/* ---------------- Hush Coins (v15.9) ---------------- */
+
+// One-off achievement grants (coins), each at most once per device.
+export const COIN_ACHIEVEMENTS = Object.freeze({
+  'first-profile': 1,
+  'first-claim': 1,
+  'first-publish': 2
+});
+
+export function adDayKey(date = new Date()) {
+  return date.toISOString().slice(0, 10);
+}
+
+/** Deterministic daily ad allowance per device: 1 or 2 coins per day. */
+export function dailyAdLimit(deviceId, day = adDayKey()) {
+  const seed = `${deviceId}|${day}`;
+  let hash = 5381;
+  for (let i = 0; i < seed.length; i += 1) hash = ((hash * 33) ^ seed.charCodeAt(i)) >>> 0;
+  return 1 + (hash % 2);
+}
+
+function walletShape(wallet, deviceId) {
+  const today = adDayKey();
+  const limit = dailyAdLimit(deviceId, today);
+  const claimedToday = wallet && wallet.adDay === today ? Math.max(0, Math.trunc(wallet.adCount || 0)) : 0;
+  return {
+    deviceId,
+    balance: Math.max(0, Math.trunc(wallet?.balance || 0)),
+    adLimitToday: limit,
+    adClaimedToday: claimedToday,
+    adRemainingToday: Math.max(0, limit - claimedToday),
+    achievements: [...(wallet?.achievements || [])],
+    today
+  };
+}
+
+function emptyWallet(deviceId) {
+  return { deviceId, balance: 0, adDay: '', adCount: 0, achievements: [], updatedAt: Date.now() };
+}
 
 function storeError(code, message) {
   const error = new Error(message);
@@ -108,7 +151,9 @@ function emptyLocalState() {
     version: 1,
     catalog: structuredClone(STORE_CATALOG),
     claims: {},
-    profiles: {}
+    profiles: {},
+    wallets: {},
+    coinEvents: []
   };
 }
 
@@ -144,6 +189,36 @@ function normalizeLocalState(raw) {
         updatedAt: Number.isFinite(Number(profile.updatedAt)) ? Number(profile.updatedAt) : Date.now()
       };
     }
+  }
+
+  if (raw.wallets && typeof raw.wallets === 'object') {
+    for (const [deviceId, wallet] of Object.entries(raw.wallets)) {
+      if (!cleanStoreDeviceId(deviceId) || !wallet || typeof wallet !== 'object') continue;
+      state.wallets[deviceId] = {
+        deviceId,
+        balance: Math.max(0, Math.trunc(Number(wallet.balance) || 0)),
+        adDay: String(wallet.adDay || ''),
+        adCount: Math.max(0, Math.trunc(Number(wallet.adCount) || 0)),
+        achievements: Array.isArray(wallet.achievements)
+          ? [...new Set(wallet.achievements.map(String).filter((key) => key in COIN_ACHIEVEMENTS))]
+          : [],
+        updatedAt: Number.isFinite(Number(wallet.updatedAt)) ? Number(wallet.updatedAt) : Date.now()
+      };
+    }
+  }
+
+  if (Array.isArray(raw.coinEvents)) {
+    state.coinEvents = raw.coinEvents
+      .filter((event) => event && typeof event === 'object' && cleanStoreDeviceId(event.deviceId))
+      .slice(-500)
+      .map((event) => ({
+        deviceId: event.deviceId,
+        delta: Math.trunc(Number(event.delta) || 0),
+        reason: String(event.reason || '').slice(0, 48),
+        refId: String(event.refId || '').slice(0, 64),
+        balanceAfter: Math.max(0, Math.trunc(Number(event.balanceAfter) || 0)),
+        at: Number.isFinite(Number(event.at)) ? Number(event.at) : Date.now()
+      }));
   }
   return state;
 }
@@ -204,11 +279,107 @@ export class LocalHushStoreStore {
     return this.#shape(deviceId);
   }
 
+  #wallet(deviceId) {
+    if (!this.state.wallets[deviceId]) this.state.wallets[deviceId] = emptyWallet(deviceId);
+    return this.state.wallets[deviceId];
+  }
+
+  #logCoinEvent(deviceId, delta, reason, refId = '') {
+    const wallet = this.#wallet(deviceId);
+    this.state.coinEvents.push({
+      deviceId,
+      delta,
+      reason: String(reason || '').slice(0, 48),
+      refId: String(refId || '').slice(0, 64),
+      balanceAfter: wallet.balance,
+      at: Date.now()
+    });
+    if (this.state.coinEvents.length > 2000) this.state.coinEvents = this.state.coinEvents.slice(-1000);
+  }
+
+  #grantAchievementSync(deviceId, key) {
+    if (!(key in COIN_ACHIEVEMENTS)) throw storeError('invalid-achievement', 'Unknown achievement.');
+    const wallet = this.#wallet(deviceId);
+    if (wallet.achievements.includes(key)) return { granted: false, amount: 0, wallet: walletShape(wallet, deviceId) };
+    const amount = COIN_ACHIEVEMENTS[key];
+    wallet.achievements.push(key);
+    wallet.balance += amount;
+    wallet.updatedAt = Date.now();
+    this.#logCoinEvent(deviceId, amount, `achievement:${key}`, key);
+    return { granted: true, amount, wallet: walletShape(wallet, deviceId) };
+  }
+
+  async getWallet(deviceIdValue) {
+    const deviceId = requireDeviceId(deviceIdValue);
+    return walletShape(this.#wallet(deviceId), deviceId);
+  }
+
+  async claimAdReward(deviceIdValue) {
+    const deviceId = requireDeviceId(deviceIdValue);
+    const wallet = this.#wallet(deviceId);
+    const today = adDayKey();
+    if (wallet.adDay !== today) { wallet.adDay = today; wallet.adCount = 0; }
+    const limit = dailyAdLimit(deviceId, today);
+    if (wallet.adCount >= limit) throw storeError('ad-limit', 'You already earned today’s ad coins. Come back tomorrow.');
+    wallet.adCount += 1;
+    wallet.balance += 1;
+    wallet.updatedAt = Date.now();
+    this.#logCoinEvent(deviceId, 1, 'ad', today);
+    await this.#persist();
+    return walletShape(wallet, deviceId);
+  }
+
+  async grantAchievement(deviceIdValue, keyValue) {
+    const deviceId = requireDeviceId(deviceIdValue);
+    const result = this.#grantAchievementSync(deviceId, String(keyValue || ''));
+    await this.#persist();
+    return result;
+  }
+
+  async publish(deviceIdValue, input = {}) {
+    const deviceId = requireDeviceId(deviceIdValue);
+    const item = buildDesignerItem(input, deviceId);
+    const index = this.state.catalog.findIndex((entry) => entry.id === item.id);
+    if (index >= 0) {
+      const existing = this.state.catalog[index];
+      if (existing.designerDeviceId !== deviceId) {
+        throw storeError('item-exists', 'That design id is already taken by another designer.');
+      }
+      this.state.catalog[index] = { ...structuredClone(item), salesCount: existing.salesCount || 0 };
+    } else {
+      this.state.catalog.push(structuredClone(item));
+      this.state.catalog = sortedStoreCatalog(this.state.catalog);
+    }
+    // The designer owns their creation right away (free of charge).
+    const owned = new Set(this.state.claims[deviceId] || []);
+    owned.add(item.id);
+    this.state.claims[deviceId] = [...owned];
+    this.#profile(deviceId).updatedAt = Date.now();
+    this.#grantAchievementSync(deviceId, 'first-publish');
+    await this.#persist();
+    return {
+      item: structuredClone(this.state.catalog.find((entry) => entry.id === item.id)),
+      profile: this.#shape(deviceId),
+      wallet: await this.getWallet(deviceId)
+    };
+  }
+
   async claim(deviceIdValue, itemIdValue) {
     const deviceId = requireDeviceId(deviceIdValue);
     const catalog = this.catalog();
     const item = catalogItemOrThrow(new Map(catalog.map((entry) => [entry.id, entry])), itemIdValue);
     const owned = new Set(this.state.claims[deviceId] || []);
+    if (!owned.has(item.id) && item.price === 'coins' && item.priceCoins > 0) {
+      const wallet = this.#wallet(deviceId);
+      if (wallet.balance < item.priceCoins) {
+        throw storeError('insufficient-coins', 'Not enough Hush Coins for this design yet. Watch an ad or earn achievement coins.');
+      }
+      wallet.balance -= item.priceCoins;
+      wallet.updatedAt = Date.now();
+      this.#logCoinEvent(deviceId, -item.priceCoins, 'purchase', item.id);
+      const stored = this.state.catalog.find((entry) => entry.id === item.id);
+      if (stored) stored.salesCount = (stored.salesCount || 0) + 1;
+    }
     owned.add(item.id);
     this.state.claims[deviceId] = [...owned];
     this.#profile(deviceId).updatedAt = Date.now();
@@ -263,6 +434,7 @@ function throwSupabaseError(operation, error) {
 }
 
 function catalogRow(item) {
+  const priceCoins = Math.max(0, Math.trunc(Number(item.priceCoins) || 0));
   return {
     id: item.id,
     type: item.type,
@@ -270,11 +442,25 @@ function catalogRow(item) {
     name_ar: item.nameAr,
     description_en: item.descriptionEn,
     description_ar: item.descriptionAr,
-    price: 'free',
+    price: priceCoins > 0 ? 'coins' : 'free',
+    price_coins: priceCoins,
+    designer_device_id: item.designerDeviceId || null,
+    sales_count: Math.max(0, Math.trunc(Number(item.salesCount) || 0)),
     payload: structuredClone(item.payload),
     sort_order: item.sortOrder,
     active: true
   };
+}
+
+function walletRowToShape(row, deviceId) {
+  return walletShape({
+    balance: Math.trunc(Number(row?.balance) || 0),
+    adDay: String(row?.ad_day || row?.adDay || ''),
+    adCount: Math.trunc(Number(row?.ad_count ?? row?.adCount) || 0),
+    achievements: Array.isArray(row?.achievements)
+      ? row.achievements.map(String).filter((key) => key in COIN_ACHIEVEMENTS)
+      : []
+  }, deviceId);
 }
 
 export class SupabaseHushStoreStore {
@@ -290,7 +476,9 @@ export class SupabaseHushStoreStore {
     for (const [table, column] of [
       [ITEMS_TABLE, 'id'],
       [CLAIMS_TABLE, 'device_id'],
-      [PROFILES_TABLE, 'device_id']
+      [PROFILES_TABLE, 'device_id'],
+      [WALLETS_TABLE, 'device_id'],
+      [COIN_EVENTS_TABLE, 'device_id']
     ]) {
       const { error } = await this.client.from(table).select(column).limit(1);
       throwSupabaseError(`schema check (${table})`, error);
@@ -355,10 +543,136 @@ export class SupabaseHushStoreStore {
     });
   }
 
+  async #walletRow(deviceId) {
+    const { data, error } = await this.client
+      .from(WALLETS_TABLE)
+      .select('*')
+      .eq('device_id', deviceId)
+      .maybeSingle();
+    throwSupabaseError('load store wallet', error);
+    return data || null;
+  }
+
+  async #ensureWallet(deviceId) {
+    const existing = await this.#walletRow(deviceId);
+    if (existing) return existing;
+    const row = { device_id: deviceId, balance: 0, ad_day: '', ad_count: 0, achievements: [] };
+    const { error } = await this.client.from(WALLETS_TABLE).upsert(row);
+    throwSupabaseError('create store wallet', error);
+    return row;
+  }
+
+  async #saveWallet(deviceId, patch) {
+    const { error } = await this.client.from(WALLETS_TABLE).upsert({ device_id: deviceId, ...patch });
+    throwSupabaseError('save store wallet', error);
+  }
+
+  async #logCoinEvent(deviceId, delta, reason, refId, balanceAfter) {
+    const { error } = await this.client.from(COIN_EVENTS_TABLE).insert({
+      device_id: deviceId,
+      delta,
+      reason: String(reason || '').slice(0, 48),
+      ref_id: String(refId || '').slice(0, 64),
+      balance_after: balanceAfter
+    });
+    throwSupabaseError('log coin event', error);
+  }
+
+  async getWallet(deviceIdValue) {
+    const deviceId = requireDeviceId(deviceIdValue);
+    return walletRowToShape(await this.#ensureWallet(deviceId), deviceId);
+  }
+
+  async claimAdReward(deviceIdValue) {
+    const deviceId = requireDeviceId(deviceIdValue);
+    const row = await this.#ensureWallet(deviceId);
+    const today = adDayKey();
+    const claimed = String(row.ad_day || '') === today ? Math.max(0, Math.trunc(Number(row.ad_count) || 0)) : 0;
+    const limit = dailyAdLimit(deviceId, today);
+    if (claimed >= limit) throw storeError('ad-limit', 'You already earned today’s ad coins. Come back tomorrow.');
+    const balance = Math.max(0, Math.trunc(Number(row.balance) || 0)) + 1;
+    await this.#saveWallet(deviceId, {
+      balance,
+      ad_day: today,
+      ad_count: claimed + 1,
+      achievements: Array.isArray(row.achievements) ? row.achievements : []
+    });
+    await this.#logCoinEvent(deviceId, 1, 'ad', today, balance);
+    return this.getWallet(deviceId);
+  }
+
+  async grantAchievement(deviceIdValue, keyValue) {
+    const deviceId = requireDeviceId(deviceIdValue);
+    const key = String(keyValue || '');
+    if (!(key in COIN_ACHIEVEMENTS)) throw storeError('invalid-achievement', 'Unknown achievement.');
+    const row = await this.#ensureWallet(deviceId);
+    const achievements = Array.isArray(row.achievements) ? row.achievements.map(String) : [];
+    if (achievements.includes(key)) {
+      return { granted: false, amount: 0, wallet: walletRowToShape(row, deviceId) };
+    }
+    const amount = COIN_ACHIEVEMENTS[key];
+    const balance = Math.max(0, Math.trunc(Number(row.balance) || 0)) + amount;
+    achievements.push(key);
+    await this.#saveWallet(deviceId, {
+      balance,
+      ad_day: String(row.ad_day || ''),
+      ad_count: Math.trunc(Number(row.ad_count) || 0),
+      achievements
+    });
+    await this.#logCoinEvent(deviceId, amount, `achievement:${key}`, key, balance);
+    return { granted: true, amount, wallet: await this.getWallet(deviceId) };
+  }
+
+  async publish(deviceIdValue, input = {}) {
+    const deviceId = requireDeviceId(deviceIdValue);
+    const item = buildDesignerItem(input, deviceId);
+    const catalog = await this.#catalog();
+    const existing = catalog.find((entry) => entry.id === item.id);
+    if (existing && existing.designerDeviceId !== deviceId) {
+      throw storeError('item-exists', 'That design id is already taken by another designer.');
+    }
+    const row = catalogRow({ ...item, salesCount: existing?.salesCount || 0 });
+    const { error } = await this.client.from(ITEMS_TABLE).upsert(row);
+    throwSupabaseError('publish store item', error);
+    const { error: claimError } = await this.client.from(CLAIMS_TABLE).upsert({ device_id: deviceId, item_id: item.id });
+    throwSupabaseError('claim published item', claimError);
+    await this.grantAchievement(deviceId, 'first-publish');
+    this.catalogCache = null;
+    const fresh = (await this.#catalog()).find((entry) => entry.id === item.id) || structuredClone(item);
+    return {
+      item: fresh,
+      profile: await this.getUser(deviceId),
+      wallet: await this.getWallet(deviceId)
+    };
+  }
+
   async claim(deviceIdValue, itemIdValue) {
     const deviceId = requireDeviceId(deviceIdValue);
     const catalog = await this.#catalog();
     const item = catalogItemOrThrow(new Map(catalog.map((entry) => [entry.id, entry])), itemIdValue);
+    const ownedIds = await this.#ownedIds(deviceId);
+    // Free items never touch the wallet tables (keeps the v15.8 path intact).
+    if (!ownedIds.has(item.id) && item.price === 'coins' && item.priceCoins > 0) {
+      const row = await this.#ensureWallet(deviceId);
+      const balance = Math.max(0, Math.trunc(Number(row.balance) || 0));
+      if (balance < item.priceCoins) {
+        throw storeError('insufficient-coins', 'Not enough Hush Coins for this design yet. Watch an ad or earn achievement coins.');
+      }
+      const nextBalance = balance - item.priceCoins;
+      await this.#saveWallet(deviceId, {
+        balance: nextBalance,
+        ad_day: String(row.ad_day || ''),
+        ad_count: Math.trunc(Number(row.ad_count) || 0),
+        achievements: Array.isArray(row.achievements) ? row.achievements : []
+      });
+      await this.#logCoinEvent(deviceId, -item.priceCoins, 'purchase', item.id, nextBalance);
+      const { error: salesError } = await this.client
+        .from(ITEMS_TABLE)
+        .update({ sales_count: (item.salesCount || 0) + 1 })
+        .eq('id', item.id);
+      throwSupabaseError('record store sale', salesError);
+      this.catalogCache = null;
+    }
     const { error } = await this.client.from(CLAIMS_TABLE).upsert({ device_id: deviceId, item_id: item.id });
     throwSupabaseError('claim store item', error);
     return this.getUser(deviceId);
