@@ -1100,3 +1100,105 @@ html[data-motion="off"] .chat-fab {
 @media (max-width: 300px) {
   .room-status .ping-badge { display: none; }
 }
+
+/* ==========================================================================
+   v15.6 responsive layer — every screen, every input method
+   --------------------------------------------------------------------------
+   Loaded last on landing/room (and before feedback.css on server), so these
+   rules win over the per-page sheets at equal specificity. Goals: no
+   horizontal scrolling anywhere, fluid type and containers, comfortable
+   touch targets, dialogs that behave on tiny and landscape screens, and a
+   calm layout on very wide monitors. Desktop mouse layouts at common
+   widths (1025-1799px, fine pointer) are intentionally untouched.
+   ========================================================================== */
+
+/* ---------- Global overflow guard ---------- */
+html { overflow-x: hidden; }
+@supports (overflow-x: clip) {
+  html, body { overflow-x: clip; }
+}
+
+img, video, iframe, canvas { max-width: 100%; }
+img, video { height: auto; }
+
+/* Long words, codes and links must never force sideways scrolling. */
+body, .message-text, .commands-row-summary, .feedback-cycle { overflow-wrap: anywhere; }
+
+/* ---------- Fluid type on the landing page ---------- */
+.hero h1 { font-size: clamp(2rem, 5.4vw, 4rem); line-height: 1.12; }
+.section-head h2 { font-size: clamp(1.55rem, 3.6vw, 2.6rem); line-height: 1.2; }
+.section-lead { font-size: clamp(1rem, 1.6vw, 1.15rem); }
+
+.section { padding-block: clamp(40px, 7vw, 88px); }
+
+/* ---------- Comfortable targets + no iOS focus zoom (touch only) ---------- */
+@media (pointer: coarse) {
+  .btn { min-height: 44px; }
+  .icon-button { min-width: 44px; min-height: 44px; }
+  .commands-row { min-height: 48px; padding-block: 12px; }
+  .command-menu-item { min-height: 44px; padding-block: 10px; }
+  .commands-chip { min-height: 40px; padding-inline: 14px; }
+}
+
+@media (max-width: 1100px) and (pointer: coarse) {
+  input, select, textarea { font-size: max(16px, 1rem); }
+}
+
+/* ---------- Hush Commander + autocomplete menu: never clipped ---------- */
+.command-menu {
+  min-width: min(250px, calc(100vw - 20px));
+  max-width: calc(100vw - 20px);
+  max-height: min(54dvh, 340px);
+  overflow-y: auto;
+  overscroll-behavior: contain;
+}
+
+@media (max-width: 640px) {
+  .commands-dialog {
+    width: calc(100vw - 12px);
+    max-height: min(94dvh, 720px);
+    border-radius: 14px;
+  }
+  .commands-dialog-inner { padding: 14px; gap: 10px; }
+  .commands-search { font-size: max(16px, 1rem); padding: 12px; }
+  .commands-row { grid-template-columns: minmax(0, auto) minmax(0, 1fr); }
+  .tour-card, .app-prompt { inset-inline: 10px; width: auto; max-height: 46dvh; overflow-y: auto; }
+}
+
+/* ---------- Tablet band (641-1100px): breathe, do not crush ---------- */
+@media (min-width: 641px) and (max-width: 1100px) {
+  .hero-visual { min-height: 480px; }
+  .commands-dialog { width: min(620px, calc(100vw - 40px)); }
+}
+
+/* ---------- Very small phones (<=380px) ---------- */
+@media (max-width: 380px) {
+  .container { padding-inline: 12px; }
+  .section { padding-block: 36px; }
+  .commands-dialog-inner { padding: 12px; }
+  .commands-group-title { margin-top: 10px; }
+  .btn { padding-inline: 14px; }
+}
+
+/* ---------- Short landscape screens (phones rotated, small windows) ---------- */
+@media (max-height: 540px) and (orientation: landscape) {
+  .stage { min-height: min(420px, 82dvh); }
+  .side-panel { max-height: 82dvh; }
+  .commands-dialog { max-height: 94dvh; }
+  .commands-dialog-inner { overflow-y: auto; }
+  .hero { padding-block: 36px; }
+  .hero-visual { min-height: 340px; }
+  .tour-card, .app-prompt { max-height: 88dvh; overflow-y: auto; }
+}
+
+/* ---------- Very wide monitors (>=1800px): content stays readable ---------- */
+@media (min-width: 1800px) {
+  .container { max-width: 1600px; }
+  .site-nav .container { width: min(100% - 64px, 1600px); }
+  .room-main { width: min(100%, 1760px); margin-inline: auto; }
+  .server-main { width: min(100%, 1760px); margin-inline: auto; }
+  .hero h1 { font-size: clamp(3rem, 3.4vw, 4.5rem); }
+}
+
+/* ---------- Keyboard focus is always visible ---------- */
+:focus-visible { outline: 2px solid var(--color-signal-blue); outline-offset: 2px; }

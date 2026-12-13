@@ -365,13 +365,13 @@ test('v15.3 pages wire playback, replies, autocomplete, fx and SFU joins', async
   }
 });
 
-test('v15.4 version is 15.5.0 everywhere and the SFU bundle ships', async () => {
+test('v15.4 version is 15.6.0 everywhere and the SFU bundle ships', async () => {
   const pkg = JSON.parse(await readFile(path.resolve('package.json'), 'utf8'));
   const changelog = JSON.parse(await readFile(path.resolve('public/changelog.json'), 'utf8'));
-  assert.equal(pkg.version, '15.5.0');
-  assert.equal(changelog.version, '15.5.0');
-  assert.match(changelog.entries[0].titleEn, /v15\.5/);
-  assert.ok(changelog.entries.some((e) => /v15\.3/.test(e.titleEn)), 'v15.3 entry still present below v15.5');
+  assert.equal(pkg.version, '15.6.0');
+  assert.equal(changelog.version, '15.6.0');
+  assert.match(changelog.entries[0].titleEn, /v15\.6/);
+  assert.ok(changelog.entries.some((e) => /v15\.3/.test(e.titleEn)), 'v15.3 entry still present below v15.6');
   assert.match(pkg.scripts['build:sfu-client'], /esbuild/);
 
   const bundle = await stat(path.resolve('public/js/vendor/mediasoup-client.js'));

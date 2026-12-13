@@ -161,7 +161,7 @@ export function evaluateExpression(input) {
 
 const CATALOG = Object.freeze([
   {
-    name: 'help', aliases: ['commands'], scope: ['room', 'server'],
+    name: 'help', aliases: ['commands', 'commander'], scope: ['room', 'server'],
     usage: '/help [command]',
     summaryEn: 'Show every command (or details for one).',
     summaryAr: 'اعرض كل الأوامر أو تفاصيل أمر واحد.'

@@ -115,7 +115,7 @@ test('v12.1: Log has search + kind filters, cards wrap without clipping', async 
 
 test('v12.1 changelog documents buttons, sizes, name box and log (v12.2 on top)', async () => {
   const changelog = JSON.parse(await readFile(path.join(PUBLIC, 'changelog.json'), 'utf8'));
-  assert.equal(changelog.version, '15.5.0');
+  assert.equal(changelog.version, '15.6.0');
   const top = changelog.entries[0];
   assert.match(top.titleEn, /v15/);
   assert.ok(changelog.entries.some((e) => /Emojis now actually update/.test(e.titleEn)), 'v12.3 entry still present');

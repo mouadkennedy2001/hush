@@ -1,6 +1,27 @@
 {
-  "version": "15.5.0",
+  "version": "15.6.0",
   "entries": [
+    {
+      "date": "2026-12-13",
+      "ts": 1797300000000,
+      "kind": "feature",
+      "kindEn": "Feature",
+      "kindAr": "ميزة",
+      "titleEn": "v15.6: fully responsive on every screen and device, commands renamed to Hush Commander with smarter search, group filters, recent commands and full keyboard control",
+      "titleAr": "v15.6: تجاوب كامل مع كل الشاشات والأجهزة، وتسمية الأوامر بقائد أوامر Hush مع بحث أذكى وفلاتر مجموعات وأوامر حديثة وتحكم كامل بلوحة المفاتيح",
+      "pointsEn": [
+        "IMPROVED responsive design across the whole site: no more sideways scrolling on any screen, fluid headings and spacing, comfortable 44px touch targets, inputs that no longer trigger mobile zoom, and dialogs (including Hush Commander) that fit tiny phones, rotated landscape and very wide monitors alike.",
+        "NEW Hush Commander: the commands menu is renamed everywhere — button, dialog, autocomplete and tour. It adds ranked fuzzy search (names, aliases and English/Arabic meanings), one-tap group filter chips, a Recently used row that remembers your favorite commands on this device, instant/needs-text badges, and full keyboard navigation (arrow keys, Home/End, Enter).",
+        "NEW /commander is now an alias of /help (alongside /commands), and every command still works exactly as before.",
+        "IMPROVED slash autocomplete is smarter and more forgiving: ranked matching (exact, prefix, substring, then fuzzy letters) and it now agrees with Hush Commander on which commands run instantly with no argument."
+      ],
+      "pointsAr": [
+        "تحسين: تجاوب التصميم في الموقع كاملًا: لا تمرير أفقي بعد الآن في أي شاشة، وعناوين ومسافات سائلة، وأهداف لمس مريحة 44px، وحقول إدخال لا تُطلق تكبير الجوال عند التركيز، ونوافذ حوار (ومنها قائد أوامر Hush) تناسب الهواتف الصغيرة والوضع الأفقي والشاشات العريضة جدًا.",
+        "جديد: قائد أوامر Hush: أُعيدت تسمية قائمة الأوامر في كل مكان — الزر والحوار والإكمال التلقائي والجولة. وأُضيف بحث ذكي مرتّب (الأسماء والأسماء المستعارة والمعاني بالإنجليزية والعربية)، وشرائح فلترة المجموعات بضغطة واحدة، وصف «المستخدمة مؤخرًا» يحفظ أوامرك المفضلة على هذا الجهاز، وشارات «يعمل فورًا/يحتاج نصًا»، وتنقّل كامل بلوحة المفاتيح (الأسهم وHome/End وEnter).",
+        "جديد: أصبح /commander اسمًا مستعارًا لـ/help إلى جانب /commands، وكل الأوامر ما زالت تعمل كما كانت تمامًا.",
+        "تحسين: إكمال السلاش التلقائي أصبح أذكى وأكثر تسامحًا: مطابقة مرتّبة (تام ثم بادئة ثم احتواء ثم أحرف متقطعة)، ويتفق الآن مع قائد أوامر Hush على الأوامر التي تعمل فورًا دون وسيط."
+      ]
+    },
     {
       "date": "2026-12-12",
       "ts": 1797200001000,

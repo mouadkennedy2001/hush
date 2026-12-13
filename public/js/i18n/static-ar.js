@@ -482,6 +482,7 @@ export const staticAr = {
 
   // Commands menu, tour & desktop app (v15.4)
   Commands: 'الأوامر',
+  'Hush Commander': 'قائد أوامر Hush',
   'Take a tour': 'جولة تعريفية',
   'Open in desktop app': 'افتح في تطبيق سطح المكتب',
   'Desktop app': 'تطبيق سطح المكتب',

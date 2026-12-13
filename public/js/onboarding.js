@@ -54,10 +54,10 @@ const STEPS = Object.freeze({
     },
     {
       selector: '#commands-btn',
-      enTitle: 'Commands without memorizing',
-      arTitle: 'أوامر بدون حفظ',
-      en: 'This button opens every /command grouped and searchable. You can also type / and pick.',
-      ar: 'هذا الزر يفتح كل الأوامر / مجمعة وقابلة للبحث. ويمكنك كتابة / واختيار الأمر.'
+      enTitle: 'Hush Commander: no memorizing',
+      arTitle: 'قائد أوامر Hush: بدون حفظ',
+      en: 'This button opens Hush Commander — every /command grouped, filterable and searchable. You can also type / and pick.',
+      ar: 'هذا الزر يفتح قائد أوامر Hush — كل الأوامر / مجمعة وقابلة للفلترة والبحث. ويمكنك كتابة / واختيار الأمر.'
     },
     {
       selector: '#message-input',
@@ -84,10 +84,10 @@ const STEPS = Object.freeze({
     },
     {
       selector: '#commands-btn',
-      enTitle: 'Commands without memorizing',
-      arTitle: 'أوامر بدون حفظ',
-      en: 'This button opens every /command grouped and searchable — calls, theme, search, export and more.',
-      ar: 'هذا الزر يفتح كل الأوامر / مجمعة وقابلة للبحث — مكالمات ومظهر وبحث وتصدير وغيرها.'
+      enTitle: 'Hush Commander: no memorizing',
+      arTitle: 'قائد أوامر Hush: بدون حفظ',
+      en: 'This button opens Hush Commander — every /command grouped, filterable and searchable: calls, theme, search, export and more.',
+      ar: 'هذا الزر يفتح قائد أوامر Hush — كل الأوامر / مجمعة وقابلة للفلترة والبحث: مكالمات ومظهر وبحث وتصدير وغيرها.'
     },
     {
       selector: '#emoji-btn',
