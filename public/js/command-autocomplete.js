@@ -12,8 +12,11 @@
  */
 
 import { suggestCommands, suggestionSummary } from './chat-commands.js';
+import { ARGLESS_COMMANDS } from './command-menu.js';
 
-const ARGLESS = new Set(['help', 'flip', 'time', 'ping', 'stats', 'who', 'guard', 'invite', 'clear', 'version']);
+/* One shared "runs instantly" list (v15.6): the autocomplete and Hush
+   Commander must never disagree about which commands need an argument. */
+const ARGLESS = ARGLESS_COMMANDS;
 
 function el(tag, className, text) {
   const node = document.createElement(tag);
@@ -37,7 +40,7 @@ export function attachCommandAutocomplete({ input, menu = null, getLang = () => 
   menuEl.classList.add('command-menu');
   menuEl.hidden = true;
   menuEl.setAttribute('role', 'listbox');
-  menuEl.setAttribute('aria-label', 'Commands');
+  menuEl.setAttribute('aria-label', 'Hush Commander');
 
   let items = [];
   let activeIndex = 0;

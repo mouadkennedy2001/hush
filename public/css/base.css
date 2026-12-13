@@ -747,6 +747,22 @@ html[data-lang="ar"] .theme-toggle {
 [dir="rtl"] .commands-row-usage { justify-self: start; }
 [dir="rtl"] .commands-row-name { justify-self: end; }
 
+/* ---- v15.6: Hush Commander (was the commands menu) ---- */
+.commands-subtitle { margin: -6px 2px 0; font-size: 0.9rem; line-height: 1.5; opacity: 0.78; }
+.commands-filters { display: flex; flex-wrap: wrap; gap: 6px; }
+.commands-chip {
+  border: 1.5px solid var(--color-signal-blue); background: transparent; color: var(--color-signal-blue);
+  border-radius: 999px; padding: 6px 12px; min-height: 32px; font-size: 0.85rem; font-weight: 600; cursor: pointer;
+}
+.commands-chip:hover, .commands-chip:focus-visible { background: color-mix(in srgb, var(--color-signal-sky, #9dbbf8) 25%, transparent); }
+.commands-chip.is-active { background: var(--color-signal-blue); color: #fff; }
+.commands-row.is-active { background: color-mix(in srgb, var(--color-signal-sky, #9dbbf8) 38%, transparent); }
+.commands-row-badge {
+  grid-column: 1 / -1; justify-self: start; font-size: 0.7rem; font-weight: 700; line-height: 1.4;
+  padding: 2px 8px; border-radius: 999px; background: var(--wash-sky, rgba(157, 187, 248, 0.3)); color: var(--color-deep-signal, #2942ff);
+}
+.commands-empty { margin: 18px 2px; text-align: center; line-height: 1.6; }
+
 .tour-card {
   position: fixed; inset-inline: 16px; bottom: 16px; z-index: 1200;
   width: min(440px, calc(100vw - 32px)); margin-inline: auto;

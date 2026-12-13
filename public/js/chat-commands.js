@@ -27,7 +27,7 @@ export const LOCAL_COMMAND_HELP = HELP;
  * (tests/v153-sfu-play.test.js enforces parity with the server catalog).
  */
 export const COMMAND_SUGGESTIONS = Object.freeze([
-  { name: 'help', aliases: ['commands'], usage: '/help [command]', en: 'Show every command.', ar: 'اعرض كل الأوامر.' },
+  { name: 'help', aliases: ['commands', 'commander'], usage: '/help [command]', en: 'Show every command.', ar: 'اعرض كل الأوامر.' },
   { name: 'play', aliases: [], usage: '/play <url>', en: 'Play a YouTube link or a replied-to file as camera + sound.', ar: 'شغّل يوتيوب أو ملفًا ترد عليه ككاميرا + صوت.' },
   { name: 'me', aliases: ['emote'], usage: '/me <action>', en: 'Send an action in the third person.', ar: 'أرسل فعلًا بصيغة الغائب.' },
   { name: 'shrug', aliases: [], usage: '/shrug [text]', en: 'Append the classic shrug.', ar: 'أضف تعبير اللامبالاة الشهير.' },
@@ -70,14 +70,39 @@ export const COMMAND_SUGGESTIONS = Object.freeze([
   { name: 'export', aliases: ['download'], usage: '/export', en: 'Download this chat as a text file.', ar: 'نزّل هذه المحادثة كملف نصي.' }
 ]);
 
-/** Autocomplete matches for a typed `/prefix` (no space typed yet). */
+function isSubsequenceOf(needle, haystack) {
+  let at = 0;
+  for (const ch of haystack) {
+    if (ch === needle[at]) at += 1;
+    if (at >= needle.length) return true;
+  }
+  return at >= needle.length;
+}
+
+/**
+ * Autocomplete matches for a typed `/prefix` (no space typed yet).
+ * Ranked tiers (v15.6): exact name/alias, prefix, substring, then fuzzy
+ * letter sequences — so sloppy typing still finds the command.
+ */
 export function suggestCommands(prefix = '') {
   const needle = String(prefix).toLowerCase().replace(/^\//, '');
   if (!needle) return [...COMMAND_SUGGESTIONS];
-  return COMMAND_SUGGESTIONS.filter((command) =>
-    command.name.startsWith(needle)
-    || command.aliases.some((alias) => alias.startsWith(needle))
-    || command.name.includes(needle));
+  const tier = (command) => {
+    const name = command.name.toLowerCase();
+    const aliases = (command.aliases || []).map((alias) => String(alias).toLowerCase());
+    if (name === needle || aliases.includes(needle)) return 0;
+    if (name.startsWith(needle)) return 1;
+    if (aliases.some((alias) => alias.startsWith(needle))) return 2;
+    if (name.includes(needle)) return 3;
+    if (aliases.some((alias) => alias.includes(needle))) return 4;
+    if (isSubsequenceOf(needle, name) || aliases.some((alias) => isSubsequenceOf(needle, alias))) return 5;
+    return -1;
+  };
+  return COMMAND_SUGGESTIONS
+    .map((command, order) => ({ command, order, tier: tier(command) }))
+    .filter((entry) => entry.tier >= 0)
+    .sort((a, b) => (a.tier - b.tier) || (a.order - b.order))
+    .map((entry) => entry.command);
 }
 
 export function suggestionSummary(command, lang = 'en') {
@@ -182,7 +207,7 @@ export function localCommandHelp(scope = 'room', lang = 'en') {
     ? pick(lang, 'Server', 'السيرفر')
     : pick(lang, 'Room', 'الغرفة');
   return [
-    pick(lang, `Hush commands (${place}):`, `أوامر Hush (${place}):`),
+    pick(lang, `Hush Commander (${place}):`, `قائد أوامر Hush (${place}):`),
     ...HELP.map((command) => `${command.usage} — ${pick(lang, command.en, command.ar)}`),
     pick(lang, 'Tip: /help <command> also works in plaintext chats.', 'تلميح: /help <أمر> يعمل أيضًا في المحادثات غير المشفّرة.')
   ].join('\n');
@@ -211,7 +236,7 @@ export function handleLocalCommand({
   const parsed = parseLocalCommand(text);
   if (!parsed) return { handled: false };
   const { name, argument } = parsed;
-  const name_ = name === 'commands' ? 'help' : name === 'emote' ? 'me' : name;
+  const name_ = (name === 'commands' || name === 'commander') ? 'help' : name === 'emote' ? 'me' : name;
   const show = (message) => {
     try { notice?.(message); } catch { /* caller issue; never break the composer */ }
     return { handled: true, notice: message };
