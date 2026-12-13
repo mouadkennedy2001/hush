@@ -33,8 +33,8 @@ export function detectDesktopOs(nav = typeof navigator !== 'undefined' ? navigat
 
 /**
  * Pick the best release asset for an OS. Asset names look like
- * Hush_15.6.0_x64-setup.exe / Hush_15.6.0_aarch64.dmg /
- * Hush_15.6.0_amd64.deb / Hush_15.6.0_amd64.AppImage.
+ * Hush_15.7.0_x64-setup.exe / Hush_15.7.0_aarch64.dmg /
+ * Hush_15.7.0_amd64.deb / Hush_15.7.0_amd64.AppImage.
  */
 export function pickDesktopAsset(assets, os) {
   const list = Array.isArray(assets) ? assets : [];

@@ -10,6 +10,6 @@
     "icons": "node scripts/generate-icons.mjs"
   },
   "devDependencies": {
-    "@tauri-apps/cli": "^2"
+    "@tauri-apps/cli": "^2.13.1"
   }
 }

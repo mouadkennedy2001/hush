@@ -1,7 +1,28 @@
 {
-  "version": "libraries-3.6.0",
-  "updated": "2026-12-12",
+  "version": "libraries-3.7.0",
+  "updated": "2026-12-13",
   "entries": [
+    {
+      "date": "2026-12-13",
+      "ts": 1797400000000,
+      "library": "deps",
+      "version": "2026.12",
+      "kind": "update",
+      "titleEn": "deps 2026.12 — every library updated to its latest release, zero vulnerabilities",
+      "titleAr": "deps 2026.12 — تحديث كل المكتبات لأحدث إصداراتها بصفر ثغرات",
+      "pointsEn": [
+        "dotenv 16.6.1 to 18.0.10 (two majors). server.js now passes quiet: true because dotenv 17+ logs injected variables by default; verified the config probe still returns ENOENT silently.",
+        "@supabase/server 1.9.2 to 1.10.0 and @supabase/supabase-js to 2.120.0. supabase-js is the required peer of @supabase/server, so it stays a declared dependency; createAdminClient import and the server-store tests pass on the new versions.",
+        "mediasoup-client moved from dependencies to devDependencies: it is build-time only (the SFU browser bundle is committed), and the bundle was rebuilt byte-identical. @tauri-apps/cli 2.13.0 to 2.13.1.",
+        "npm audit: 0 vulnerabilities before and after (167 packages). Full test suite green after the updates."
+      ],
+      "pointsAr": [
+        "dotenv من 16.6.1 إلى 18.0.10 (إصداران رئيسيان). يمرّر server.js الآن quiet: true لأن dotenv 17+ يسجّل المتغيرات المحقونة افتراضيًا؛ وتحقّقنا أن فحص الإعداد ما زال يعيد ENOENT بصمت.",
+        "@supabase/server من 1.9.2 إلى 1.10.0 و@supabase/supabase-js إلى 2.120.0. ‏supabase-js تبعية peer مطلوبة من @supabase/server لذا تبقى معلنة؛ ونجح استيراد createAdminClient واختبارات مخزن الخادم على الإصدارات الجديدة.",
+        "نُقلت mediasoup-client من dependencies إلى devDependencies: تُستخدم وقت البناء فقط (حزمة SFU للمتصفح مُودعة في المستودع)، وأُعيد بناؤها مطابقة بايتًا ببايت. و@tauri-apps/cli من 2.13.0 إلى 2.13.1.",
+        "فحص npm audit: صفر ثغرات قبل التحديث وبعده (167 حزمة). ومجموعة الاختبارات الكاملة خضراء بعد التحديثات."
+      ]
+    },
     {
       "date": "2026-12-12",
       "ts": 1797100000000,
