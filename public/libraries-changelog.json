@@ -1,7 +1,26 @@
 {
-  "version": "libraries-3.7.0",
+  "version": "libraries-3.8.0",
   "updated": "2026-12-13",
   "entries": [
+    {
+      "date": "2026-12-13",
+      "ts": 1797550000000,
+      "library": "store",
+      "version": "1.0.0",
+      "kind": "feature",
+      "titleEn": "store 1.0.0 — free Hush Store catalog, claims and public profiles in Supabase",
+      "titleAr": "store 1.0.0 — كتالوج متجر Hush المجاني والمطالبات والبروفايلات العامة في Supabase",
+      "pointsEn": [
+        "New src/store-store.js persists the free store in Supabase tables hush_store_items, hush_store_claims and hush_store_profiles (supabase/migrations/20261213000000_hush_store.sql), seeded from src/store-catalog.js (18 items, 6 types) on first boot. Ownership is keyed by the existing deviceId, so no new accounts were needed.",
+        "When Supabase keys are absent or the schema has not been applied yet (PGRST205), the store automatically falls back to data/hush-store.json with atomic writes — matching the server-storage fallback pattern and never blocking startup.",
+        "API: GET /api/store/catalog, GET /api/store/:deviceId, POST .../claim, POST .../equip, POST .../profile (rate-limited, typed error codes invalid-device / invalid-item / invalid-type / not-owned). Pages: /store and /u/<deviceId>."
+      ],
+      "pointsAr": [
+        "الجديد ‏src/store-store.js يحفظ المتجر المجاني في جداول Supabase ‏hush_store_items و‏hush_store_claims و‏hush_store_profiles ‏(supabase/migrations/20261213000000_hush_store.sql)، وتُبذر من ‏src/store-catalog.js ‏(18 عنصرًا، 6 أنواع) عند أول إقلاع. الملكية مرتبطة بـ deviceId الحالي فلا حاجة لحسابات جديدة.",
+        "عند غياب مفاتيح Supabase أو عدم تطبيق المخطط بعد (PGRST205)، يرجع المتجر تلقائيًا إلى ‏data/hush-store.json بكتابة ذرية — على نمط بديل تخزين الخادم نفسه، ولا يمنع الإقلاع أبدًا.",
+        "الواجهات: GET /api/store/catalog وGET /api/store/:deviceId وPOST .../claim وPOST .../equip وPOST .../profile ‏(محددة بمعدل، وأكواد أخطاء invalid-device / invalid-item / invalid-type / not-owned). الصفحات: ‎/store‎ و‎/u/<deviceId>‎."
+      ]
+    },
     {
       "date": "2026-12-13",
       "ts": 1797400000000,

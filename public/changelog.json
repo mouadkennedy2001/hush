@@ -1,6 +1,27 @@
 {
-  "version": "15.7.0",
+  "version": "15.8.0",
   "entries": [
+    {
+      "date": "2026-12-13",
+      "ts": 1797600000000,
+      "kind": "feature",
+      "kindEn": "Feature",
+      "kindAr": "ميزة",
+      "titleEn": "v15.8: the free Hush Store — avatar frames, banners, name colors, themes, emoji and sound packs saved in Supabase (with a local fallback), plus shareable public profiles at /u/<deviceId>",
+      "titleAr": "v15.8: متجر Hush المجاني — إطارات أفاتار وبنرات وألوان اسم وثيمات وحزم إيموجي وأصوات تُحفظ في Supabase (مع بديل محلي)، وبروفايلات عامة قابلة للمشاركة على ‎/u/<deviceId>‎",
+      "pointsEn": [
+        "NEW Hush Store at /store (linked from the landing page, rooms and servers): 18 free items in 6 kinds — avatar frames, banners, name colors, themes, emoji packs and sound packs — each with a live preview. Tap 'Claim free', then Equip to wear it; owned items stay yours forever on this device.",
+        "SAVED IN SUPABASE so nothing is lost: the catalog, your claims and your equipped profile live in the hush_store_items / hush_store_claims / hush_store_profiles tables (supabase/migrations/20261213000000_hush_store.sql). If Supabase is not configured or its schema is missing, Hush warns and automatically uses the same store in data/hush-store.json — the store never blocks startup.",
+        "NEW public profiles at /u/<deviceId>: set a public display name in the store, copy your profile link, and anyone opening it sees your avatar picture, equipped decorations and collection. Your equipped items also appear live on your own messages, tiles and people entries in rooms and servers.",
+        "Sound-pack chips preview the real sounds on the store page, and the Libraries log gains a Hush Store tab documenting the new backend tables."
+      ],
+      "pointsAr": [
+        "جديد: متجر Hush على ‎/store‎ (مربوط من الصفحة الرئيسية والغرف والسيرفرات): 18 عنصرًا مجانيًا في 6 أنواع — إطارات أفاتار وبنرات وألوان اسم وثيمات وحزم إيموجي وحزم أصوات — لكل منها معاينة حية. انقر «اطلب مجانًا» ثم «جهّز» لارتدائه؛ والعناصر المملوكة تبقى لك دائمًا على هذا الجهاز.",
+        "محفوظة في Supabase حتى لا يضيع شيء: الكتالوج ومطالباتك وبروفايلك المجهّز يعيشون في جداول ‏hush_store_items و‏hush_store_claims و‏hush_store_profiles ‏(supabase/migrations/20261213000000_hush_store.sql). وإذا لم يُهيّأ Supabase أو غاب مخططه، يحذّر Hush ويستخدم تلقائيًا المتجر نفسه في ‏data/hush-store.json — فلا يتعطل المتجر ولا الإقلاع أبدًا.",
+        "جديد: بروفايلات عامة على ‎/u/<deviceId>‎: عيّن اسمًا عامًا من المتجر وانسخ رابط بروفايلك، ومن يفتحه يرى صورة أفاتارك وزينتك المطبقة ومجموعتك. كما تظهر عناصر المتجر المجهّزة مباشرة على رسائلك وبلاطاتك وصفوف الأشخاص الخاصة بك في الغرف والسيرفرات.",
+        "أزرار حزم الأصوات تعاين الأصوات الحقيقية في صفحة المتجر، وسجل المكتبات يكسب تبويب «متجر Hush» يوثّق جداول التخزين الجديدة."
+      ]
+    },
     {
       "date": "2026-12-13",
       "ts": 1797500000000,

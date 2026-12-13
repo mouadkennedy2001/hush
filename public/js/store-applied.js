@@ -1,0 +1,86 @@
+import { getDeviceId } from './servers.js';
+
+// Applies the current device's equipped Hush Store items to <body>.
+// The CSS in store.css only targets this user's own messages/tiles/people
+// entries (.is-self), so cosmetics never leak onto somebody else's nodes.
+
+const COLOR_RE = /^#[0-9a-f]{6}(?:[0-9a-f]{2})?$/i;
+const GLOW_RE = /^rgba\(\s*\d{1,3}\s*,\s*\d{1,3}\s*,\s*\d{1,3}\s*,\s*(?:0|1|0?\.\d+)\s*\)$/i;
+const GRADIENT_RE = /^(?:linear|radial)-gradient\([#a-z0-9\s.,%()-]+\)$/i;
+const STORE_VARS = [
+  '--store-frame-color',
+  '--store-frame-accent',
+  '--store-frame-glow',
+  '--store-name-color',
+  '--store-theme-accent',
+  '--store-theme-wash',
+  '--store-banner'
+];
+
+function safeColor(value) {
+  const color = String(value || '').trim();
+  return COLOR_RE.test(color) ? color : '';
+}
+
+function safeGradient(value) {
+  const gradient = String(value || '').trim();
+  return GRADIENT_RE.test(gradient) && !/url\s*\(|expression|javascript:/i.test(gradient) ? gradient : '';
+}
+
+export function applyStoreCosmetics(profile) {
+  const body = document.body;
+  if (!body) return;
+  for (const cls of [...body.classList]) {
+    if (cls.startsWith('store-equipped-') || cls.startsWith('store-item-')) body.classList.remove(cls);
+  }
+  for (const name of STORE_VARS) body.style.removeProperty(name);
+
+  const equippedItems = profile?.equippedItems && typeof profile.equippedItems === 'object'
+    ? profile.equippedItems
+    : {};
+  for (const [type, item] of Object.entries(equippedItems)) {
+    if (!item || typeof item !== 'object') continue;
+    const itemId = String(item.id || '').trim();
+    if (!/^[a-z][a-z0-9-]{2,63}$/.test(itemId) || !/^[a-z][a-z0-9-]{2,31}$/.test(type)) continue;
+    body.classList.add(`store-equipped-${type}`, `store-item-${itemId}`);
+    const payload = item.payload && typeof item.payload === 'object' ? item.payload : {};
+
+    if (type === 'avatar-frame') {
+      const color = safeColor(payload.color);
+      const accent = safeColor(payload.accent);
+      const glow = GLOW_RE.test(String(payload.glow || '').trim()) ? String(payload.glow).trim() : '';
+      if (color) body.style.setProperty('--store-frame-color', color);
+      if (accent) body.style.setProperty('--store-frame-accent', accent);
+      if (glow) body.style.setProperty('--store-frame-glow', glow);
+    }
+    if (type === 'name-color') {
+      const color = safeColor(payload.color);
+      if (color) body.style.setProperty('--store-name-color', color);
+    }
+    if (type === 'theme') {
+      const accent = safeColor(payload.accent);
+      const wash = safeColor(payload.wash);
+      if (accent) body.style.setProperty('--store-theme-accent', accent);
+      if (wash) body.style.setProperty('--store-theme-wash', wash);
+    }
+    if (type === 'banner') {
+      const banner = safeGradient(payload.background);
+      if (banner) body.style.setProperty('--store-banner', banner);
+    }
+  }
+}
+
+export async function loadAndApplyStoreCosmetics() {
+  try {
+    const deviceId = getDeviceId();
+    const response = await fetch(`/api/store/${encodeURIComponent(deviceId)}`, { cache: 'no-store' });
+    if (!response.ok) return null;
+    const data = await response.json().catch(() => ({}));
+    applyStoreCosmetics(data.profile || {});
+    return data.profile || null;
+  } catch {
+    return null;
+  }
+}
+
+loadAndApplyStoreCosmetics();

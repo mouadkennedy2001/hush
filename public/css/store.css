@@ -1,0 +1,477 @@
+/* Hush Store + public profiles (v15.8) */
+
+.store-page,
+.public-profile-page {
+  min-height: 100dvh;
+  background:
+    radial-gradient(700px 360px at 85% -5%, var(--wash-sky-strong), transparent 62%),
+    var(--color-paper);
+}
+
+.store-topbar {
+  position: sticky;
+  top: 0;
+  z-index: 20;
+  backdrop-filter: blur(12px);
+  background: color-mix(in srgb, var(--color-paper) 88%, transparent);
+  border-bottom: 1px solid var(--color-border);
+}
+
+.store-topbar-inner {
+  width: min(1120px, calc(100% - 32px));
+  min-height: 64px;
+  margin-inline: auto;
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 16px;
+}
+
+.store-topbar-actions {
+  display: flex;
+  align-items: center;
+  gap: 8px;
+  flex-wrap: wrap;
+  justify-content: flex-end;
+}
+
+.store-shell {
+  width: min(1120px, calc(100% - 32px));
+  margin-inline: auto;
+  padding: 36px 0 72px;
+}
+
+.store-hero {
+  max-width: 760px;
+}
+
+.store-eyebrow {
+  color: var(--color-accent);
+  font-size: 0.75rem;
+  font-weight: var(--font-weight-bold, 700);
+  letter-spacing: 0.12em;
+  text-transform: uppercase;
+}
+
+.store-hero h1 {
+  margin: 8px 0 10px;
+  font-size: clamp(2rem, 6vw, 3.5rem);
+  line-height: 1.05;
+}
+
+.store-hero p {
+  color: var(--color-text-2);
+  max-width: 620px;
+}
+
+.store-free-note {
+  display: inline-flex;
+  align-items: center;
+  gap: 8px;
+  margin-top: 16px;
+  padding: 7px 12px;
+  border: 1px solid var(--line-blue);
+  border-radius: 999px;
+  background: var(--wash-sky);
+  color: var(--color-deep-signal);
+  font-size: 0.8125rem;
+  font-weight: var(--font-weight-semibold);
+}
+
+.store-preview-card,
+.store-profile-settings,
+.public-profile-card {
+  margin-top: 28px;
+  border: 1px solid var(--color-border);
+  border-radius: var(--radius-panels);
+  background: var(--color-surface);
+  box-shadow: var(--shadow-md);
+  overflow: hidden;
+}
+
+.store-preview-banner,
+.public-profile-banner {
+  min-height: 118px;
+  background: linear-gradient(135deg, var(--color-accent), var(--color-signal-mist));
+}
+
+.public-profile-banner {
+  min-height: 154px;
+}
+
+.store-preview-body,
+.public-profile-body {
+  padding: 0 24px 24px;
+}
+
+.store-preview-avatar-wrap,
+.public-profile-avatar-wrap {
+  margin-top: -42px;
+  margin-bottom: 12px;
+}
+
+.store-preview-avatar,
+.public-profile-avatar {
+  position: relative;
+  width: 88px;
+  height: 88px;
+  border-radius: 50%;
+  overflow: visible;
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  background: var(--wash-sky-strong);
+  color: var(--color-ink);
+  font-weight: var(--font-weight-bold, 700);
+  font-size: 1.5rem;
+  border: 3px solid var(--color-surface);
+}
+
+.public-profile-avatar {
+  width: 104px;
+  height: 104px;
+  font-size: 1.75rem;
+}
+
+.store-preview-name,
+.public-profile-name {
+  font-size: 1.5rem;
+  font-weight: var(--font-weight-bold, 700);
+  overflow-wrap: anywhere;
+}
+
+.store-preview-copy,
+.public-profile-copy {
+  color: var(--color-text-2);
+}
+
+.store-profile-settings {
+  padding: 22px;
+}
+
+.store-settings-title,
+.store-section-title {
+  margin: 0 0 6px;
+  font-size: 1.125rem;
+}
+
+.store-settings-copy {
+  color: var(--color-text-2);
+  margin-bottom: 16px;
+}
+
+.store-name-form {
+  display: flex;
+  gap: 10px;
+  flex-wrap: wrap;
+  align-items: end;
+}
+
+.store-name-field {
+  flex: 1 1 260px;
+  display: grid;
+  gap: 6px;
+  font-weight: var(--font-weight-semibold);
+}
+
+.store-name-field input {
+  min-height: 44px;
+  border: 1px solid var(--color-border-strong);
+  border-radius: var(--radius-buttons);
+  background: var(--color-surface);
+  color: var(--color-text);
+  padding: 10px 12px;
+  font: inherit;
+}
+
+.store-profile-actions {
+  display: flex;
+  gap: 10px;
+  flex-wrap: wrap;
+  margin-top: 16px;
+}
+
+.store-status {
+  min-height: 1.5em;
+  margin-top: 14px;
+  color: var(--color-deep-signal);
+  font-weight: var(--font-weight-semibold);
+}
+
+.store-filters {
+  display: flex;
+  gap: 8px;
+  flex-wrap: wrap;
+  margin: 34px 0 18px;
+}
+
+.store-filter {
+  min-height: 44px;
+  border: 1px solid var(--color-border);
+  border-radius: 999px;
+  background: var(--color-surface);
+  color: var(--color-text);
+  padding: 8px 16px;
+  font: inherit;
+  font-weight: var(--font-weight-semibold);
+  cursor: pointer;
+}
+
+.store-filter[aria-pressed="true"] {
+  background: var(--color-accent);
+  border-color: var(--color-accent);
+  color: #fff;
+}
+
+.store-grid {
+  display: grid;
+  grid-template-columns: repeat(auto-fit, minmax(240px, 1fr));
+  gap: 18px;
+}
+
+.store-card {
+  border: 1px solid var(--color-border);
+  border-radius: var(--radius-panels);
+  background: var(--color-surface);
+  padding: 18px;
+  display: flex;
+  flex-direction: column;
+  gap: 12px;
+  min-width: 0;
+}
+
+.store-card-head {
+  display: flex;
+  align-items: flex-start;
+  justify-content: space-between;
+  gap: 12px;
+}
+
+.store-card h2 {
+  font-size: 1.05rem;
+  line-height: 1.3;
+}
+
+.store-card-type {
+  color: var(--color-accent);
+  font-size: 0.75rem;
+  font-weight: var(--font-weight-bold, 700);
+  letter-spacing: 0.08em;
+  text-transform: uppercase;
+}
+
+.store-card-desc {
+  color: var(--color-text-2);
+  font-size: 0.925rem;
+}
+
+.store-badge {
+  flex: none;
+  border-radius: 999px;
+  padding: 3px 9px;
+  background: var(--wash-sky);
+  color: var(--color-deep-signal);
+  font-size: 0.75rem;
+  font-weight: var(--font-weight-bold, 700);
+}
+
+.store-card-preview {
+  min-height: 104px;
+  border-radius: 14px;
+  border: 1px solid var(--color-border);
+  background: var(--color-surface-2);
+  display: flex;
+  align-items: center;
+  justify-content: center;
+  padding: 16px;
+  overflow: hidden;
+}
+
+.store-preview-avatar-sample {
+  position: relative;
+  width: 72px;
+  height: 72px;
+  border-radius: 50%;
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  background: var(--wash-sky-strong);
+  color: var(--color-ink);
+  font-weight: var(--font-weight-bold, 700);
+  font-size: 1.25rem;
+}
+
+.store-preview-banner-sample {
+  width: 100%;
+  height: 76px;
+  border-radius: 10px;
+}
+
+.store-preview-name-sample {
+  font-size: 1.25rem;
+  font-weight: var(--font-weight-bold, 700);
+}
+
+.store-preview-theme-sample {
+  width: 100%;
+  border: 2px solid var(--store-preview-accent, var(--color-accent));
+  border-radius: 12px;
+  padding: 14px;
+  background: var(--store-preview-wash, var(--wash-sky));
+  color: var(--color-ink);
+  text-align: center;
+  font-weight: var(--font-weight-semibold);
+}
+
+.store-preview-emoji-row,
+.store-preview-sound-row {
+  display: flex;
+  gap: 8px;
+  flex-wrap: wrap;
+  justify-content: center;
+  align-items: center;
+}
+
+.store-preview-emoji-row img {
+  width: 36px;
+  height: 36px;
+}
+
+.store-sound-chip {
+  min-height: 40px;
+  border: 1px solid var(--color-border-strong);
+  border-radius: 999px;
+  background: var(--color-surface);
+  color: var(--color-text);
+  padding: 7px 12px;
+  font: inherit;
+  font-size: 0.8125rem;
+  font-weight: var(--font-weight-semibold);
+  cursor: pointer;
+}
+
+.store-card-foot {
+  margin-top: auto;
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 10px;
+}
+
+.store-owned {
+  color: var(--color-text-2);
+  font-size: 0.8125rem;
+  font-weight: var(--font-weight-semibold);
+}
+
+.public-profile-items {
+  display: grid;
+  grid-template-columns: repeat(auto-fit, minmax(210px, 1fr));
+  gap: 12px;
+  margin-top: 16px;
+}
+
+.public-profile-item {
+  border: 1px solid var(--color-border);
+  border-radius: 14px;
+  padding: 14px;
+  background: var(--color-surface-2);
+}
+
+.public-profile-item strong {
+  display: block;
+  overflow-wrap: anywhere;
+}
+
+.public-profile-item span {
+  color: var(--color-text-2);
+  font-size: 0.8125rem;
+}
+
+.public-profile-actions {
+  display: flex;
+  gap: 10px;
+  flex-wrap: wrap;
+  margin-top: 20px;
+  padding: 0 24px 24px;
+}
+
+.store-footer-note {
+  margin-top: 28px;
+  color: var(--color-text-2);
+  font-size: 0.875rem;
+}
+
+/* Equipped cosmetics on the current user's own room/server elements. */
+body.store-equipped-avatar-frame .message.is-self .message-avatar,
+body.store-equipped-avatar-frame .person.is-self .person-avatar {
+  outline: 2px solid var(--store-frame-color, var(--color-accent));
+  outline-offset: 2px;
+  box-shadow: 0 0 0 4px var(--store-frame-glow, transparent);
+}
+
+body.store-equipped-avatar-frame .tile.is-self .tile-avatar > span,
+body.store-equipped-avatar-frame .tile.is-self .tile-avatar img {
+  outline: 2px solid var(--store-frame-color, var(--color-accent));
+  outline-offset: 2px;
+  box-shadow: 0 0 0 4px var(--store-frame-glow, transparent);
+}
+
+body.store-equipped-name-color .message.is-self .message-author,
+body.store-equipped-name-color .tile.is-self .tile-name,
+body.store-equipped-name-color .person.is-self .person-name {
+  color: var(--store-name-color, var(--color-ink)) !important;
+}
+
+body.store-equipped-theme .message.is-self .message-bubble {
+  border-color: var(--store-theme-accent, var(--line-blue));
+  background: var(--store-theme-wash, var(--wash-sky));
+}
+
+body.store-equipped-theme .tile.is-self .tile-name {
+  border: 1px solid var(--store-theme-accent, var(--line-blue));
+}
+
+body.store-equipped-banner .room-bar {
+  background-image:
+    linear-gradient(color-mix(in srgb, var(--color-paper) 86%, transparent), color-mix(in srgb, var(--color-paper) 86%, transparent)),
+    var(--store-banner, linear-gradient(135deg, var(--color-accent), var(--color-signal-mist)));
+}
+
+@media (max-width: 640px) {
+  .store-shell {
+    width: min(100% - 20px, 1120px);
+    padding-top: 24px;
+  }
+
+  .store-topbar-inner {
+    width: calc(100% - 20px);
+  }
+
+  .store-preview-body,
+  .public-profile-body {
+    padding-inline: 18px;
+  }
+
+  .store-name-form .btn {
+    width: 100%;
+  }
+
+  .store-grid {
+    grid-template-columns: 1fr;
+  }
+
+  .public-profile-items {
+    grid-template-columns: 1fr;
+  }
+}
+
+@media print {
+  .store-topbar,
+  .store-profile-settings,
+  .store-filters,
+  .store-card-foot,
+  .public-profile-actions {
+    display: none !important;
+  }
+}
