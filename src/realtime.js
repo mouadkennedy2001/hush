@@ -963,6 +963,11 @@ export function attachRealtime(io, {
           return safeAck(ack, { ok: false, error: 'banned', until: banned.until ?? null, reason: banned.reason || '' });
         }
 
+        // Site-admin close (v15.15): reversible, history preserved, no joins.
+        if (room.adminClosed === true) {
+          return safeAck(ack, { ok: false, error: 'room-closed', adminClosed: true });
+        }
+
         // Password gate (v15): rooms may carry a scrypt password hash. The
         // client sends the password (or the one it remembered for this room)
         // in the join payload; wrong/missing -> error and NO membership, NO

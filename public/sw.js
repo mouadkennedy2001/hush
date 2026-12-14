@@ -2,7 +2,7 @@
    Strategy: network-first for everything same-origin, cached copy as the
    fallback when the network is gone. API, uploads and Socket.IO traffic
    is never cached. Bump CACHE_VERSION when the shell changes. */
-const CACHE_VERSION = 'hush-shell-v17';
+const CACHE_VERSION = 'hush-shell-v18';
 const SHELL = [
   '/',
   '/index.html',
@@ -43,6 +43,8 @@ function isCacheable(url) {
   if (url.pathname.startsWith('/api/')) return false;
   if (url.pathname.startsWith('/uploads/')) return false;
   if (url.pathname.startsWith('/socket.io/')) return false;
+  // The site-admin shell (v15.15) is never cached: it must always be fresh.
+  if (url.pathname === '/admin' || url.pathname.startsWith('/admin.')) return false;
   return true;
 }
 

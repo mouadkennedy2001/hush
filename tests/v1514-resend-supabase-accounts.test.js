@@ -376,27 +376,31 @@ test('v15.14 client: forgot/resend/show-password/reset-mode wired in dialog, CSS
 
 /* ---------------- Version pins ---------------- */
 
-test('v15.14 version pins: 15.14.1 everywhere, accounts 1.1.0 retained below responsive 1.2.1 on top of the libraries log', async () => {
+test('v15.14 version pins: 15.15.0 everywhere, accounts 1.1.0 retained below responsive 1.3.0 under admin 1.0.0 on top of the libraries log', async () => {
   const pkg = await readJson('package.json');
-  assert.equal(pkg.version, '15.14.1');
+  assert.equal(pkg.version, '15.15.0');
   const constants = await read('src/constants.js');
-  assert.match(constants, /HUSH_VERSION = '15\.14\.1'/);
+  assert.match(constants, /HUSH_VERSION = '15\.15\.0'/);
   const changelog = await readJson('public/changelog.json');
-  assert.equal(changelog.version, '15.14.1');
-  assert.match(changelog.entries[0].titleEn, /^v15\.14\.1:/, 'v15.14.1 entry on top');
-  assert.match(changelog.entries[0].titleAr, /^v15\.14\.1:/, 'Arabic title matches');
+  assert.equal(changelog.version, '15.15.0');
+  assert.match(changelog.entries[0].titleEn, /^v15\.15\.0:/, 'v15.14.1 entry on top');
+  assert.match(changelog.entries[0].titleAr, /^v15\.15\.0:/, 'Arabic title matches');
   assert.ok(changelog.entries.some((e) => /^v15\.14:/.test(e.titleEn)), 'v15.14 entry retained below');
   assert.equal(changelog.entries[0].pointsEn.length, changelog.entries[0].pointsAr.length);
   assert.ok(changelog.entries.some((e) => /^v15\.13:/.test(e.titleEn)), 'v15.13 entry retained below');
   const libs = await readJson('public/libraries-changelog.json');
-  assert.equal(libs.version, 'libraries-3.14.1');
-  assert.equal(libs.entries[0].library, 'responsive');
-  assert.equal(libs.entries[0].version, '1.2.1');
+  assert.equal(libs.version, 'libraries-3.15.0');
+  assert.equal(libs.entries[0].library, 'admin');
+  assert.equal(libs.entries[0].version, '1.0.0');
+  assert.equal(libs.entries[1].library, 'responsive');
+  assert.equal(libs.entries[1].version, '1.3.0');
+  assert.equal(libs.entries[2].library, 'responsive');
+  assert.equal(libs.entries[2].version, '1.2.1');
   assert.ok(libs.entries.some((e) => e.library === 'accounts' && e.version === '1.1.0'), 'accounts 1.1.0 retained below');
-  assert.equal(libs.entries[0].pointsEn.length, libs.entries[0].pointsAr.length);
+  assert.equal(libs.entries[2].pointsEn.length, libs.entries[2].pointsAr.length);
   assert.ok(libs.entries.some((e) => e.library === 'responsive' && e.version === '1.2.0'), 'responsive 1.2.0 retained below');
   const cargo = await read('desktop/src-tauri/Cargo.toml');
-  assert.match(cargo, /version = "15\.14\.1"/);
+  assert.match(cargo, /version = "15\.15\.0"/);
   const conf = await readJson('desktop/src-tauri/tauri.conf.json');
-  assert.equal(conf.version, '15.14.1');
+  assert.equal(conf.version, '15.15.0');
 });

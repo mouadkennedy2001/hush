@@ -1912,3 +1912,101 @@ a.btn { touch-action: manipulation; }
   .nav-core { flex-wrap: wrap; }
   .nav-core .account-btn { min-height: 44px; padding-inline: 10px; }
 }
+
+/* ==========================================================================
+   v15.15 layer — site announcement bar + whole-form-factor hardening
+   --------------------------------------------------------------------------
+   The announcement bar (public/js/announcement.js) is inserted as the first
+   child of <body> on public pages and is driven by the encrypted admin
+   panel (/api/admin/announcement). Sticky, safe-area aware, dismissible;
+   the maintenance variant switches to the offline colour.
+   The rest of this layer covers form factors the earlier layers did not
+   target explicitly: tablets & foldables (600–1024px, portrait or open),
+   tall/portrait phones, short landscape windows, ultrawide monitors, and
+   the prefers-reduced-transparency / forced-colors accessibility modes.
+   Every rule is additive and loaded last, so nothing above changes.
+   ========================================================================== */
+.site-announcement {
+  position: sticky;
+  top: 0;
+  z-index: 60;
+  display: flex;
+  align-items: center;
+  gap: 12px;
+  padding: max(10px, env(safe-area-inset-top, 0px)) max(16px, env(safe-area-inset-right, 0px))
+    10px max(16px, env(safe-area-inset-left, 0px));
+  background: var(--color-signal-blue);
+  color: #fff;
+  font-size: 0.9375rem;
+  font-weight: var(--font-weight-semibold);
+  line-height: 1.45;
+}
+.site-announcement.is-maintenance { background: var(--color-offline); }
+.site-announcement-text { flex: 1 1 auto; min-width: 0; overflow-wrap: anywhere; }
+.site-announcement-close {
+  flex: none;
+  width: 32px;
+  height: 32px;
+  border: 1px solid rgba(255, 255, 255, 0.55);
+  border-radius: 8px;
+  background: transparent;
+  color: inherit;
+  font-size: 1.125rem;
+  line-height: 1;
+  cursor: pointer;
+}
+@media (pointer: coarse) {
+  .site-announcement-close { width: 44px; height: 44px; }
+}
+
+/* Tablets & foldables: comfortable gutters and two-column dance floors
+   before the phone single-column behaviour kicks in at <=700px. */
+@media (min-width: 600px) and (max-width: 1024px) {
+  .container { padding-inline: max(24px, env(safe-area-inset-right, 0px)) max(24px, env(safe-area-inset-left, 0px)); }
+  dialog { width: min(92vw, 640px); }
+}
+/* Foldable unfolded / squarish windows: keep dialogs and sheets centred
+   with breathing room instead of hugging either edge. */
+@media (min-width: 600px) and (aspect-ratio: 1/1) and (max-aspect-ratio: 4/3) {
+  dialog { max-width: min(92vw, 720px); }
+}
+/* Tall portrait phones (19.5:9 and taller): keep headers/sections roomy. */
+@media (max-aspect-ratio: 9/18) {
+  .container { padding-inline: max(16px, env(safe-area-inset-right, 0px)) max(16px, env(safe-area-inset-left, 0px)); }
+}
+/* Short landscape windows (foldable cover screens, split-screen, landscape
+   phones): dialogs and sheets must never exceed the visible height. */
+@media (max-height: 500px) and (orientation: landscape) {
+  dialog { max-height: min(94dvh, calc(100dvh - 16px)); overflow-y: auto; }
+  .more-sheet { max-height: calc(100dvh - 16px - env(safe-area-inset-top, 0px) - env(safe-area-inset-bottom, 0px)); overflow-y: auto; }
+}
+/* Ultrawide monitors: stop the content column stretching forever. */
+@media (min-width: 2800px) {
+  .container { max-width: 1760px; }
+}
+/* Floating layers always respect the notch/home-indicator safe areas. */
+dialog,
+.ctx-menu,
+.more-sheet,
+.toast-region {
+  margin-inline: max(0px, env(safe-area-inset-left, 0px)) max(0px, env(safe-area-inset-right, 0px));
+}
+.toast-region {
+  padding-bottom: env(safe-area-inset-bottom, 0px);
+  padding-left: env(safe-area-inset-left, 0px);
+  padding-right: env(safe-area-inset-right, 0px);
+}
+/* Reduced transparency: frosted chrome becomes solid surfaces. */
+@media (prefers-reduced-transparency: reduce) {
+  .admin-top,
+  .site-nav,
+  .room-bar { backdrop-filter: none; -webkit-backdrop-filter: none; }
+}
+/* Forced colours (Windows High Contrast): keep control boundaries visible. */
+@media (forced-colors: active) {
+  .site-announcement { border-bottom: 1px solid ButtonText; }
+  .site-announcement-close { border: 1px solid ButtonText; }
+  .btn, .icon-button, button, a { forced-color-adjust: auto; }
+  dialog, .ctx-menu, .more-sheet { border: 1px solid CanvasText; }
+}
+

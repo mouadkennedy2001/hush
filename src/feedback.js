@@ -496,8 +496,13 @@ export class FeedbackStore {
   }
 
   async admin(body = {}) {
-    if (!this.adminToken) return { error: 'admin-disabled', status: 403 };
-    if (!tokenMatches(body.token, this.adminToken)) return { error: 'forbidden', status: 403 };
+    // `trusted` is set ONLY by server-side code that already authenticated
+    // the caller (the v15.15 site-admin session). HTTP handlers must never
+    // forward a client-supplied `trusted` flag — they build a fresh object.
+    if (!body.trusted) {
+      if (!this.adminToken) return { error: 'admin-disabled', status: 403 };
+      if (!tokenMatches(body.token, this.adminToken)) return { error: 'forbidden', status: 403 };
+    }
     const at = this.now();
     const action = String(body.action ?? '');
     const id = String(body.id ?? '');

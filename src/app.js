@@ -51,6 +51,7 @@ import {
 import { normalizeCustomSound } from './rooms.js';
 import { uploadTtlMsFromEnv } from './upload-cleanup.js';
 import { createHushGuard } from './hush-guard-server.js';
+import { createAdminRouter, createMaintenanceGuard } from './admin.js';
 import { AuditLog } from './audit-log.js';
 import { voiceChannelTtlFromEnv, voiceReaperIntervalFromEnv } from './voice-reaper.js';
 
@@ -446,6 +447,33 @@ export async function createHushServer({
     }
     next();
   });
+
+  // Site-admin panel (v15.15): unified, key-encrypted management for every
+  // deployment (localhost + Render + Vercel) at /admin + /api/admin/*.
+  // Mounted after the same-origin guard; every route except the public
+  // announcement requires the HMAC admin session (see src/admin.js).
+  const adminPanel = createAdminRouter({
+    rooms,
+    servers,
+    feedback,
+    audit,
+    metrics,
+    accounts,
+    store,
+    dataDir,
+    log,
+    version: HUSH_VERSION,
+    healthExtra: () => ({
+      ping: pingOpServer.getStats(),
+      guard: hushGuard.stats(),
+      voice: voiceLifecycle,
+      sfu: realtime.sfu ? realtime.sfu.stats() : { enabled: false, workers: 0, rooms: 0, peers: 0, producers: 0, consumers: 0 }
+    })
+  });
+  await adminPanel.settings.init();
+  app.locals.io = io;
+  app.use('/api/admin', adminPanel.router);
+  const adminMaintenanceGuard = createMaintenanceGuard(adminPanel.settings);
 
   // PING OP v1.0 HTTP probe (pingOpServer keeps no-store + adds X-Ping-Op).
   app.get('/api/ping', (req, res) => pingOpServer.httpHandler(req, res));
@@ -1060,7 +1088,7 @@ export async function createHushServer({
   });
 
   const createRoomLimit = rateLimiter({ windowMs: 60_000, max: 12 });
-  app.post('/api/rooms', createRoomLimit, async (req, res, next) => {
+  app.post('/api/rooms', adminMaintenanceGuard, createRoomLimit, async (req, res, next) => {
     try {
       // Optional room title (plain string) + optional password. The password
       // is hashed (scrypt) before anything is written — the plaintext only
@@ -1106,6 +1134,7 @@ export async function createHushServer({
         formatted: formatCode(code),
         exists: true,
         name: room.name ?? '',
+        adminClosed: room.adminClosed === true,
         passwordRequired: rooms.hasPassword(room)
       });
     } catch (error) {
@@ -1128,7 +1157,7 @@ export async function createHushServer({
     res.json({ servers: list.map((s) => servers.publicSummary(s, viewer || null)) });
   });
 
-  app.post('/api/servers', serverLimit, async (req, res, next) => {
+  app.post('/api/servers', adminMaintenanceGuard, serverLimit, async (req, res, next) => {
     try {
       const name = cleanServerName(req.body?.name);
       const ownerDeviceId = cleanDeviceId(req.body?.ownerDeviceId);
@@ -1995,6 +2024,13 @@ export async function createHushServer({
     });
   });
 
+  // Site-admin panel page (v15.15, hidden route — no visible nav link).
+  // The page is only a shell; all data stays behind /api/admin/* auth.
+  app.get('/admin', (req, res) => {
+    res.setHeader('Cache-Control', 'no-store');
+    res.sendFile(path.join(publicDir, 'admin.html'));
+  });
+
   // Hush Store + public profiles (v15.8). /u/<deviceId> is a shareable page
   // for one device's public name, avatar, and equipped store items.
   app.get('/store', (req, res) => {
@@ -2140,6 +2176,7 @@ export async function createHushServer({
     roomKeys,
     metrics,
     realtime,
+    adminPanel,
     config: { publicDir, dataDir, uploadsDir, storeBackend: store?.backend || 'custom' },
     async start(listenPort = port, listenHost = host) {
       if (started) return server.address();

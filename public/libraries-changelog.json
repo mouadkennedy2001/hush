@@ -1,7 +1,43 @@
 {
-  "version": "libraries-3.14.1",
+  "version": "libraries-3.15.0",
   "updated": "2026-12-14",
   "entries": [
+    {
+      "date": "2026-12-14",
+      "ts": 1797960000000,
+      "library": "admin",
+      "version": "1.0.0",
+      "kind": "feature",
+      "titleEn": "admin 1.0.0 — encrypted unified site-admin panel (src/admin-auth.js scrypt key verification + 8h HMAC session tokens, src/admin.js router: unlock/session, cross-site /sites probing with SSRF-guarded URLs, reversible room close/reopen, server member ban/unban, feedback moderation, announcement + maintenance settings, audit-logged actions, counts-only /remote-summary for peer servers) with its bilingual RTL-capable panel UI at /admin (public/admin.html, public/js/admin.js, public/css/admin.css) and the public announcement bar (public/js/announcement.js)",
+      "titleAr": "admin 1.0.0 — لوحة إدارة موقع موحّدة مشفّرة (‏src/admin-auth.js: تحقق scrypt من المفتاح + رموز جلسة HMAC لثماني ساعات، و‏src/admin.js: فتح/جلسة، وفحص المواقع عبر ‎/sites بروابط محمية من SSRF، وإغلاق/إعادة فتح غرف قابل للعكس، وحظر/إلغاء حظر أعضاء السيرفر، وإشراف الملاحظات، وإعدادات الإعلان والصيانة، وإجراءات مسجلة في التدقيق، وملخص عدّادات ‎/remote-summary بين الخوادم) مع واجهة لوحة ثنائية اللغة على ‎/admin (‏public/admin.html و‏public/js/admin.js و‏public/css/admin.css) وشريط الإعلان العام (‏public/js/announcement.js)",
+      "pointsEn": [
+        "src/admin-auth.js: createAdminAuth({env}) — verify() runs scrypt against HUSH_ADMIN_KEY_HASH (or the built-in fallback hash) with timingSafeEqual and a dummy-hash equal-work path for unknown shapes; HUSH_ADMIN_KEY plaintext (env-only, for rotation) is hashed in memory and enables peer summaries; issueToken/verifyToken mint HMAC-SHA256 tokens (8h) whose secret derives from the configured hash, so rotating the key revokes every session; tokenFromRequest accepts Bearer or x-admin-token; peerKeyForPeers exposes the plaintext only server-to-server when configured.",
+        "src/admin.js: createAdminRouter mounts POST /unlock (6/min), GET /session, public GET /announcement (30s cache), GET /remote-summary (peer key or session, counts only), GET /overview, GET /sites (10s cache, localhost-http-or-https-only site URLs, 6s probe timeouts, redirect:'error'), POST /rooms/:code/close (evicts live members via app.locals.io), POST /servers/:id/ban|unban, POST /feedback/action (server-built trusted object only), POST /settings, GET /audit. AdminSettingsStore persists data/admin-settings.json; createMaintenanceGuard answers 503 maintenance for new rooms/servers. No permanent-delete actions exist here by design.",
+        "Client: public/admin.html (lock screen + app shell, noindex, excluded from the service-worker cache), public/js/admin.js (own EN/AR dictionary applied via textContent only, sessionStorage token, 30s auto-refresh, confirm dialogs, theme via theme.js), public/css/admin.css (same Signal tokens, fully responsive), public/js/announcement.js (public bar on index/room/server pages, textContent-only rendering)."
+      ],
+      "pointsAr": [
+        "‏src/admin-auth.js: الدالة ‎createAdminAuth({env}) — التحقق ‎verify() يشغّل scrypt مقابل ‎HUSH_ADMIN_KEY_HASH (أو البصمة المدمجة) مع ‎timingSafeEqual ومسار عمل مساوٍ وهمي؛ والنصي ‎HUSH_ADMIN_KEY (بيئة فقط، للتدوير) يُجزّأ في الذاكرة ويُمكّن ملخصات الأقران؛ و‎issueToken/verifyToken تصدر رموز HMAC-SHA256 لثماني ساعات بسر مشتق من البصمة فيُبطل تدوير المفتاح كل الجلسات.",
+        "‏src/admin.js: الراوتر ‎POST /unlock (6/دقيقة)، ‎GET /session، ‎GET /announcement العام (كاش 30 ثانية)، ‎GET /remote-summary (مفتاح قرين أو جلسة، عدّادات فقط)، ‎GET /overview، ‎GET /sites (كاش 10 ثوانٍ، روابط https أو http محلي فقط، مهلة فحص 6 ثوانٍ، ‎redirect:'error')، ‎POST /rooms/:code/close (يفصل الأحياء عبر ‎app.locals.io)، ‎POST /servers/:id/ban|unban، ‎POST /feedback/action (كائن موثوق مبني خادميًا فقط)، ‎POST /settings، ‎GET /audit. ومخزن الإعدادات يحفظ ‎data/admin-settings.json، وحارس الصيانة يرد ‎503. ولا حذف نهائي هنا عمدًا.",
+        "العميل: ‏public/admin.html (شاشة قفل + هيكل التطبيق، ‎noindex، مستبعد من كاش Service Worker)، و‏public/js/admin.js (قاموس EN/AR خاص يُطبق عبر ‎textContent فقط، رمز ‎sessionStorage، تحديث تلقائي كل 30 ثانية، حوارات تأكيد، والمظهر عبر theme.js)، و‏public/css/admin.css (نفس رموز Signal، تجاوب كامل)، و‏public/js/announcement.js (شريط عام في صفحات الرئيسية والغرفة والسيرفر يُرسم بـ ‎textContent فقط)."
+      ]
+    },
+    {
+      "date": "2026-12-14",
+      "ts": 1797955000000,
+      "library": "responsive",
+      "version": "1.3.0",
+      "kind": "feature",
+      "titleEn": "responsive 1.3.0 — v15.15 whole-form-factor layer in mobile.css (loaded last): site-announcement bar styles (sticky, safe-area aware, maintenance variant, 44px dismiss on coarse pointers), tablet/foldable rules (600-1024px gutters and dialog widths, squarish aspect windows), tall-portrait phones, short-landscape dialog/sheet height caps (min(94dvh, ...)), ultrawide container cap at 2800px, safe-area padding for floating layers (dialogs, menus, sheets, toasts), prefers-reduced-transparency solid chrome, and forced-colors control boundaries",
+      "titleAr": "responsive 1.3.0 — طبقة v15.15 الشاملة لكل أشكال الأجهزة في mobile.css (تُحمّل أخيرًا): أنماط شريط الإعلان (ثابت، واعٍ بالمناطق الآمنة، ونسخة صيانة، وزر إغلاق 44px على المؤشرات الخشنة)، وقواعد اللوحي والقابل للطي (هوامش 600–1024px وعروض حوارات، ونوافذ النسبة المربعة)، والهواتف الطويلة عموديًا، وحدود ارتفاع الحوارات والألواح في الأفقي القصير (‏min(94dvh, ...))، وسقف حاوية الشاشات فائقة الاتساع عند 2800px، وحشوة المناطق الآمنة للطبقات العائمة (حوارات وقوائم وألواح وتنبيهات)، وأسطح صلبة مع ‎prefers-reduced-transparency، وحدود عناصر تحكم مع ‎forced-colors",
+      "pointsEn": [
+        "public/css/mobile.css (new v15.15 layer appended last): .site-announcement/.site-announcement-text/.site-announcement-close with a .is-maintenance offline-colour variant; @(600-1024px) wider container gutters + dialog widths; @(aspect-ratio 1/1)-(4/3) foldable-window dialog caps; @(max-aspect-ratio 9/18) tall-phone gutters; @(max-height 500px landscape) dialog/sheet max-heights with scroll; @(min-width 2800px) 1760px container cap; safe-area margins/padding for dialog,.ctx-menu,.more-sheet,.toast-region; prefers-reduced-transparency drops backdrop-filter; forced-colors keeps announcement/buttons/dialog boundaries visible.",
+        "public/404.html now loads /css/mobile.css like every other page so the not-found card follows the same safe-area and small-screen rules; index/room/server pages include public/js/announcement.js (defer) which renders the admin-published announcement/maintenance bar with textContent only."
+      ],
+      "pointsAr": [
+        "‏public/css/mobile.css (طبقة v15.15 جديدة ملحقة أخيرًا): أنماط ‎.site-announcement مع نسخة ‎.is-maintenance بلون عدم الاتصال؛ وقواعد 600–1024px لهوامش أوسع وعروض حوارات؛ ونوافذ النسبة المربعة (1/1 إلى 4/3) للقابل للطي؛ و(9/18) للهواتف الطويلة؛ و(ارتفاع ≤500px أفقيًا) لحدود ارتفاع الحوارات والألواح مع تمرير؛ و(عرض ≥2800px) سقف حاوية 1760px؛ ومناطق آمنة للحوارات والقوائم والألواح والتنبيهات؛ و‎prefers-reduced-transparency يُسقط ‎backdrop-filter؛ و‎forced-colors يُبقي حدود الشريط والأزرار والحوارات ظاهرة.",
+        "‏public/404.html تحمّل الآن ‎/css/mobile.css كسائر الصفحات فتتبع بطاقة «غير موجود» قواعد المناطق الآمنة والشاشات الصغيرة نفسها؛ وصفحات الرئيسية والغرفة والسيرفر تضمّن ‏public/js/announcement.js (defer) الذي يرسم شريط الإعلان/الصيانة المنشور من اللوحة عبر ‎textContent فقط."
+      ]
+    },
     {
       "date": "2026-12-14",
       "ts": 1797945000000,

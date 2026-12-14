@@ -1,6 +1,25 @@
 {
-  "version": "15.14.1",
+  "version": "15.15.0",
   "entries": [
+    {
+      "date": "2026-12-14",
+      "ts": 1797950000000,
+      "kind": "feature",
+      "kindEn": "Feature",
+      "kindAr": "ميزة",
+      "titleEn": "v15.15.0: a hidden encrypted site-admin panel at /admin manages every deployment (localhost, Render, Vercel) from one screen — live health, rooms, servers, feedback and audit — with reversible moderation only, plus a bilingual announcement/maintenance switch and a full-form-factor responsive hardening pass",
+      "titleAr": "v15.15.0: لوحة إدارة موقع مخفية مشفّرة على /admin تدير كل النشرات (المحلي وRender وVercel) من شاشة واحدة — صحة المواقع والغرف والسيرفرات والملاحظات وسجل التدقيق — بإشراف قابل للعكس فقط، مع إعلان ثنائي اللغة ووضع صيانة وتجاوب شامل لكل أشكال الأجهزة",
+      "pointsEn": [
+        "ENCRYPTED ADMIN PANEL (new src/admin-auth.js + src/admin.js, page at /admin with no visible nav entry): the admin key is verified server-side against a scrypt hash (built-in fallback hash, HUSH_ADMIN_KEY_HASH / HUSH_ADMIN_KEY env override for rotation) and exchanged for an 8-hour HMAC session token kept only in sessionStorage. The plain key is never stored, logged or sent to the browser after unlock. Unlock is rate-limited (6/min) and every action lands in the shared audit log.",
+        "ONE SCREEN FOR EVERY SITE: the panel probes each configured deployment server-side (public /api/health, plus counts-only /api/admin/remote-summary between servers when HUSH_ADMIN_KEY is present) and shows online state, latency, version, rooms, servers, members and uptime for localhost, Render and Vercel. Moderation is reversible by design — close/reopen rooms (history kept, live members evicted), ban/unban server members, fix/reopen bug reports, approve/reopen suggestions, run the feedback review cycle, and publish a bilingual announcement + maintenance switch (new rooms/servers answer 503 maintenance). There are deliberately NO permanent-delete actions in the panel.",
+        "RESPONSIVE HARDENING (v15.15 layer in public/css/mobile.css, loaded last): the public announcement bar styles, tablet/foldable rules (600-1024px and squarish aspect windows), tall-portrait phones, short-landscape dialog/sheet height caps, ultrawide container caps at 2800px, safe-area padding for floating layers, and prefers-reduced-transparency / forced-colors support — on top of the existing 320px-to-2560px coverage, in English and Arabic."
+      ],
+      "pointsAr": [
+        "لوحة إدارة مشفّرة (‏src/admin-auth.js + ‏src/admin.js جديدان، والصفحة على ‎/admin بلا أي رابط ظاهر في التنقل): يُتحقق من مفتاح الإدارة على الخادم مقابل بصمة scrypt (بصمة مدمجة كاحتياط، مع ‎HUSH_ADMIN_KEY_HASH / ‎HUSH_ADMIN_KEY للتدوير) ويُستبدل برمز جلسة HMAC لثماني ساعات يُحفظ في ‎sessionStorage فقط. والمفتاح النصي لا يُخزَّن ولا يُسجَّل ولا يعود للمتصفح بعد الفتح. والفتح محدد المعدل (6/دقيقة) وكل إجراء يُسجَّل في سجل التدقيق المشترك.",
+        "شاشة واحدة لكل المواقع: تتحسس اللوحة كل نشر مُهيّأ من جهة الخادم (عبر ‎/api/health العام، وملخص العدّادات ‎/api/admin/remote-summary بين الخوادم عند توفر ‎HUSH_ADMIN_KEY) وتعرض حالة الاتصال وزمن الاستجابة والإصدار والغرف والسيرفرات والأعضاء ووقت التشغيل للمحلي وRender وVercel. والإشراف قابل للعكس بالتصميم — إغلاق/إعادة فتح الغرف (التاريخ محفوظ ويُفصل الموجودون أحياء)، حظر/إلغاء حظر أعضاء السيرفر، إصلاح/إعادة فتح بلاغات الأعطال، اعتماد/إعادة فتح الاقتراحات، تشغيل دورة مراجعة الملاحظات، ونشر إعلان ثنائي اللغة مع وضع صيانة (الغرف والسيرفرات الجديدة ترد ‎503 maintenance). ولا توجد أي إجراءات حذف نهائي في اللوحة عمدًا.",
+        "تصليب التجاوب (طبقة v15.15 في ‏public/css/mobile.css، تُحمّل أخيرًا): أنماط شريط الإعلان العام، وقواعد اللوحي والقابل للطي (600–1024px ونوافذ النسبة المربعة)، والهواتف الطويلة عموديًا، وحدود ارتفاع الحوارات والألواح في الأفقي القصير، وسقف عرض الحاوية عند 2800px للشاشات فائقة الاتساع، وحشوة المناطق الآمنة للطبقات العائمة، ودعم ‎prefers-reduced-transparency و‎forced-colors — فوق التغطية القائمة من 320px إلى 2560px، بالإنجليزية والعربية."
+      ]
+    },
     {
       "date": "2026-12-14",
       "ts": 1797940000000,

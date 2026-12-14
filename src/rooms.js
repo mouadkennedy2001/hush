@@ -237,6 +237,51 @@ export class RoomManager {
     return this.#rooms.size;
   }
 
+  /* -------- Site admin (v15.15): summaries + reversible close -------- */
+
+  /** Safe, bounded summaries for the admin dashboard (newest activity first). */
+  listSummaries() {
+    return [...this.#rooms.values()]
+      .map((room) => ({
+        code: room.code,
+        name: room.name || '',
+        participants: room.participants.size,
+        participantNames: [...room.participants.values()]
+          .map((p) => String(p?.name ?? '').slice(0, 32))
+          .filter(Boolean)
+          .slice(0, 24),
+        messages: Array.isArray(room.messages) ? room.messages.length : 0,
+        hasPassword: this.hasPassword(room),
+        adminClosed: room.adminClosed === true,
+        protected: this.isProtected(room.code),
+        createdAt: room.createdAt ?? 0,
+        lastActivity: room.lastActivity ?? 0,
+        bannedCount: Array.isArray(room.banned) ? room.banned.length : 0,
+        customSounds: Array.isArray(room.customSounds) ? room.customSounds.length : 0
+      }))
+      .sort((a, b) => (b.lastActivity ?? 0) - (a.lastActivity ?? 0));
+  }
+
+  /**
+   * Close/reopen a room from the site-admin panel. Closing is reversible and
+   * non-destructive: history stays saved, new joins are refused with
+   * 'room-closed' (see realtime room:join), reopening restores access.
+   * Returns false when the room code is unknown.
+   */
+  async setAdminClosed(rawCode, closed) {
+    const code = normalizeCode(rawCode);
+    if (!isValidCode(code)) return false;
+    let room = this.get(code);
+    if (!room) {
+      if (!(await this.codeExists(code))) return false;
+      room = await this.getOrCreate(code);
+    }
+    room.adminClosed = closed === true;
+    room.lastActivity = this.now();
+    await this.#queueSave(room);
+    return true;
+  }
+
   // Server channels are permanent: their history must never be purged
   // by the 7-day idle-history cleanup.
   protectCode(code) {
@@ -269,6 +314,7 @@ export class RoomManager {
         hostId: null,
         name: '',
         e2ee: { enabled: false, kid: '' },
+        adminClosed: false,
         passwordSalt: '',
         passwordHash: '',
         banned: [],
@@ -635,6 +681,7 @@ export class RoomManager {
       if (typeof data.pinnedMessageId === 'string') room.pinnedMessageId = data.pinnedMessageId;
       if (typeof data.hostId === 'string') room.hostId = data.hostId;
       if (typeof data.name === 'string') room.name = cleanRoomName(data.name);
+      room.adminClosed = data.adminClosed === true;
       if (data.e2ee?.enabled === true && /^[a-f0-9]{32}$/.test(String(data.e2ee.kid || ''))) {
         room.e2ee = { enabled: true, kid: data.e2ee.kid };
       }
@@ -688,6 +735,7 @@ export class RoomManager {
       hostId: room.hostId ?? null,
       name: room.name ?? '',
       e2ee: room.e2ee?.enabled ? room.e2ee : { enabled: false, kid: '' },
+      adminClosed: room.adminClosed === true,
       passwordSalt: room.passwordHash ? room.passwordSalt : '',
       passwordHash: room.passwordHash ?? '',
       banned: room.banned ?? [],

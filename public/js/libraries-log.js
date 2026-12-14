@@ -30,6 +30,7 @@ function libraryLabel(lib) {
   if (lib === 'designer') return getLanguage() === 'ar' ? 'designer — مصمم Hush' : 'designer — Hush Designer';
   if (lib === 'responsive') return getLanguage() === 'ar' ? 'responsive — التجاوب' : 'responsive — Responsive layouts';
   if (lib === 'accounts') return getLanguage() === 'ar' ? 'accounts — الحسابات والمفاتيح' : 'accounts — Accounts & keys';
+  if (lib === 'admin') return getLanguage() === 'ar' ? 'admin — لوحة الإدارة' : 'admin — Site admin';
   if (lib === 'mic') return getLanguage() === 'ar' ? 'mic — المايك' : 'mic — Microphone';
   // v15.7 fix: unknown/newer libraries (commands, audit, hush-guard, ...) used
   // to be mislabeled as "mic". Show their own id instead of a wrong name.
@@ -97,7 +98,8 @@ function renderTabs(dialog) {
     { id: 'store', label: getLanguage() === 'ar' ? 'متجر Hush' : 'Hush Store' },
     { id: 'designer', label: getLanguage() === 'ar' ? 'مصمم Hush' : 'Hush Designer' },
     { id: 'responsive', label: getLanguage() === 'ar' ? 'التجاوب' : 'Responsive' },
-    { id: 'accounts', label: getLanguage() === 'ar' ? 'الحسابات والمفاتيح' : 'Accounts & keys' }
+    { id: 'accounts', label: getLanguage() === 'ar' ? 'الحسابات والمفاتيح' : 'Accounts & keys' },
+    { id: 'admin', label: getLanguage() === 'ar' ? 'لوحة الإدارة' : 'Site admin' }
   ];
   for (const f of filters) {
     const tab = el('button', 'emoji-tab', f.label);
