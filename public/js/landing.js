@@ -11,6 +11,7 @@ import { initOnboarding } from './onboarding.js';
 import { initServerFailover } from './server-failover.js';
 import { initDesktopDownload } from './desktop-download.js';
 import { initAppUpdate } from './app-update.js';
+import { initNavMore } from './nav-more.js';
 
 const $ = (selector, root = document) => root.querySelector(selector);
 const $$ = (selector, root = document) => [...root.querySelectorAll(selector)];
@@ -33,6 +34,7 @@ initOnboarding('landing');
 initServerFailover();
 initDesktopDownload();
 initAppUpdate();
+initNavMore();
 applyPageMeta();
 
 // Installed-PWA protocol handler: hush://r/CODE and hush://s/ID?invite=…

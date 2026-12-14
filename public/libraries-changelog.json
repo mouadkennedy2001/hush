@@ -1,7 +1,28 @@
 {
-  "version": "libraries-3.10.0",
-  "updated": "2026-12-13",
+  "version": "libraries-3.11.0",
+  "updated": "2026-12-14",
   "entries": [
+    {
+      "date": "2026-12-14",
+      "ts": 1797850000000,
+      "library": "responsive",
+      "version": "1.1.0",
+      "kind": "feature",
+      "titleEn": "responsive 1.1.0 — smart “More” header fold on phones, fluid clamp typography (320px–2560px), viewport-capped dialogs/menus, 16px phone form text, 44px coarse-pointer targets, safe-area sticky bars, wider 1800px+ containers",
+      "titleAr": "responsive 1.1.0 — طيّ «المزيد» الذكي للهيدر على الهاتف، وخطوط clamp مرنة (320px–2560px)، وحوارات/قوائم محدودة بالشاشة، ونص نماذج 16px على الهاتف، وأهداف لمس 44px، وأشرطة آمنة مع النتوء، وحاويات أوسع عند 1800px+",
+      "pointsEn": [
+        "Header (public/index.html, public/js/nav-more.js, mobile.css): secondary landing actions carry data-nav-more-skip and a new data-nav-more-btn “More” button joins ping/Store/Designer; <=680px hides the skipped actions and .nav-links unless .site-nav.is-more-open, which turns .nav-utility into a labeled panel (sr-only labels become visible text). initNavMore() toggles aria-expanded, closes on Escape (refocusing the button), outside click, in-panel selection, and resets via matchMedia when leaving the mobile breakpoint.",
+        "Fluid type (public/css/tokens.css): --text-body/subheading/heading-sm/heading/display become rem clamp() scales tied to viewport width, so type glides 320px–2560px and still honors html[data-fontsize] S/M/L preferences.",
+        "Overflow hardening (mobile.css v15.11 layer): html/body max-width, min-width:0 on store/designer/hero/feature/server grid children and message bubbles, pre/table/dialog/.ctx-menu viewport caps, touch-action: manipulation on controls, env(safe-area-inset-top) on sticky bars, 16px form text <=700px to stop iOS focus zoom, min-height 44px for nav/top-bar controls under (pointer: coarse), .container widening at 1800px/2200px, and 94dvh dialog caps in short landscape.",
+        "Libraries log (public/js/libraries-log.js): new 'responsive' library gets its own label (responsive — التجاوب) and filter tab next to designer, and this entry documents the layer."
+      ],
+      "pointsAr": [
+        "الهيدر (index.html وnav-more.js وmobile.css): إجراءات الصفحة الرئيسية الثانوية تحمل data-nav-more-skip وينضم زر «المزيد» الجديد (data-nav-more-btn) إلى زمن الاستجابة والمتجر والمصمم؛ وعند <=680px تُخفى الإجراءات المتجاوَزة وروابط الأقسام ما لم يوجد .is-more-open على الهيدر، فيتحول .nav-utility إلى لوحة موسومة (وتظهر النصوص المخفية لقارئ الشاشة كنص مرئي). ودالة initNavMore تبدّل aria-expanded وتغلق بـ Escape (مع إعادة التركيز للزر) وبنقرة خارجية وباختيار داخلي، وتصفّر نفسها عبر matchMedia عند مغادرة نقطة الهاتف.",
+        "الخطوط المرنة (tokens.css): متغيرات --text-body/subheading/heading-sm/heading/display أصبحت سلالم clamp بقاعدة rem مرتبطة بعرض الشاشة، فينزلق الخط من 320px إلى 2560px ويحترم تفضيلات حجم النص S/M/L في html[data-fontsize].",
+        "تصليب الفيض (طبقة mobile.css ‏v15.11): max-width على html/body، وmin-width:0 لأبناء شبكات المتجر والمصمم والبطل والمزايا والسيرفرات وفقاعات الرسائل، وحدود شاشة على pre والجداول والحوارات والقوائم السياقية، وtouch-action: manipulation على عناصر التحكم، وenv(safe-area-inset-top) للأشرطة اللاصقة، ونص نماذج 16px عند <=700px لمنع تكبير iOS، وmin-height ‏44px لعناصر التنقل والأشرطة عند (pointer: coarse)، وتوسيع .container عند 1800px/2200px، وحدود 94dvh للحوارات في الأفقي القصير.",
+        "سجل المكتبات (libraries-log.js): مكتبة «responsive» الجديدة لها تسميتها (responsive — التجاوب) وتبويب ترشيح بجانب المصمم، وهذا المدخل يوثّق الطبقة."
+      ]
+    },
     {
       "date": "2026-12-13",
       "ts": 1797760000000,
