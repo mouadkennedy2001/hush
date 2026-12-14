@@ -562,5 +562,9 @@ export const staticAr = {
   'Gross coins': 'إجمالي العملات',
   'Your 80% commission': 'عمولتك 80%',
   'Reload sales': 'أعد تحميل المبيعات',
-  'Buyer preview': 'معاينة المشتري'
+  'Buyer preview': 'معاينة المشتري',
+
+  // Responsive "More" nav menu (v15.11)
+  More: 'المزيد',
+  'More options': 'خيارات إضافية'
 };

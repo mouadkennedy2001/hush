@@ -1,6 +1,29 @@
 {
-  "version": "15.10.0",
+  "version": "15.11.0",
   "entries": [
+    {
+      "date": "2026-12-14",
+      "ts": 1797840000000,
+      "kind": "feature",
+      "kindEn": "Feature",
+      "kindAr": "ميزة",
+      "titleEn": "v15.11: responsiveness deepened on every page in both languages — a smart “More” header menu on phones, fluid typography from 320px to 2560px, no horizontal scrolling anywhere, 44px touch targets, and notch-safe sticky bars",
+      "titleAr": "v15.11: تجاوب أعمق في كل صفحة وباللغتين — قائمة «المزيد» الذكية للهيدر على الهاتف، وخطوط مرنة من 320px إلى 2560px، وبلا تمرير أفقي في أي مكان، وأهداف لمس 44px، وأشرطة آمنة مع النتوء",
+      "pointsEn": [
+        "NEW smart header on phones: on screens up to 680px the landing header now keeps only the ping, Hush Store, Designer and a new “More” button visible — Support, Log, Libraries, bug reports, suggestions, join-with-code and the tour (plus the section links) fold into a labeled panel that opens with one tap, closes on Escape/outside tap/after choosing, and resets itself when you rotate or resize to desktop width.",
+        "FLUID TYPOGRAPHY: display, heading and body sizes are now clamp-based rem values that glide with the viewport instead of jumping between fixed pixel breakpoints, and they still follow your S/M/L text-size preference — checked from 320px phones to 2560px monitors in Arabic RTL and English LTR.",
+        "NO SIDEWAYS SCROLLING, ANYWHERE: grid and flex children on the landing page, store, Designer, rooms and servers may now shrink instead of forcing the page wider; context menus, dialogs and long code/word runs are capped to the viewport; and form fields stay at 16px on phones so iOS no longer zooms in when you tap them.",
+        "COMFORTABLE TOUCH + SAFE AREAS: nav and top-bar buttons grow to a full 44px minimum height on touch devices, double-tap zoom delay is removed on controls, and the sticky headers respect the notch (safe-area-inset-top) — while very wide screens (1800px+) get roomier page containers instead of a thin column in the middle.",
+        "BUG FIXED while auditing: the v15.10 header could still grow tall on small phones because every utility action wrapped onto its own rows; the “More” fold keeps it to two compact rows until you actually need the extras."
+      ],
+      "pointsAr": [
+        "جديد: هيدر ذكي على الهاتف: على الشاشات حتى 680px يحتفظ هيدر الصفحة الرئيسية الآن بزمن الاستجابة ومتجر Hush والمصمم وزر «المزيد» الجديد فقط — بينما تُطوى الدعم والسجل والمكتبات والإبلاغ عن خطأ والاقتراحات والانضمام برمز والجولة (ورابط الأقسام) في لوحة موسومة تُفتح بلمسة، وتُغلق بـ Escape أو بلمسة خارجها أو بعد الاختيار، وتصفّر نفسها عند التدوير أو التكبير لسطح المكتب.",
+        "خطوط مرنة: أحجام العرض والعناوين والنص أصبحت قيم rem بقاعدة clamp تنزلق مع عرض الشاشة بدل القفز بين نقاط بكسل ثابتة، وما زالت تتبع تفضيل حجم النص (صغير/متوسط/كبير) — وتم التحقق من 320px إلى 2560px بالعربية RTL والإنجليزية LTR.",
+        "لا تمرير جانبي في أي مكان: عناصر الشبكات والمرونة في الصفحة الرئيسية والمتجر والمصمم والغرف والسيرفرات يمكنها الآن الانكماش بدل إجبار الصفحة على الاتساع؛ والقوائم السياقية والحوارات والأسطر الطويلة محدودة بعرض الشاشة؛ وحقول النماذج تبقى 16px على الهاتف فلا يقفز iOS بالتكبير عند لمسها.",
+        "لمس مريح ومناطق آمنة: أزرار التنقل والأشرطة العلوية تكبر إلى 44px كحد أدنى على أجهزة اللمس، وأُلغي تأخير التكبير بالنقر المزدوج على عناصر التحكم، والأشرطة اللاصقة تحترم النتوء (safe-area-inset-top) — بينما الشاشات الواسعة جدًا (1800px+) تحصل على حاويات أوسع بدل عمود رفيع في المنتصف.",
+        "إصلاح خطأ أثناء المراجعة: هيدر v15.10 كان ما يزال يطول على الهواتف الصغيرة لأن كل زر أداة كان يلتف على صفوفه؛ طيّ «المزيد» يُبقيه صفين مدمجين حتى تحتاج الإضافات فعلًا."
+      ]
+    },
     {
       "date": "2026-12-13",
       "ts": 1797750000000,

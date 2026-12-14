@@ -1347,3 +1347,116 @@ body, .message-text, .commands-row-summary, .feedback-cycle { overflow-wrap: any
   .store-confirm-dialog { max-height: 94dvh; }
   .store-confirm-inner { overflow-y: auto; }
 }
+
+/* ==========================================================================
+   v15.11 responsive deep layer — smart "More" header, fluid type guards,
+   no horizontal overflow anywhere, 44px touch targets on coarse pointers
+   --------------------------------------------------------------------------
+   The landing header carries ~10 utility actions; on phones they wrapped
+   into a tall block (v15.10) even though most are rare. Now <=680px keeps
+   only ping + Store + Designer visible and folds the rest (plus the
+   section links) behind a "More" button (nav-more.js toggles
+   .is-more-open on .site-nav). Desktop and no-JS keep the full row.
+   This layer also hardens every page: grid/flex children may shrink,
+   dialogs and context menus never exceed the viewport, form text stays
+   16px on phones (no iOS focus zoom), sticky bars respect the notch,
+   and very wide screens get roomier containers in both languages.
+   ========================================================================== */
+
+.nav-more-btn { display: none; }
+
+html,
+body { max-width: 100%; }
+
+.store-grid > *,
+.designer-layout > *,
+.hero-grid > *,
+.feature-grid > *,
+.server-grid > *,
+.servers-grid > *,
+.designer-panel,
+.store-card,
+.message-bubble { min-width: 0; }
+
+pre { max-width: 100%; overflow-x: auto; }
+table { max-width: 100%; }
+.ctx-menu { max-width: calc(100vw - 16px); }
+dialog { max-width: calc(100vw - 16px); }
+
+button,
+input,
+select,
+textarea,
+a.btn { touch-action: manipulation; }
+
+.site-nav,
+.store-topbar { padding-top: env(safe-area-inset-top, 0px); }
+
+@media (pointer: coarse) {
+  .site-nav .btn,
+  .site-nav .theme-toggle,
+  .site-nav .lang-toggle,
+  .site-nav .nav-support,
+  .store-topbar .btn,
+  .store-topbar .theme-toggle,
+  .store-topbar .lang-toggle,
+  .store-topbar .coin-chip { min-height: 44px; }
+  .site-nav .nav-support { min-width: 44px; }
+}
+
+@media (max-width: 700px) {
+  /* 16px form text stops iOS Safari's focus auto-zoom on every page. */
+  input,
+  select,
+  textarea { font-size: 16px; }
+}
+
+@media (max-width: 680px) {
+  .nav-more-btn {
+    display: inline-flex;
+    align-items: center;
+    gap: 6px;
+    min-height: 44px;
+    white-space: nowrap;
+  }
+  .nav-more-btn .nav-more-label { white-space: nowrap; overflow-wrap: normal; }
+
+  /* Collapsed: only ping + Store + Designer + More remain visible. */
+  .site-nav:not(.is-more-open) .nav-utility [data-nav-more-skip] { display: none !important; }
+  .site-nav:not(.is-more-open) .nav-links { display: none; }
+
+  /* Expanded: the utility row becomes a labeled panel, links return. */
+  .site-nav.is-more-open .nav-utility {
+    background: var(--color-surface-2);
+    border: 1px solid var(--color-border);
+    border-radius: 14px;
+    padding: 8px;
+  }
+  .site-nav.is-more-open .nav-utility .btn,
+  .site-nav.is-more-open .nav-utility .nav-support { min-height: 44px; }
+  .site-nav.is-more-open .nav-utility .nav-action-label,
+  .site-nav.is-more-open .nav-utility [data-log-label],
+  .site-nav.is-more-open .nav-utility [data-libraries-label] {
+    position: static;
+    width: auto;
+    height: auto;
+    overflow: visible;
+    clip-path: none;
+    white-space: normal;
+  }
+  .site-nav.is-more-open .nav-utility .nav-support span { white-space: normal; }
+}
+
+@media (min-width: 1800px) {
+  .container { width: min(1440px, calc(100% - 80px)); }
+}
+
+@media (min-width: 2200px) {
+  .container { width: min(1640px, calc(100% - 96px)); }
+}
+
+@media (max-height: 540px) and (orientation: landscape) {
+  dialog { max-height: 94dvh; }
+  .changelog-inner,
+  .commands-dialog-inner { overflow-y: auto; }
+}
