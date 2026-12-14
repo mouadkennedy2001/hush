@@ -1,6 +1,29 @@
 {
-  "version": "15.9.0",
+  "version": "15.10.0",
   "entries": [
+    {
+      "date": "2026-12-13",
+      "ts": 1797750000000,
+      "kind": "feature",
+      "kindEn": "Feature",
+      "kindAr": "ميزة",
+      "titleEn": "v15.10: self-playing animated video ads, purchase confirmations + designer commission + refunds with a visible coin history, a deeper Designer (templates, named drafts, export/import, sales stats, editing published designs), expanded achievements, and a header that never breaks or clips in either language",
+      "titleAr": "v15.10: إعلانات فيديو متحركة ذاتية، وتأكيدات شراء + عمولة مصمم + استرداد مع سجل عملات ظاهر، ومصمم أعمق (قوالب ومسودات مسمّاة وتصدير/استيراد وإحصائيات مبيعات وتعديل المنشور)، وإنجازات موسّعة، وهيدر لا ينكسر ولا يُقصّ بأي لغة",
+      "pointsEn": [
+        "NEW animated video ads: the coin card is now a self-playing CSS 'video' scene — a glowing Hush logo over an aurora sky, drifting orbs, a bouncing +1 coin and captions that cycle while you watch (still 3 seconds, still 1 coin, still 1-2 a day). No video file to download, it works offline, and reduced-motion users get a calm static scene.",
+        "SMARTER COINS: buying a designer item now asks first (price, your balance and what is left afterwards), shows a clear success or failure message, and offers an 'Earn a coin' button when you are short. Designers earn an 80% commission (at least 1 coin) on every sale, purchases can be refunded in full (the commission is returned too and the sale counter drops), and a new Coin history section lists every ad, achievement, purchase, refund and commission on this device.",
+        "DEEPER DESIGNER: one-click full-design templates for every type, multiple named drafts next to the autosave, export/import your design as a JSON file, a buyer-preview label, bounce motion, waves patterns and solid/double/dashed/dotted borders that combine with every layer — plus a sales dashboard (designs, sales, gross coins, your commission) and the ability to edit a design you already published.",
+        "EXPANDED ACHIEVEMENTS: first purchase +1, first sale +2, first refund +1, first equip +1, owning 5 items +2 and selling 5 items +3 — each still granted once per device, in both the Supabase and local stores, with no new database tables needed.",
+        "RESPONSIVE, EVERYWHERE, BOTH LANGUAGES: the 'Hush' brand can never split letter-by-letter again (the global overflow-wrap no longer reaches it), the phone toolbar and nav links wrap instead of scrolling sideways and looking clipped, the store/designer top bars wrap their buttons, confirm dialogs fit small and landscape phones, and wide screens (up to 2560px) get roomier store grids — checked from 320px to desktop in Arabic RTL and English LTR."
+      ],
+      "pointsAr": [
+        "جديد: إعلانات فيديو متحركة ذاتية: بطاقة العملة أصبحت الآن مشهد «فيديو» CSS يشتغل بنفسه — شعار Hush متوهج فوق سماء شفق، وكرات تنجرف، وعملة +1 ترتد، وعبارات تتبدل أثناء المشاهدة (3 ثوانٍ كما هي، وعملة واحدة، ومرة أو مرتين يوميًا). بلا ملف فيديو للتنزيل، ويعمل دون اتصال، ومن يفضّل تقليل الحركة يرى مشهدًا هادئًا ثابتًا.",
+        "عملات أذكى: شراء عنصر مصمم يطلب التأكيد الآن (السعر ورصيدك وما سيتبقى بعده)، ويعرض نجاحًا أو فشلًا واضحًا، وزر «اكسب عملة» عند النقص. والمصمم يكسب عمولة 80% (عملة واحدة على الأقل) من كل بيع، والشراء قابل للاسترداد كاملًا (وتُسترد العمولة وينقص عدّاد المبيعات)، وقسم «سجل العملات» الجديد يعرض كل إعلان وإنجاز وشراء واسترداد وعمولة على هذا الجهاز.",
+        "مصمم أعمق: قوالب تصميم كاملة بضغطة واحدة لكل نوع، ومسودات متعددة مسمّاة بجانب الحفظ التلقائي، وتصدير/استيراد التصميم كملف JSON، ووسم «معاينة المشتري»، وحركة ارتداد ونمط موجات وحدود (متصلة/مزدوجة/متقطعة/منقطة) تتركّب مع كل الطبقات — إضافة إلى لوحة مبيعات (تصاميم ومبيعات وإجمالي وعمولتك) وإمكانية تعديل تصميم نشرته سابقًا.",
+        "إنجازات موسّعة: أول شراء +1، وأول بيع +2، وأول استرداد +1، وأول تجهيز +1، وامتلاك 5 عناصر +2، وبيع 5 عناصر +3 — كلها مرة واحدة لكل جهاز، في مخزني Supabase والمحلي، دون جداول قاعدة بيانات جديدة.",
+        "تجاوب شامل باللغتين: كلمة «Hush» في الشعار لن تنكسر حرفًا حرفًا مجددًا (قاعدة التفاف النص العامة لم تعد تصل إليها)، وشريط أدوات الهاتف وروابط التنقل تلتف بدل التمرير الأفقي الذي بدا مقصوصًا، وأشرطة المتجر والمصمم تلتف بأزرارها، وحوارات التأكيد تناسب الهواتف الصغيرة والوضع الأفقي، والشاشات الواسعة (حتى 2560px) تحصل على شبكات متجر أوسع — من 320px إلى سطح المكتب بالعربية RTL والإنجليزية LTR."
+      ]
+    },
     {
       "date": "2026-12-13",
       "ts": 1797700000000,

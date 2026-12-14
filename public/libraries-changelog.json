@@ -1,7 +1,28 @@
 {
-  "version": "libraries-3.9.0",
+  "version": "libraries-3.10.0",
   "updated": "2026-12-13",
   "entries": [
+    {
+      "date": "2026-12-13",
+      "ts": 1797760000000,
+      "library": "designer",
+      "version": "1.1.0",
+      "kind": "feature",
+      "titleEn": "designer 1.1.0 — animated video ad cards, purchase confirmations, 80% designer commission, refunds + coin history, templates/drafts/export-import/stats/published editing, deeper layers (bounce/waves/border), expanded achievements",
+      "titleAr": "designer 1.1.0 — بطاقات إعلان فيديو متحركة، وتأكيدات شراء، وعمولة مصمم 80%، واسترداد + سجل عملات، وقوالب/مسودات/تصدير واستيراد/إحصائيات/تعديل منشور، وطبقات أعمق (bounce/waves/border)، وإنجازات موسّعة",
+      "pointsEn": [
+        "Economy (src/store-store.js, both backends, no new tables): designerCommission() pays the designer 80% of every coin sale (min 1) with a sale-commission ledger event; refund() removes ownership, repays the buyer in full, claws the commission back (commission-clawback), decrements sales_count and unequips the item; getCoinHistory() reads hush_store_coin_events newest-first. COIN_ACHIEVEMENTS grows to first-purchase +1, first-sale +2, first-refund +1, first-equip +1, collector-5 +2, seller-5 +3 (the UI still grants first-claim).",
+        "API (src/app.js): GET /api/store/:deviceId/coins/history, POST /api/store/:deviceId/refund, GET /api/store/:deviceId/designer/stats (items, totalSales, grossCoins, commissionCoins, wallet), POST /api/store/:deviceId/designer/update (owner-only, code not-designer 403; not-purchased 400). claim responses now include the updated wallet. updateDesignerItem() rebuilds through buildDesignerItem so published edits keep the same whitelist rules and sales count.",
+        "Catalog + layers (src/store-catalog.js): STORE_ANIMATIONS gains bounce, STORE_PATTERNS gains waves, and payloads accept an explicit border (solid/double/dashed/dotted) — all validated in cleanPayload and honored by store.css, designer.css and store-applied.js body classes.",
+        "UI: hush-ads.js/css become a self-playing CSS video scene (aurora sky, floating logo, bouncing +1 coin, cycling captions, 3s progress, reduced-motion safe); store.html/js get a native <dialog> confirm flow for buys and refunds with an earn-a-coin path, plus a rendered coin-history list; designer.html/js/css get full-design templates, named multi-drafts (hush:designer-drafts-v1), JSON export/import, a sales dashboard and published-design editing with a buyer-preview label. Responsive: .brand/.brand span are nowrap + overflow-wrap normal (base.css), mobile .nav-utility/.nav-links wrap instead of horizontal scrolling (landing.css), and a v15.10 layer in mobile.css covers 320px phones to 2560px desktops in EN and AR."
+      ],
+      "pointsAr": [
+        "الاقتصاد (src/store-store.js في المخزنين، بلا جداول جديدة): دالة designerCommission تمنح المصمم 80% من كل بيع بعملات (بحد أدنى 1) مع حدث سجل ‏sale-commission؛ ودالة refund تزيل الملكية وتعيد كامل السعر للمشتري وتسترد العمولة ‏(commission-clawback) وتنقص sales_count وتزيل التجهيز؛ ودالة getCoinHistory تقرأ سجل العملات من الأحدث. وتتوسع الإنجازات إلى ‏first-purchase +1 وfirst-sale +2 وfirst-refund +1 وfirst-equip +1 وcollector-5 +2 وseller-5 +3 ‏(مع بقاء first-claim عبر الواجهة).",
+        "الواجهات البرمجية (src/app.js): ‏GET .../coins/history وPOST .../refund وGET .../designer/stats ‏(عناصر ومبيعات وإجمالي وعمولة ومحفظة) وPOST .../designer/update ‏(للمالك فقط، رمز not-designer ‏403؛ وnot-purchased ‏400). واستجابات المطالبة تشمل المحفظة المحدثة. ودالة updateDesignerItem تعيد البناء عبر buildDesignerItem فيحافظ التعديل على قواعد القائمة البيضاء وعدد المبيعات نفسها.",
+        "الكتالوج والطبقات (src/store-catalog.js): الحركات تضيف ‏bounce والأنماط تضيف ‏waves، والحمولات تقبل حدًّا صريحًا ‏border ‏(solid/double/dashed/dotted) — كلها متحقق منها في cleanPayload ومطبقة في store.css وdesigner.css وأصناف جسم store-applied.js.",
+        "الواجهة: بطاقة الإعلان (hush-ads) مشهد فيديو CSS ذاتي التشغيل (سماء شفق وشعار عائم وعملة +1 مرتدة وعبارات متبدلة وتقدم 3 ثوانٍ وآمن مع تقليل الحركة)؛ والمتجر يحصل على حوار تأكيد أصلي ‏<dialog> للشراء والاسترداد مع مسار كسب عملة وقائمة سجل مرئية؛ والمصمم يحصل على قوالب كاملة ومسودات مسمّاة متعددة (hush:designer-drafts-v1) وتصدير/استيراد JSON ولوحة مبيعات وتعديل منشور مع وسم معاينة المشتري. والتجاوب: الشعار ‏.brand بلا التفاف وoverflow-wrap طبيعي (base.css)، وشريطا الأدوات والروابط في الجوال يلتفان بدل التمرير الأفقي (landing.css)، وطبقة v15.10 في mobile.css من هاتف 320px إلى سطح مكتب 2560px بالإنجليزية والعربية."
+      ]
+    },
     {
       "date": "2026-12-13",
       "ts": 1797650000000,

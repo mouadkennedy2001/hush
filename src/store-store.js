@@ -33,11 +33,29 @@ const COIN_EVENTS_TABLE = 'hush_store_coin_events';
 /* ---------------- Hush Coins (v15.9) ---------------- */
 
 // One-off achievement grants (coins), each at most once per device.
+// v15.10 expands the set: buying, selling, refunding, equipping and
+// collector/seller milestones all earn their own one-time bonus.
 export const COIN_ACHIEVEMENTS = Object.freeze({
   'first-profile': 1,
   'first-claim': 1,
-  'first-publish': 2
+  'first-publish': 2,
+  'first-purchase': 1,
+  'first-sale': 2,
+  'first-refund': 1,
+  'first-equip': 1,
+  'collector-5': 2,
+  'seller-5': 3
 });
+
+// v15.10: a designer earns 80% of every coin sale (rounded down, at
+// least 1 coin so even a 1-coin design pays its designer). The rest
+// is not credited to anyone — coins are minted by ads/achievements.
+export const DESIGNER_COMMISSION_PERCENT = 80;
+export function designerCommission(priceCoins) {
+  const price = Math.max(0, Math.trunc(Number(priceCoins) || 0));
+  if (price <= 0) return 0;
+  return Math.min(price, Math.max(1, Math.floor(price * DESIGNER_COMMISSION_PERCENT / 100)));
+}
 
 export function adDayKey(date = new Date()) {
   return date.toISOString().slice(0, 10);
@@ -379,12 +397,143 @@ export class LocalHushStoreStore {
       this.#logCoinEvent(deviceId, -item.priceCoins, 'purchase', item.id);
       const stored = this.state.catalog.find((entry) => entry.id === item.id);
       if (stored) stored.salesCount = (stored.salesCount || 0) + 1;
+      // v15.10: paying a designer earns them a commission (80%, min 1)
+      // plus one-time sale achievements. The designer buying their own
+      // design never pays or earns.
+      if (item.designerDeviceId && item.designerDeviceId !== deviceId) {
+        const commission = designerCommission(item.priceCoins);
+        if (commission > 0) {
+          const designerWallet = this.#wallet(item.designerDeviceId);
+          designerWallet.balance += commission;
+          designerWallet.updatedAt = Date.now();
+          this.#logCoinEvent(item.designerDeviceId, commission, 'sale-commission', item.id);
+        }
+        this.#grantAchievementSync(item.designerDeviceId, 'first-sale');
+        if ((stored?.salesCount || 0) >= 5) this.#grantAchievementSync(item.designerDeviceId, 'seller-5');
+      }
+      this.#grantAchievementSync(deviceId, 'first-purchase');
     }
     owned.add(item.id);
     this.state.claims[deviceId] = [...owned];
+    if (owned.size >= 5) this.#grantAchievementSync(deviceId, 'collector-5');
     this.#profile(deviceId).updatedAt = Date.now();
     await this.#persist();
     return this.#shape(deviceId);
+  }
+
+  // v15.10: refund a coin purchase — ownership is removed, the buyer is
+  // repaid in full, the designer is clawed back their commission, and
+  // the sale counter goes back down. One refund per purchase event.
+  async refund(deviceIdValue, itemIdValue) {
+    const deviceId = requireDeviceId(deviceIdValue);
+    const catalog = this.catalog();
+    const item = catalogItemOrThrow(new Map(catalog.map((entry) => [entry.id, entry])), itemIdValue);
+    const owned = new Set(this.state.claims[deviceId] || []);
+    if (!owned.has(item.id)) throw storeError('not-owned', 'You do not own this item.');
+    if (item.price !== 'coins' || item.priceCoins <= 0) {
+      throw storeError('not-purchased', 'Only coin purchases can be refunded.');
+    }
+    // Repay what was actually paid (the latest purchase ledger event),
+    // never the item's current catalog price — a designer raising the
+    // price after a sale must not mint coins through refunds. A later
+    // re-purchase (after an earlier refund) is refundable again.
+    let paidCoins = 0;
+    let lastPurchaseIndex = -1;
+    let lastRefundIndex = -1;
+    this.state.coinEvents.forEach((event, index) => {
+      if (event.deviceId !== deviceId || event.refId !== item.id) return;
+      if (event.reason === 'purchase' && event.delta < 0) {
+        lastPurchaseIndex = index;
+        paidCoins = Math.abs(Math.trunc(Number(event.delta) || 0));
+      }
+      if (event.reason === 'refund') lastRefundIndex = index;
+    });
+    if (lastPurchaseIndex < 0 || lastPurchaseIndex < lastRefundIndex || paidCoins <= 0) {
+      throw storeError('not-purchased', 'This purchase cannot be refunded.');
+    }
+    owned.delete(item.id);
+    this.state.claims[deviceId] = [...owned];
+    const profile = this.#profile(deviceId);
+    for (const [type, equippedId] of Object.entries(profile.equipped || {})) {
+      if (equippedId === item.id) delete profile.equipped[type];
+    }
+    profile.updatedAt = Date.now();
+    const stored = this.state.catalog.find((entry) => entry.id === item.id);
+    if (stored) stored.salesCount = Math.max(0, (stored.salesCount || 0) - 1);
+    const wallet = this.#wallet(deviceId);
+    wallet.balance += paidCoins;
+    wallet.updatedAt = Date.now();
+    this.#logCoinEvent(deviceId, paidCoins, 'refund', item.id);
+    let commissionClawed = 0;
+    if (item.designerDeviceId && item.designerDeviceId !== deviceId) {
+      const commission = designerCommission(paidCoins);
+      const designerWallet = this.#wallet(item.designerDeviceId);
+      commissionClawed = Math.min(commission, Math.max(0, designerWallet.balance));
+      if (commissionClawed > 0) {
+        designerWallet.balance -= commissionClawed;
+        designerWallet.updatedAt = Date.now();
+        this.#logCoinEvent(item.designerDeviceId, -commissionClawed, 'commission-clawback', item.id);
+      }
+    }
+    this.#grantAchievementSync(deviceId, 'first-refund');
+    await this.#persist();
+    return {
+      profile: this.#shape(deviceId),
+      wallet: walletShape(wallet, deviceId),
+      refundedCoins: paidCoins,
+      commissionClawed
+    };
+  }
+
+  async getCoinHistory(deviceIdValue, limitValue = 50) {
+    const deviceId = requireDeviceId(deviceIdValue);
+    const limit = Math.min(200, Math.max(1, Math.trunc(Number(limitValue) || 50)));
+    return this.state.coinEvents
+      .filter((event) => event.deviceId === deviceId)
+      .slice(-limit)
+      .reverse()
+      .map((event) => ({ ...event }));
+  }
+
+  async getDesignerStats(deviceIdValue) {
+    const deviceId = requireDeviceId(deviceIdValue);
+    const items = this.catalog().filter((item) => item.designerDeviceId === deviceId);
+    const totalSales = items.reduce((sum, item) => sum + (item.salesCount || 0), 0);
+    const grossCoins = items.reduce((sum, item) => sum + (item.salesCount || 0) * (item.priceCoins || 0), 0);
+    const commissionCoins = items.reduce(
+      (sum, item) => sum + (item.salesCount || 0) * designerCommission(item.priceCoins || 0), 0
+    );
+    return {
+      deviceId,
+      items,
+      itemCount: items.length,
+      totalSales,
+      grossCoins,
+      commissionCoins,
+      wallet: await this.getWallet(deviceId)
+    };
+  }
+
+  async updateDesignerItem(deviceIdValue, itemIdValue, patch = {}) {
+    const deviceId = requireDeviceId(deviceIdValue);
+    const itemId = String(itemIdValue || patch?.id || '');
+    const existing = this.state.catalog.find((entry) => entry.id === itemId);
+    if (!existing) throw storeError('invalid-item', 'That store item does not exist.');
+    if (existing.designerDeviceId !== deviceId) throw storeError('not-designer', 'Only the designer can edit this design.');
+    const rebuilt = buildDesignerItem({
+      ...existing,
+      ...patch,
+      id: existing.id,
+      type: existing.type,
+      payload: patch?.payload ?? existing.payload,
+      priceCoins: patch?.priceCoins ?? patch?.price_coins ?? existing.priceCoins,
+      price: patch?.price ?? existing.price
+    }, deviceId);
+    const index = this.state.catalog.findIndex((entry) => entry.id === itemId);
+    const updated = { ...structuredClone(rebuilt), salesCount: existing.salesCount || 0 };
+    this.state.catalog[index] = updated;
+    await this.#persist();
+    return { item: structuredClone(updated), profile: this.#shape(deviceId), wallet: await this.getWallet(deviceId) };
   }
 
   async equip(deviceIdValue, input = {}) {
@@ -672,10 +821,194 @@ export class SupabaseHushStoreStore {
         .eq('id', item.id);
       throwSupabaseError('record store sale', salesError);
       this.catalogCache = null;
+      // v15.10: designer commission (80%, min 1) + sale achievements.
+      if (item.designerDeviceId && item.designerDeviceId !== deviceId) {
+        const commission = designerCommission(item.priceCoins);
+        if (commission > 0) {
+          const designerRow = await this.#ensureWallet(item.designerDeviceId);
+          const designerBalance = Math.max(0, Math.trunc(Number(designerRow.balance) || 0)) + commission;
+          await this.#saveWallet(item.designerDeviceId, {
+            balance: designerBalance,
+            ad_day: String(designerRow.ad_day || ''),
+            ad_count: Math.trunc(Number(designerRow.ad_count) || 0),
+            achievements: Array.isArray(designerRow.achievements) ? designerRow.achievements : []
+          });
+          await this.#logCoinEvent(item.designerDeviceId, commission, 'sale-commission', item.id, designerBalance);
+        }
+        await this.grantAchievement(item.designerDeviceId, 'first-sale').catch(() => {});
+        if ((item.salesCount || 0) + 1 >= 5) {
+          await this.grantAchievement(item.designerDeviceId, 'seller-5').catch(() => {});
+        }
+      }
+      await this.grantAchievement(deviceId, 'first-purchase').catch(() => {});
     }
+    const alreadyOwned = ownedIds.has(item.id);
     const { error } = await this.client.from(CLAIMS_TABLE).upsert({ device_id: deviceId, item_id: item.id });
     throwSupabaseError('claim store item', error);
+    if (!alreadyOwned && ownedIds.size + 1 >= 5) {
+      await this.grantAchievement(deviceId, 'collector-5').catch(() => {});
+    }
     return this.getUser(deviceId);
+  }
+
+  async #coinEvents(deviceId) {
+    const { data, error } = await this.client
+      .from(COIN_EVENTS_TABLE)
+      .select('*')
+      .eq('device_id', deviceId)
+      .limit(500);
+    throwSupabaseError('load coin history', error);
+    return (data || []).map((row, index) => {
+      const atRaw = row.created_at ?? row.at ?? null;
+      const at = Number.isFinite(Date.parse(atRaw)) ? Date.parse(atRaw)
+        : (Number.isFinite(Number(atRaw)) ? Number(atRaw) : 0);
+      return {
+        _index: index,
+        deviceId,
+        delta: Math.trunc(Number(row.delta) || 0),
+        reason: String(row.reason || ''),
+        refId: String(row.ref_id ?? row.refId ?? ''),
+        balanceAfter: Math.max(0, Math.trunc(Number(row.balance_after ?? row.balanceAfter) || 0)),
+        at
+      };
+    });
+  }
+
+  async getCoinHistory(deviceIdValue, limitValue = 50) {
+    const deviceId = requireDeviceId(deviceIdValue);
+    const limit = Math.min(200, Math.max(1, Math.trunc(Number(limitValue) || 50)));
+    const events = await this.#coinEvents(deviceId);
+    events.sort((a, b) => (b.at - a.at) || (b._index - a._index));
+    return events.slice(0, limit).map(({ _index, ...event }) => event);
+  }
+
+  async refund(deviceIdValue, itemIdValue) {
+    const deviceId = requireDeviceId(deviceIdValue);
+    const catalog = await this.#catalog();
+    const item = catalogItemOrThrow(new Map(catalog.map((entry) => [entry.id, entry])), itemIdValue);
+    const ownedIds = await this.#ownedIds(deviceId);
+    if (!ownedIds.has(item.id)) throw storeError('not-owned', 'You do not own this item.');
+    if (item.price !== 'coins' || item.priceCoins <= 0) {
+      throw storeError('not-purchased', 'Only coin purchases can be refunded.');
+    }
+    const events = await this.#coinEvents(deviceId);
+    // Repay the amount actually paid (latest purchase event), not the
+    // current catalog price; a re-purchase after a refund is refundable.
+    let paidCoins = 0;
+    let lastPurchaseIndex = -1;
+    let lastRefundIndex = -1;
+    for (const event of events) {
+      if (event.refId !== item.id) continue;
+      const eventIndex = Number(event._index) || 0;
+      if (event.reason === 'purchase' && event.delta < 0 && eventIndex >= lastPurchaseIndex) {
+        lastPurchaseIndex = eventIndex;
+        paidCoins = Math.abs(Math.trunc(Number(event.delta) || 0));
+      }
+      if (event.reason === 'refund') {
+        lastRefundIndex = Math.max(lastRefundIndex, eventIndex);
+      }
+    }
+    if (lastPurchaseIndex < 0 || lastPurchaseIndex < lastRefundIndex || paidCoins <= 0) {
+      throw storeError('not-purchased', 'This purchase cannot be refunded.');
+    }
+    ownedIds.delete(item.id);
+    const { error: deleteError } = await this.client
+      .from(CLAIMS_TABLE)
+      .delete()
+      .eq('device_id', deviceId)
+      .eq('item_id', item.id);
+    throwSupabaseError('refund store claim', deleteError);
+    const profileRow = await this.#profileRow(deviceId);
+    const equipped = sanitizeEquipped(profileRow?.equipped || {}, new Map(catalog.map((e2) => [e2.id, e2])), ownedIds);
+    const { error: profileError } = await this.client.from(PROFILES_TABLE).upsert({
+      device_id: deviceId,
+      display_name: profileRow?.display_name || '',
+      equipped
+    });
+    throwSupabaseError('refund store profile', profileError);
+    const { error: salesError } = await this.client
+      .from(ITEMS_TABLE)
+      .update({ sales_count: Math.max(0, (item.salesCount || 0) - 1) })
+      .eq('id', item.id);
+    throwSupabaseError('refund store sale', salesError);
+    this.catalogCache = null;
+    const row = await this.#ensureWallet(deviceId);
+    const balance = Math.max(0, Math.trunc(Number(row.balance) || 0)) + paidCoins;
+    await this.#saveWallet(deviceId, {
+      balance,
+      ad_day: String(row.ad_day || ''),
+      ad_count: Math.trunc(Number(row.ad_count) || 0),
+      achievements: Array.isArray(row.achievements) ? row.achievements : []
+    });
+    await this.#logCoinEvent(deviceId, paidCoins, 'refund', item.id, balance);
+    let commissionClawed = 0;
+    if (item.designerDeviceId && item.designerDeviceId !== deviceId) {
+      const commission = designerCommission(paidCoins);
+      const designerRow = await this.#ensureWallet(item.designerDeviceId);
+      const designerBalance = Math.max(0, Math.trunc(Number(designerRow.balance) || 0));
+      commissionClawed = Math.min(commission, designerBalance);
+      if (commissionClawed > 0) {
+        const nextDesignerBalance = designerBalance - commissionClawed;
+        await this.#saveWallet(item.designerDeviceId, {
+          balance: nextDesignerBalance,
+          ad_day: String(designerRow.ad_day || ''),
+          ad_count: Math.trunc(Number(designerRow.ad_count) || 0),
+          achievements: Array.isArray(designerRow.achievements) ? designerRow.achievements : []
+        });
+        await this.#logCoinEvent(item.designerDeviceId, -commissionClawed, 'commission-clawback', item.id, nextDesignerBalance);
+      }
+    }
+    await this.grantAchievement(deviceId, 'first-refund').catch(() => {});
+    return {
+      profile: await this.getUser(deviceId),
+      wallet: await this.getWallet(deviceId),
+      refundedCoins: paidCoins,
+      commissionClawed
+    };
+  }
+
+  async getDesignerStats(deviceIdValue) {
+    const deviceId = requireDeviceId(deviceIdValue);
+    const catalog = await this.#catalog();
+    const items = catalog.filter((item) => item.designerDeviceId === deviceId);
+    const totalSales = items.reduce((sum, item) => sum + (item.salesCount || 0), 0);
+    const grossCoins = items.reduce((sum, item) => sum + (item.salesCount || 0) * (item.priceCoins || 0), 0);
+    const commissionCoins = items.reduce(
+      (sum, item) => sum + (item.salesCount || 0) * designerCommission(item.priceCoins || 0), 0
+    );
+    return {
+      deviceId,
+      items,
+      itemCount: items.length,
+      totalSales,
+      grossCoins,
+      commissionCoins,
+      wallet: await this.getWallet(deviceId)
+    };
+  }
+
+  async updateDesignerItem(deviceIdValue, itemIdValue, patch = {}) {
+    const deviceId = requireDeviceId(deviceIdValue);
+    const itemId = String(itemIdValue || patch?.id || '');
+    const catalog = await this.#catalog();
+    const existing = catalog.find((entry) => entry.id === itemId);
+    if (!existing) throw storeError('invalid-item', 'That store item does not exist.');
+    if (existing.designerDeviceId !== deviceId) throw storeError('not-designer', 'Only the designer can edit this design.');
+    const rebuilt = buildDesignerItem({
+      ...existing,
+      ...patch,
+      id: existing.id,
+      type: existing.type,
+      payload: patch?.payload ?? existing.payload,
+      priceCoins: patch?.priceCoins ?? patch?.price_coins ?? existing.priceCoins,
+      price: patch?.price ?? existing.price
+    }, deviceId);
+    const row = catalogRow({ ...rebuilt, salesCount: existing.salesCount || 0 });
+    const { error } = await this.client.from(ITEMS_TABLE).upsert(row);
+    throwSupabaseError('update store item', error);
+    this.catalogCache = null;
+    const fresh = (await this.#catalog()).find((entry) => entry.id === itemId) || structuredClone(rebuilt);
+    return { item: fresh, profile: await this.getUser(deviceId), wallet: await this.getWallet(deviceId) };
   }
 
   async equip(deviceIdValue, input = {}) {

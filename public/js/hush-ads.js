@@ -96,6 +96,24 @@
     var title = el('strong', 'hush-ad-title', isAr() ? promo[2] : promo[0]);
     var body = el('p', 'hush-ad-body', isAr() ? promo[3] : promo[1]);
 
+    // v15.10: self-playing animated "video" scene inside the card —
+    // pure CSS motion (no external video file), plus a caption that
+    // cycles while watching. Reduced-motion users get a static scene.
+    var stage = el('div', 'hush-ad-stage');
+    stage.setAttribute('aria-hidden', 'true');
+    var stageSky = el('div', 'hush-ad-stage-sky');
+    var stageLogo = el('span', 'hush-ad-stage-logo', 'Hush');
+    var stageCoin = el('span', 'hush-ad-stage-coin', '+1');
+    var orbitA = el('span', 'hush-ad-orbit hush-ad-orbit-a', '');
+    var orbitB = el('span', 'hush-ad-orbit hush-ad-orbit-b', '');
+    var orbitC = el('span', 'hush-ad-orbit hush-ad-orbit-c', '');
+    var caption = el('span', 'hush-ad-stage-caption', isAr() ? 'غرف هادئة للصوت والفيديو والنص' : 'Quiet rooms for voice, video and text');
+    stageSky.append(orbitA, orbitB, orbitC, stageLogo, stageCoin);
+    stage.append(stageSky, caption);
+    var CAPTIONS = isAr()
+      ? ['غرف هادئة للصوت والفيديو والنص', 'صمّم زينتك في مصمم Hush', 'اكسب عملة اليوم من هذا الإعلان']
+      : ['Quiet rooms for voice, video and text', 'Design your look in Hush Designer', 'Earn today’s coin from this ad'];
+
     var progressWrap = el('div', 'hush-ad-progress');
     var progressBar = el('span', 'hush-ad-progress-bar');
     progressWrap.append(progressBar);
@@ -117,9 +135,16 @@
 
     watchBtn.addEventListener('click', function () {
       watchBtn.disabled = true;
+      stage.classList.add('is-playing');
       progressBar.style.width = '100%';
       status.textContent = text('Watching…', 'جارٍ المشاهدة…');
+      var step = 0;
+      var captionTimer = setInterval(function () {
+        step += 1;
+        if (step < CAPTIONS.length) caption.textContent = CAPTIONS[step];
+      }, 1000);
       setTimeout(function () {
+        clearInterval(captionTimer);
         claimBtn.disabled = false;
         status.textContent = text('Done — claim your coin.', 'تم — اطلب عملتك.');
       }, 3000);
@@ -148,7 +173,7 @@
       }
     });
 
-    card.append(head, title, body, progressWrap, actions);
+    card.append(head, stage, title, body, progressWrap, actions);
     document.body.appendChild(card);
     if (typeof balance === 'number') publishBalance(balance);
   }

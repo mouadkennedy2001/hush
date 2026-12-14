@@ -36,7 +36,17 @@ const els = {
   nameInput: document.querySelector('#store-name-input'),
   copyLink: document.querySelector('#store-copy-link'),
   viewProfile: document.querySelector('#store-view-profile'),
-  filters: [...document.querySelectorAll('.store-filter')]
+  filters: [...document.querySelectorAll('.store-filter')],
+  confirmDialog: document.querySelector('#store-confirm-dialog'),
+  confirmTitle: document.querySelector('#store-confirm-title'),
+  confirmBody: document.querySelector('#store-confirm-body'),
+  confirmNote: document.querySelector('#store-confirm-note'),
+  confirmYes: document.querySelector('#store-confirm-yes'),
+  confirmNo: document.querySelector('#store-confirm-no'),
+  confirmEarn: document.querySelector('#store-confirm-earn'),
+  historyList: document.querySelector('#store-coin-history'),
+  historyEmpty: document.querySelector('#store-history-empty'),
+  historyReload: document.querySelector('#store-history-reload')
 };
 
 let catalog = [];
@@ -83,14 +93,16 @@ function setStatus(message) {
   if (els.status) els.status.textContent = message || '';
 }
 
-const ANIMATIONS = new Set(['pulse', 'shine', 'spin', 'float']);
-const PATTERNS = new Set(['dots', 'stripes', 'grid', 'sparkle']);
+const ANIMATIONS = new Set(['pulse', 'shine', 'spin', 'float', 'bounce']);
+const PATTERNS = new Set(['dots', 'stripes', 'grid', 'sparkle', 'waves']);
+const BORDERS = new Set(['solid', 'double', 'dashed', 'dotted']);
 const FONTS = new Set(['bold', 'rounded', 'mono', 'serif']);
 
 function animClasses(payload) {
   const classes = [];
   if (ANIMATIONS.has(String(payload?.animation || ''))) classes.push(`store-anim-${payload.animation}`);
   if (PATTERNS.has(String(payload?.pattern || ''))) classes.push(`store-pattern-${payload.pattern}`);
+  if (BORDERS.has(String(payload?.border || ''))) classes.push(`store-border-${payload.border}`);
   if (FONTS.has(String(payload?.font || ''))) classes.push(`font-${payload.font}`);
   return classes.join(' ');
 }
@@ -280,6 +292,149 @@ async function postAction(kind, body) {
   return data.profile || null;
 }
 
+/* v15.10: buy/refund confirmation dialog + coin history. */
+let pendingConfirm = null;
+
+function closeConfirm() {
+  pendingConfirm = null;
+  try { els.confirmDialog?.close(); } catch { /* already closed */ }
+}
+
+function openConfirm(mode, item) {
+  if (!els.confirmDialog) return;
+  pendingConfirm = { mode, item };
+  const balance = wallet && typeof wallet.balance === 'number' ? wallet.balance : 0;
+  const price = Number(item.priceCoins) || 0;
+  if (els.confirmEarn) els.confirmEarn.hidden = true;
+  if (els.confirmNote) els.confirmNote.hidden = true;
+  if (mode === 'refund') {
+    if (els.confirmTitle) els.confirmTitle.textContent = t('store.confirmRefundTitle', { name: itemName(item) });
+    if (els.confirmBody) els.confirmBody.textContent = t('store.confirmRefundBody', { coins: price });
+    if (els.confirmYes) els.confirmYes.textContent = t('store.confirmRefund', { coins: price });
+  } else {
+    if (els.confirmTitle) els.confirmTitle.textContent = t('store.confirmBuyTitle', { name: itemName(item) });
+    if (els.confirmBody) {
+      els.confirmBody.textContent = t('store.confirmBuyBody', { coins: price, balance, after: balance - price });
+    }
+    if (els.confirmYes) els.confirmYes.textContent = t('store.confirmBuy', { coins: price });
+    if (balance < price) {
+      if (els.confirmYes) els.confirmYes.disabled = true;
+      if (els.confirmEarn) els.confirmEarn.hidden = false;
+      if (els.confirmNote) {
+        els.confirmNote.hidden = false;
+        els.confirmNote.textContent = t('store.needCoins', { need: price - balance });
+      }
+    } else if (els.confirmYes) {
+      els.confirmYes.disabled = false;
+    }
+  }
+  if (typeof els.confirmDialog.showModal === 'function') {
+    if (!els.confirmDialog.open) els.confirmDialog.showModal();
+  } else {
+    els.confirmDialog.setAttribute('open', '');
+  }
+  els.confirmYes?.focus?.();
+}
+
+async function executeConfirm() {
+  const pending = pendingConfirm;
+  if (!pending) return;
+  const { mode, item } = pending;
+  closeConfirm();
+  busyItemId = item.id;
+  renderGrid();
+  try {
+    if (mode === 'refund') {
+      const data = await requestJson(`/api/store/${encodeURIComponent(getDeviceId())}/refund`, {
+        method: 'POST',
+        body: JSON.stringify({ itemId: item.id })
+      });
+      profile = data.profile || profile;
+      if (data.wallet) { wallet = data.wallet; publishBalance(); }
+      setStatus(t('store.refunded', { coins: Number(item.priceCoins) || 0 }));
+    } else {
+      const data = await requestJson(`/api/store/${encodeURIComponent(getDeviceId())}/claim`, {
+        method: 'POST',
+        body: JSON.stringify({ itemId: item.id })
+      });
+      profile = data.profile || profile;
+      if (data.wallet) { wallet = data.wallet; publishBalance(); }
+      setStatus(t('store.buySuccess', { name: itemName(item), coins: Number(item.priceCoins) || 0 }));
+      grantAchievement('first-claim');
+    }
+    await refreshWallet();
+    afterProfileUpdate();
+    loadHistory();
+  } catch (error) {
+    if (error?.message === 'insufficient-coins') {
+      setStatus(t('store.insufficient'));
+      openConfirm('buy', item);
+    } else if (mode === 'refund') {
+      setStatus(t('store.refundFailed'));
+    } else {
+      setStatus(t('store.buyFailed'));
+    }
+    busyItemId = '';
+    renderGrid();
+  }
+}
+
+els.confirmYes?.addEventListener('click', executeConfirm);
+els.confirmNo?.addEventListener('click', closeConfirm);
+els.confirmDialog?.addEventListener('click', (event) => {
+  if (event.target === els.confirmDialog) closeConfirm();
+});
+els.confirmEarn?.addEventListener('click', () => {
+  closeConfirm();
+  try { window.HushAds?.showNow?.(); } catch { /* ads optional */ }
+  setStatus(t('store.needCoins', { need: 1 }));
+});
+
+function historyReasonLabel(reason) {
+  const value = String(reason || '');
+  if (value === 'ad') return t('store.reasonAd');
+  if (value === 'purchase') return t('store.reasonPurchase');
+  if (value === 'refund') return t('store.reasonRefund');
+  if (value === 'sale-commission') return t('store.reasonSaleCommission');
+  if (value === 'commission-clawback') return t('store.reasonCommissionClawback');
+  if (value.startsWith('achievement:')) return `${t('store.reasonAchievement')} · ${value.slice('achievement:'.length)}`;
+  return value;
+}
+
+async function loadHistory() {
+  if (!els.historyList) return;
+  try {
+    const data = await requestJson(`/api/store/${encodeURIComponent(getDeviceId())}/coins/history?limit=50`);
+    const events = Array.isArray(data.events) ? data.events : [];
+    els.historyList.replaceChildren();
+    if (els.historyEmpty) els.historyEmpty.hidden = events.length > 0;
+    const locale = getLanguage() === 'ar' ? 'ar' : 'en';
+    for (const event of events) {
+      const row = document.createElement('li');
+      row.className = 'store-history-row';
+      const label = document.createElement('span');
+      label.className = 'store-history-label';
+      const ref = String(event.refId || '').trim();
+      label.textContent = ref && ref !== historyReasonLabel(event.reason)
+        ? `${historyReasonLabel(event.reason)} · ${ref}`
+        : historyReasonLabel(event.reason);
+      const delta = document.createElement('strong');
+      delta.className = Number(event.delta) >= 0 ? 'store-history-delta is-pos' : 'store-history-delta is-neg';
+      delta.textContent = `${Number(event.delta) > 0 ? '+' : ''}${Number(event.delta) || 0}`;
+      const meta = document.createElement('span');
+      meta.className = 'store-history-meta';
+      let when = '';
+      if (event.at) {
+        try { when = new Intl.DateTimeFormat(locale, { dateStyle: 'medium', timeStyle: 'short' }).format(new Date(event.at)); } catch { when = ''; }
+      }
+      meta.textContent = [when, event.balanceAfter != null ? String(event.balanceAfter) : ''].filter(Boolean).join(' · ');
+      row.append(label, delta, meta);
+      els.historyList.append(row);
+    }
+  } catch { /* history is informational; the wallet chip still updates */ }
+}
+els.historyReload?.addEventListener('click', loadHistory);
+
 function renderGrid() {
   if (!els.grid) return;
   els.grid.replaceChildren();
@@ -349,12 +504,16 @@ function renderGrid() {
         : t('store.claimFree');
       button.disabled = isBusy;
       button.addEventListener('click', async () => {
+        if (isCoinItem(item)) {
+          await refreshWallet();
+          openConfirm('buy', item);
+          return;
+        }
         busyItemId = item.id;
         renderGrid();
         try {
           profile = await postAction('claim', { itemId: item.id }) || profile;
-          setStatus(isCoinItem(item) ? t('store.claimed') : t('store.claimed'));
-          if (isCoinItem(item)) await refreshWallet();
+          setStatus(t('store.claimed'));
           afterProfileUpdate();
           grantAchievement('first-claim');
         } catch (error) {
@@ -399,6 +558,7 @@ function renderGrid() {
             profile = await postAction('equip', { itemId: item.id, type: item.type }) || profile;
             setStatus(t('store.equipped'));
             afterProfileUpdate();
+            grantAchievement('first-equip').then(() => loadHistory()).catch(() => {});
           } catch {
             setStatus(t('store.actionFailed'));
             busyItemId = '';
@@ -406,6 +566,15 @@ function renderGrid() {
           }
         });
         actions.append(equip);
+      }
+      if (isCoinItem(item)) {
+        const refund = document.createElement('button');
+        refund.type = 'button';
+        refund.className = 'btn btn-quiet btn-sm';
+        refund.textContent = t('store.refundCoins', { coins: Number(item.priceCoins) });
+        refund.disabled = isBusy;
+        refund.addEventListener('click', () => openConfirm('refund', item));
+        actions.append(refund);
       }
       foot.append(actions);
     }
@@ -441,6 +610,7 @@ async function loadStore() {
     if (els.footerNote) els.footerNote.textContent = '';
     if (els.nameInput) els.nameInput.value = String(profile?.displayName || '');
     afterProfileUpdate();
+    loadHistory();
     setStatus('');
   } catch {
     if (els.grid) {
@@ -498,6 +668,7 @@ onLanguageChange(() => {
   document.title = t('meta.storeTitle');
   if (els.nameInput) els.nameInput.placeholder = t('store.previewName');
   afterProfileUpdate();
+  loadHistory();
 });
 
 loadStore();

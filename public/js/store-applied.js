@@ -17,8 +17,9 @@ const STORE_VARS = [
   '--store-theme-wash',
   '--store-banner'
 ];
-const STORE_ANIMATIONS = new Set(['pulse', 'shine', 'spin', 'float']);
-const STORE_PATTERNS = new Set(['dots', 'stripes', 'grid', 'sparkle']);
+const STORE_ANIMATIONS = new Set(['pulse', 'shine', 'spin', 'float', 'bounce']);
+const STORE_PATTERNS = new Set(['dots', 'stripes', 'grid', 'sparkle', 'waves']);
+const STORE_BORDERS = new Set(['solid', 'double', 'dashed', 'dotted']);
 const STORE_FONTS = new Set(['bold', 'rounded', 'mono', 'serif']);
 
 function safeColor(value) {
@@ -38,7 +39,7 @@ export function applyStoreCosmetics(profile) {
     if (
       cls.startsWith('store-equipped-') || cls.startsWith('store-item-')
       || cls.startsWith('store-anim-') || cls.startsWith('store-pattern-')
-      || cls.startsWith('store-font-')
+      || cls.startsWith('store-border-') || cls.startsWith('store-font-')
     ) body.classList.remove(cls);
   }
   for (const name of STORE_VARS) body.style.removeProperty(name);
@@ -86,6 +87,8 @@ export function applyStoreCosmetics(profile) {
     if (STORE_ANIMATIONS.has(animation)) body.classList.add(`store-anim-${animation}`);
     const pattern = String(payload.pattern || '');
     if (STORE_PATTERNS.has(pattern)) body.classList.add(`store-pattern-${pattern}`);
+    const border = String(payload.border || '');
+    if (STORE_BORDERS.has(border)) body.classList.add(`store-border-${border}`);
     const font = String(payload.font || '');
     if (STORE_FONTS.has(font)) body.classList.add(`store-font-${font}`);
   }

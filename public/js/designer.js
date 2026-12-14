@@ -8,6 +8,7 @@ initI18n();
 initTheme();
 
 const DRAFT_KEY = 'hush:designer-draft-v1';
+const DRAFTS_KEY = 'hush:designer-drafts-v1';
 const EMOJI_CHOICES = [
   'smile', 'laugh', 'love', 'cool', 'wink', 'party', 'wave', 'ok',
   'thumbsup', 'pray', 'strong', 'victory_hand', 'sparkles', 'fire',
@@ -48,7 +49,21 @@ const els = {
   emojiCount: document.querySelector('#designer-emoji-count'),
   soundCount: document.querySelector('#designer-sound-count'),
   priceCoinsWrap: document.querySelector('#designer-price-coins-wrap'),
-  presets: document.querySelector('#designer-presets')
+  presets: document.querySelector('#designer-presets'),
+  draftName: document.querySelector('#designer-draft-name'),
+  draftSaveBtn: document.querySelector('#designer-draft-save'),
+  draftsList: document.querySelector('#designer-drafts'),
+  exportBtn: document.querySelector('#designer-export'),
+  importBtn: document.querySelector('#designer-import-btn'),
+  importFile: document.querySelector('#designer-import-file'),
+  editIdInput: document.querySelector('#designer-edit-id'),
+  editLoadBtn: document.querySelector('#designer-edit-load'),
+  updatePublishedBtn: document.querySelector('#designer-update-published'),
+  statsItems: document.querySelector('#designer-stats-items'),
+  statsSales: document.querySelector('#designer-stats-sales'),
+  statsGross: document.querySelector('#designer-stats-gross'),
+  statsCommission: document.querySelector('#designer-stats-commission'),
+  statsReload: document.querySelector('#designer-stats-reload')
 };
 
 const inputs = {
@@ -78,7 +93,7 @@ function defaultState() {
     grad1: '#111827', grad2: '#312e81', grad3: '#7c5cff', gradAngle: 135,
     nameColor: '#8b5cf6', nameSecondary: '#39c2d7',
     themeAccent: '#7c5cff', themeWash: '#ede9fe',
-    animation: 'shine', pattern: 'none', font: 'inherit',
+    animation: 'shine', pattern: 'none', border: 'none', font: 'inherit',
     emojiIds: ['sparkles', 'fire', 'crown'],
     soundIds: ['coin', 'success'],
     priceMode: 'free', priceCoins: 3,
@@ -89,6 +104,7 @@ function defaultState() {
 let state = defaultState();
 let wallet = null;
 let draftTimer = null;
+let editingItemId = '';
 
 function isAr() { return getLanguage() === 'ar'; }
 function pick(en, ar) { return isAr() ? ar : en; }
@@ -175,6 +191,9 @@ function animationClass(prefix) {
 function patternClass(prefix) {
   return state.pattern && state.pattern !== 'none' ? `${prefix}-pattern-${state.pattern}` : '';
 }
+function borderClass(prefix) {
+  return state.border && state.border !== 'none' ? `${prefix}-border-${state.border}` : '';
+}
 
 function renderPreview() {
   // Banner always previews the chosen gradient (the designer's canvas),
@@ -182,13 +201,14 @@ function renderPreview() {
   const gradient = `linear-gradient(${state.gradAngle}deg, ${state.grad1} 0%, ${state.grad2} 52%, ${state.grad3} 100%)`;
   if (els.banner) {
     els.banner.style.background = gradient;
-    els.banner.className = `store-preview-banner designer-banner ${patternClass('designer')} ${state.type === 'banner' ? animationClass('designer') : ''}`.trim();
+    els.banner.className = `store-preview-banner designer-banner ${patternClass('designer')} ${borderClass('designer')} ${state.type === 'banner' ? animationClass('designer') : ''}`.trim();
   }
   if (els.avatar) {
     els.avatar.style.outline = `3px solid ${state.color}`;
     els.avatar.style.outlineOffset = '3px';
     els.avatar.style.boxShadow = state.glow ? `0 0 0 6px ${hexToRgba(state.color, 0.45)}` : '';
-    els.avatar.className = `store-preview-avatar designer-avatar ${animationClass('designer')}`.trim();
+    els.avatar.style.outlineStyle = state.border && state.border !== 'none' ? state.border : '';
+    els.avatar.className = `store-preview-avatar designer-avatar ${animationClass('designer')} ${borderClass('designer')}`.trim();
     if (els.avatarInitials) els.avatarInitials.textContent = initials(previewName());
   }
   if (els.previewName) {
@@ -199,7 +219,7 @@ function renderPreview() {
       : '';
     els.previewName.style.webkitBackgroundClip = state.type === 'name-color' && state.animation === 'shine' ? 'text' : '';
     els.previewName.style.webkitTextFillColor = state.type === 'name-color' && state.animation === 'shine' ? 'transparent' : '';
-    els.previewName.className = `store-preview-name designer-name font-${state.font} ${state.type === 'name-color' ? animationClass('designer') : ''}`.trim();
+    els.previewName.className = `store-preview-name designer-name font-${state.font} ${borderClass('designer')} ${state.type === 'name-color' ? animationClass('designer') : ''}`.trim();
   }
   if (els.previewCopy) {
     els.previewCopy.style.background = state.type === 'theme' ? state.themeWash : '';
@@ -261,6 +281,7 @@ function buildPayload() {
   const shared = {};
   if (state.animation && state.animation !== 'none') shared.animation = state.animation;
   if (state.pattern && state.pattern !== 'none') shared.pattern = state.pattern;
+  if (state.border && state.border !== 'none') shared.border = state.border;
   switch (state.type) {
     case 'avatar-frame':
       return {
@@ -279,7 +300,8 @@ function buildPayload() {
         color: state.nameColor,
         secondary: state.nameSecondary,
         ...(state.font !== 'inherit' ? { font: state.font } : {}),
-        ...(state.animation && state.animation !== 'none' ? { animation: state.animation } : {})
+        ...(state.animation && state.animation !== 'none' ? { animation: state.animation } : {}),
+        ...(state.border && state.border !== 'none' ? { border: state.border } : {})
       };
     case 'theme':
       return { accent: state.themeAccent, wash: state.themeWash, ...shared };
@@ -312,6 +334,7 @@ function syncStateFromInputs() {
   state.priceCoins = Math.min(999, Math.max(1, Math.trunc(Number(inputs.priceCoins?.value) || 1)));
   state.animation = segValue('designer-animation') || 'none';
   state.pattern = segValue('designer-pattern') || 'none';
+  state.border = segValue('designer-border') || 'none';
   state.font = segValue('designer-font') || 'inherit';
   state.priceMode = segValue('designer-price-mode') || 'free';
 }
@@ -336,6 +359,7 @@ function syncInputsFromState() {
   if (inputs.priceCoins) inputs.priceCoins.value = String(state.priceCoins);
   setSegValue('designer-animation', state.animation);
   setSegValue('designer-pattern', state.pattern);
+  setSegValue('designer-border', state.border || 'none');
   setSegValue('designer-font', state.font);
   setSegValue('designer-price-mode', state.priceMode);
   syncPickers();
@@ -364,6 +388,256 @@ function refresh() {
   saveDraft();
 }
 
+/* v15.10: full-design templates (one click = type + every layer set). */
+const TEMPLATES = {
+  frame: () => ({
+    type: 'avatar-frame', color: '#7c5cff', accent: '#39c2d7', glow: true,
+    animation: 'bounce', pattern: 'waves', border: 'double', font: 'inherit'
+  }),
+  banner: () => ({
+    type: 'banner', grad1: '#f59e0b', grad2: '#ff7a59', grad3: '#7c2d12', gradAngle: 135,
+    animation: 'float', pattern: 'waves', border: 'dashed'
+  }),
+  name: () => ({
+    type: 'name-color', nameColor: '#8b5cf6', nameSecondary: '#39c2d7',
+    animation: 'shine', pattern: 'none', border: 'dotted', font: 'bold'
+  }),
+  theme: () => ({
+    type: 'theme', themeAccent: '#0284c7', themeWash: '#e0f2fe',
+    animation: 'pulse', pattern: 'dots', border: 'solid'
+  }),
+  emoji: () => ({
+    type: 'emoji-pack', emojiIds: ['sparkles', 'fire', 'crown', 'gem', 'star', 'rocket']
+  }),
+  sound: () => ({
+    type: 'sound-pack', soundIds: ['coin', 'success', 'chime', 'sparkle', 'levelup']
+  })
+};
+
+function applyTemplate(key) {
+  const make = TEMPLATES[String(key || '')];
+  if (!make) return;
+  state = { ...state, ...make() };
+  editingItemId = '';
+  if (els.updatePublishedBtn) els.updatePublishedBtn.disabled = true;
+  syncInputsFromState();
+  applyVisibility();
+  renderPreview();
+  saveDraft();
+  setStatus(pick('Template applied — make it yours, then publish.', 'تم تطبيق القالب — عدّله على ذوقك ثم انشر.'));
+}
+for (const button of document.querySelectorAll('.designer-template-btn')) {
+  button.addEventListener('click', () => applyTemplate(button.dataset.template));
+}
+
+/* v15.10: multiple named drafts (plus the legacy autosave). */
+function readDrafts() {
+  try {
+    const parsed = JSON.parse(localStorage.getItem(DRAFTS_KEY) || '[]');
+    return Array.isArray(parsed) ? parsed.filter((d) => d && typeof d === 'object' && d.state) : [];
+  } catch { return []; }
+}
+function writeDrafts(drafts) {
+  try { localStorage.setItem(DRAFTS_KEY, JSON.stringify(drafts.slice(0, 24))); } catch { /* ignore */ }
+}
+function renderDraftList() {
+  if (!els.draftsList) return;
+  const drafts = readDrafts();
+  els.draftsList.replaceChildren();
+  for (const draft of drafts) {
+    const row = document.createElement('div');
+    row.className = 'designer-draft-row-item';
+    const name = document.createElement('span');
+    name.className = 'designer-draft-item-name';
+    name.textContent = String(draft.name || 'Draft');
+    const load = document.createElement('button');
+    load.type = 'button';
+    load.className = 'btn btn-quiet btn-sm';
+    load.textContent = t('designer.loadDraft');
+    load.addEventListener('click', () => {
+      state = { ...defaultState(), ...structuredClone(draft.state) };
+      editingItemId = '';
+      if (els.updatePublishedBtn) els.updatePublishedBtn.disabled = true;
+      syncInputsFromState();
+      applyVisibility();
+      renderPreview();
+      saveDraft();
+      setStatus(`${t('designer.loadDraft')}: ${name.textContent}`);
+    });
+    const del = document.createElement('button');
+    del.type = 'button';
+    del.className = 'btn btn-quiet btn-sm';
+    del.textContent = t('designer.deleteDraft');
+    del.addEventListener('click', () => {
+      writeDrafts(readDrafts().filter((d) => d.name !== draft.name));
+      renderDraftList();
+    });
+    row.append(name, load, del);
+    els.draftsList.append(row);
+  }
+}
+els.draftSaveBtn?.addEventListener('click', () => {
+  syncStateFromInputs();
+  const fallback = state.id || state.nameEn || `draft-${Date.now().toString(36).slice(-4)}`;
+  const name = String(els.draftName?.value || '').trim().slice(0, 48) || fallback;
+  const drafts = readDrafts().filter((d) => d.name !== name);
+  drafts.unshift({ name, savedAt: Date.now(), state: structuredClone(state) });
+  writeDrafts(drafts);
+  renderDraftList();
+  setStatus(`${t('designer.saveDraft')}: ${name}`);
+});
+
+/* v15.10: export / import a design as a JSON file. */
+function stateToDesignBody() {
+  const priceCoins = state.priceMode === 'coins' ? state.priceCoins : 0;
+  return {
+    id: slugify(state.id) || slugify(state.nameEn) || 'my-design',
+    type: state.type,
+    nameEn: state.nameEn || previewName(),
+    nameAr: state.nameAr || state.nameEn,
+    descriptionEn: state.descEn,
+    descriptionAr: state.descAr,
+    price: priceCoins > 0 ? 'coins' : 'free',
+    priceCoins,
+    payload: buildPayload()
+  };
+}
+els.exportBtn?.addEventListener('click', () => {
+  syncStateFromInputs();
+  const design = stateToDesignBody();
+  const file = {
+    app: 'hush-designer', version: 1, exportedAt: new Date().toISOString(),
+    design, state: structuredClone(state)
+  };
+  const blob = new Blob([JSON.stringify(file, null, 2)], { type: 'application/json' });
+  const url = URL.createObjectURL(blob);
+  const link = document.createElement('a');
+  link.href = url;
+  link.download = `hush-designer-${design.id}.json`;
+  document.body.append(link);
+  link.click();
+  link.remove();
+  setTimeout(() => URL.revokeObjectURL(url), 1000);
+  setStatus(t('designer.exported'));
+});
+els.importBtn?.addEventListener('click', () => els.importFile?.click());
+els.importFile?.addEventListener('change', async () => {
+  const file = els.importFile.files?.[0];
+  if (!file) return;
+  try {
+    const parsed = JSON.parse(await file.text());
+    const sourceState = parsed?.state && typeof parsed.state === 'object'
+      ? parsed.state
+      : (parsed?.design?.state && typeof parsed.design.state === 'object' ? parsed.design.state : null);
+    if (sourceState) {
+      state = { ...defaultState(), ...sourceState };
+    } else {
+      const design = parsed?.design && typeof parsed.design === 'object' ? parsed.design : parsed;
+      if (!design || typeof design !== 'object' || !design.type) throw new Error('bad-import');
+      state = stateFromPublishedItem(design);
+    }
+    if (!state || typeof state !== 'object' || !state.type) throw new Error('bad-import');
+    editingItemId = '';
+    if (els.updatePublishedBtn) els.updatePublishedBtn.disabled = true;
+    syncInputsFromState();
+    applyVisibility();
+    renderPreview();
+    saveDraft();
+    setStatus(pick('Design imported.', 'تم استيراد التصميم.'));
+  } catch {
+    setStatus(t('designer.importFailed'));
+  } finally {
+    if (els.importFile) els.importFile.value = '';
+  }
+});
+
+/* v15.10: designer sales statistics. */
+async function loadStats() {
+  try {
+    const data = await requestJson(`/api/store/${encodeURIComponent(getDeviceId())}/designer/stats`);
+    const stats = data.stats || {};
+    if (els.statsItems) els.statsItems.textContent = String(stats.itemCount ?? 0);
+    if (els.statsSales) els.statsSales.textContent = String(stats.totalSales ?? 0);
+    if (els.statsGross) els.statsGross.textContent = String(stats.grossCoins ?? 0);
+    if (els.statsCommission) els.statsCommission.textContent = String(stats.commissionCoins ?? 0);
+    if (stats.wallet) { wallet = stats.wallet; publishBalance(wallet.balance); }
+  } catch { /* stats chip keeps its last values */ }
+}
+els.statsReload?.addEventListener('click', loadStats);
+
+/* v15.10: edit a design you published (price, names, descriptions, layers). */
+function stateFromPublishedItem(item) {
+  const payload = item.payload && typeof item.payload === 'object' ? item.payload : {};
+  const next = defaultState();
+  next.type = String(item.type || 'avatar-frame');
+  next.id = String(item.id || '');
+  next.nameEn = String(item.nameEn || '');
+  next.nameAr = String(item.nameAr || '');
+  next.descEn = String(item.descriptionEn || '');
+  next.descAr = String(item.descriptionAr || '');
+  next.priceMode = item.price === 'coins' && Number(item.priceCoins) > 0 ? 'coins' : 'free';
+  next.priceCoins = Math.max(1, Math.trunc(Number(item.priceCoins) || 3));
+  if (payload.color) next.color = payload.color;
+  if (payload.accent) next.accent = payload.accent;
+  next.glow = Boolean(payload.glow);
+  const hexes = String(payload.background || '').match(/#[0-9a-f]{6}/gi) || [];
+  if (hexes.length >= 3) [next.grad1, next.grad2, next.grad3] = hexes.slice(0, 3);
+  const angle = /linear-gradient\((\d+)deg/.exec(String(payload.background || ''));
+  if (angle) next.gradAngle = Number(angle[1]);
+  if (payload.color && next.type === 'name-color') next.nameColor = payload.color;
+  if (payload.secondary) next.nameSecondary = payload.secondary;
+  if (payload.accent && next.type === 'theme') next.themeAccent = payload.accent;
+  if (payload.wash) next.themeWash = payload.wash;
+  if (payload.animation) next.animation = payload.animation;
+  if (payload.pattern) next.pattern = payload.pattern;
+  if (payload.border) next.border = payload.border;
+  if (payload.font) next.font = payload.font;
+  if (Array.isArray(payload.emojiIds)) next.emojiIds = [...payload.emojiIds];
+  if (Array.isArray(payload.soundIds)) next.soundIds = [...payload.soundIds];
+  return next;
+}
+els.editLoadBtn?.addEventListener('click', async () => {
+  const id = String(els.editIdInput?.value || '').trim();
+  if (!id) { setStatus(t('designer.notFoundEdit')); return; }
+  try {
+    const data = await requestJson('/api/store/catalog');
+    const item = (Array.isArray(data.items) ? data.items : []).find((entry) => entry.id === id);
+    if (!item || item.designerDeviceId !== getDeviceId()) {
+      setStatus(t('designer.notFoundEdit'));
+      return;
+    }
+    state = stateFromPublishedItem(item);
+    editingItemId = item.id;
+    if (els.updatePublishedBtn) els.updatePublishedBtn.disabled = false;
+    syncInputsFromState();
+    applyVisibility();
+    renderPreview();
+    setStatus(pick('Loaded for editing — change anything, then save.', 'تم التحميل للتحرير — عدّل أي شيء ثم احفظ.'));
+  } catch {
+    setStatus(t('designer.notFoundEdit'));
+  }
+});
+els.updatePublishedBtn?.addEventListener('click', async () => {
+  if (!editingItemId) return;
+  syncStateFromInputs();
+  const body = { ...stateToDesignBody(), id: editingItemId, itemId: editingItemId };
+  els.updatePublishedBtn.disabled = true;
+  try {
+    const data = await requestJson(`/api/store/${encodeURIComponent(getDeviceId())}/designer/update`, {
+      method: 'POST',
+      body: JSON.stringify(body)
+    });
+    if (data.wallet) { wallet = data.wallet; publishBalance(wallet.balance); }
+    if (data.profile) applyStoreCosmetics(data.profile);
+    setStatus(t('designer.updated'));
+    loadStats();
+  } catch {
+    setStatus(t('designer.editFailed'));
+  } finally {
+    els.updatePublishedBtn.disabled = false;
+  }
+});
+
 function applyPreset(preset) {
   state.color = preset.color;
   state.accent = preset.accent;
@@ -379,10 +653,12 @@ function applyPreset(preset) {
 function randomize() {
   const preset = PRESETS[Math.floor(Math.random() * PRESETS.length)];
   applyPreset(preset);
-  const animations = ['pulse', 'shine', 'spin', 'float', 'none'];
-  const patterns = ['dots', 'stripes', 'grid', 'sparkle', 'none'];
+  const animations = ['pulse', 'shine', 'spin', 'float', 'bounce', 'none'];
+  const patterns = ['dots', 'stripes', 'grid', 'sparkle', 'waves', 'none'];
+  const borders = ['none', 'solid', 'double', 'dashed', 'dotted'];
   state.animation = animations[Math.floor(Math.random() * animations.length)];
   state.pattern = patterns[Math.floor(Math.random() * patterns.length)];
+  state.border = borders[Math.floor(Math.random() * borders.length)];
   state.gradAngle = [45, 90, 135, 180, 225][Math.floor(Math.random() * 5)];
   syncInputsFromState();
   refresh();
@@ -493,6 +769,7 @@ async function publish() {
     if (wallet) publishBalance(wallet.balance);
     if (data.profile) applyStoreCosmetics(data.profile);
     setStatus(`${t('designer.published')} ${pick('Open it in the Store:', 'افتحه في المتجر:')} /store`);
+    loadStats();
     if (els.publishBtn) els.publishBtn.textContent = pick('Published', 'تم النشر');
     setTimeout(() => { if (els.publishBtn) els.publishBtn.textContent = pick('Publish to the Store', 'انشر في المتجر'); }, 2600);
   } catch (error) {
@@ -537,6 +814,7 @@ for (const button of document.querySelectorAll('.designer-type-btn')) {
 
 wireSegmented('designer-animation', (value) => { state.animation = value; });
 wireSegmented('designer-pattern', (value) => { state.pattern = value; });
+wireSegmented('designer-border', (value) => { state.border = value; });
 wireSegmented('designer-font', (value) => { state.font = value; });
 wireSegmented('designer-price-mode', (value) => { state.priceMode = value; });
 
@@ -586,6 +864,7 @@ document.querySelector('[data-designer-store-link]')?.addEventListener('click', 
 onLanguageChange(() => {
   document.title = t('meta.designerTitle');
   renderPreview();
+  renderDraftList();
 });
 
 window.addEventListener('hush:coins-changed', (event) => {
@@ -598,4 +877,6 @@ buildPickers();
 syncInputsFromState();
 applyVisibility();
 renderPreview();
+renderDraftList();
 loadWallet();
+loadStats();

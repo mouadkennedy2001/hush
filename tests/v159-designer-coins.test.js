@@ -143,7 +143,8 @@ test('v15.9 local wallet: ad coins capped daily, achievements once, publish earn
     buyerProfile = await store.claim(BUYER, 'neon-orbit-frame');
     assert.ok(buyerProfile.ownedItemIds.includes('neon-orbit-frame'));
     const after = await store.getWallet(BUYER);
-    assert.equal(after.balance, buyerWallet.balance - 3, 'price deducted once');
+    // v15.10: the purchase also grants the one-time first-purchase +1.
+    assert.equal(after.balance, buyerWallet.balance - 3 + 1, 'price deducted once (+ first-purchase)');
     // Re-claiming an owned coin item is free (no double charge).
     await store.claim(BUYER, 'neon-orbit-frame');
     assert.equal((await store.getWallet(BUYER)).balance, after.balance);
@@ -157,9 +158,12 @@ test('v15.9 local wallet: ad coins capped daily, achievements once, publish earn
   }
 
   // Persistence: wallet + ownership + sales survive a reopen.
+  // v15.10: if the buyer bought above, the designer also earned the 80%
+  // commission + first-sale bonus, so the balance is at least the +2
+  // first-publish coins rather than exactly 2.
   const reopened = new LocalHushStoreStore({ dataDir: dir, log: { warn() {} } });
   await reopened.init();
-  assert.equal((await reopened.getWallet(DESIGNER)).balance, 2);
+  assert.ok((await reopened.getWallet(DESIGNER)).balance >= 2);
   assert.ok((await reopened.getUser(DESIGNER)).ownedItemIds.includes('neon-orbit-frame'));
 
   // Free seed items never touch the wallet.
@@ -263,7 +267,8 @@ test('v15.9 Supabase store: publish, wallet, ad cap, purchase + sales_count', as
   const profile = await store.claim(BUYER, 'neon-orbit-frame');
   assert.ok(profile.ownedItemIds.includes('neon-orbit-frame'));
   wallet = await store.getWallet(BUYER);
-  assert.equal(wallet.balance, 0, '1 ad + 1 + 1 achievement − 3 price');
+  // v15.10: the purchase also grants the one-time first-purchase +1.
+  assert.equal(wallet.balance, 1, '1 ad + 1 + 1 achievement − 3 price + 1 first-purchase');
   assert.equal(client.tables.hush_store_items.find((i) => i.id === 'neon-orbit-frame').sales_count, 1);
   assert.ok(client.tables.hush_store_coin_events.some((e) => e.reason === 'purchase' && e.delta === -3));
   assert.ok(client.tables.hush_store_coin_events.some((e) => e.reason === 'ad' && e.delta === 1));
@@ -423,13 +428,13 @@ test('v15.9 responsive layer, migration and version pins', async () => {
   assert.doesNotMatch(sql, /create policy/i, 'no permissive policies');
 
   const pkg = await readJson('package.json');
-  assert.equal(pkg.version, '15.9.0');
+  assert.equal(pkg.version, '15.10.0');
   const changelog = await readJson('public/changelog.json');
-  assert.equal(changelog.version, '15.9.0');
-  assert.match(changelog.entries[0].titleEn, /^v15\.9:/);
+  assert.equal(changelog.version, '15.10.0');
+  assert.match(changelog.entries[0].titleEn, /^v15\.10:/);
   const libs = await readJson('public/libraries-changelog.json');
-  assert.equal(libs.version, 'libraries-3.9.0');
+  assert.equal(libs.version, 'libraries-3.10.0');
   assert.equal(libs.entries[0].library, 'designer');
   const conf = await readJson('desktop/src-tauri/tauri.conf.json');
-  assert.equal(conf.version, '15.9.0');
+  assert.equal(conf.version, '15.10.0');
 });

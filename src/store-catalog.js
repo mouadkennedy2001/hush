@@ -255,11 +255,15 @@ const HEX_RE = /^#[0-9a-f]{6}(?:[0-9a-f]{2})?$/i;
 const GLOW_RE = /^rgba\(\s*\d{1,3}\s*,\s*\d{1,3}\s*,\s*\d{1,3}\s*,\s*(?:0|1|0?\.\d+)\s*\)$/i;
 const GRADIENT_RE = /^(?:linear|radial)-gradient\([#a-z0-9\s.,%()-]+\)$/i;
 // v15.9 designer vocabularies — anything outside these lists is dropped.
-export const STORE_ANIMATIONS = Object.freeze(['none', 'pulse', 'shine', 'spin', 'float']);
-export const STORE_PATTERNS = Object.freeze(['none', 'dots', 'stripes', 'grid', 'sparkle']);
+// v15.10 deepens the layers: bounce/waves motion+pattern and an explicit
+// border style can now combine with color/accent/glow/gradient/font.
+export const STORE_ANIMATIONS = Object.freeze(['none', 'pulse', 'shine', 'spin', 'float', 'bounce']);
+export const STORE_PATTERNS = Object.freeze(['none', 'dots', 'stripes', 'grid', 'sparkle', 'waves']);
+export const STORE_BORDERS = Object.freeze(['none', 'solid', 'double', 'dashed', 'dotted']);
 export const STORE_FONTS = Object.freeze(['inherit', 'bold', 'rounded', 'mono', 'serif']);
 const STORE_ANIMATION_SET = new Set(STORE_ANIMATIONS);
 const STORE_PATTERN_SET = new Set(STORE_PATTERNS);
+const STORE_BORDER_SET = new Set(STORE_BORDERS);
 const STORE_FONT_SET = new Set(STORE_FONTS);
 
 function cleanPayload(type, payload) {
@@ -293,6 +297,7 @@ function cleanPayload(type, payload) {
   if (typeof source.secondary === 'string' && HEX_RE.test(source.secondary.trim())) clean.secondary = source.secondary.trim();
   if (STORE_ANIMATION_SET.has(String(source.animation || ''))) clean.animation = String(source.animation);
   if (STORE_PATTERN_SET.has(String(source.pattern || ''))) clean.pattern = String(source.pattern);
+  if (STORE_BORDER_SET.has(String(source.border || ''))) clean.border = String(source.border);
   if (STORE_FONT_SET.has(String(source.font || ''))) clean.font = String(source.font);
   return clean;
 }

@@ -41,10 +41,17 @@ test('v15.7 libraries log labels every library correctly and has a deps tab', as
   assert.match(js, /\{ id: 'deps', label:/, 'Dependencies filter tab exists');
 
   const data = await readJson('public/libraries-changelog.json');
-  assert.equal(data.version, 'libraries-3.9.0');
-  assert.equal(data.entries[2].library, 'deps', 'deps update sits below the v15.8 store and v15.9 designer entries');
-  assert.ok(data.entries[0].ts > data.entries[1].ts && data.entries[1].ts > data.entries[2].ts, 'entries remain newest-first');
-  assert.match(data.entries[2].pointsEn.join(' '), /dotenv 16\.6\.1 to 18\.0\.10/, 'entry documents the dotenv major jump');
+  assert.equal(data.version, 'libraries-3.10.0');
+  // v15.10 inserted designer 1.1.0 on top, so deps now sits at index 3
+  // (below designer 1.1.0, designer 1.0.0 and the v15.8 store entry).
+  assert.equal(data.entries[3].library, 'deps', 'deps update sits below the newer store/designer entries');
+  assert.ok(
+    data.entries[0].ts > data.entries[1].ts
+      && data.entries[1].ts > data.entries[2].ts
+      && data.entries[2].ts > data.entries[3].ts,
+    'entries remain newest-first'
+  );
+  assert.match(data.entries[3].pointsEn.join(' '), /dotenv 16\.6\.1 to 18\.0\.10/, 'entry documents the dotenv major jump');
 });
 
 /* ---------------- Responsive deep fixes ---------------- */
@@ -79,17 +86,17 @@ test('v15.7 404 viewport matches the other pages', async () => {
 
 /* ---------------- Version ---------------- */
 
-test('v15.7 version is 15.9.0 in package, constants, changelog and desktop config', async () => {
+test('v15.7 version is 15.10.0 in package, constants, changelog and desktop config', async () => {
   const pkg = await readJson('package.json');
-  assert.equal(pkg.version, '15.9.0');
+  assert.equal(pkg.version, '15.10.0');
   const constants = await read('src/constants.js');
-  assert.match(constants, /HUSH_VERSION = '15\.9\.0'/);
+  assert.match(constants, /HUSH_VERSION = '15\.10\.0'/);
   const changelog = await readJson('public/changelog.json');
-  assert.equal(changelog.version, '15.9.0');
-  assert.match(changelog.entries[0].titleEn, /^v15\.9:/, 'newest entry on top');
+  assert.equal(changelog.version, '15.10.0');
+  assert.match(changelog.entries[0].titleEn, /^v15\.10:/, 'newest entry on top');
   assert.ok(changelog.entries.some((e) => /^v15\.7:/.test(e.titleEn)), 'v15.7 entry retained below');
   const cargo = await read('desktop/src-tauri/Cargo.toml');
-  assert.match(cargo, /version = "15\.9\.0"/);
+  assert.match(cargo, /version = "15\.10\.0"/);
   const conf = await readJson('desktop/src-tauri/tauri.conf.json');
-  assert.equal(conf.version, '15.9.0');
+  assert.equal(conf.version, '15.10.0');
 });
