@@ -46,6 +46,64 @@ function errorText(error) {
   return String(error.message || error);
 }
 
+// The recurring "install command" failure (v15.12 root-cause fix): shells
+// installed BEFORE the one-shot `install_update` command existed answer
+// with "command not found / not allowed by ACL", and a remote (https)
+// origin sometimes exposes the IPC bridge a beat late. So we (1) wait
+// briefly for the bridge, (2) try the one-shot command, (3) fall back to
+// the LEGACY three-step chain those old shells DO understand
+// (check_for_update -> download_update -> launch_installer), and only
+// then (4) open the installer URL directly. Every step shows the real
+// reason, translated once into a human sentence instead of a raw
+// Tauri ACL string.
+async function waitForInvoke(timeoutMs = 3000) {
+  const started = Date.now();
+  for (;;) {
+    const invoke = tauriInvoke();
+    if (invoke) return invoke;
+    if (Date.now() - started >= timeoutMs) return null;
+    // eslint-disable-next-line no-await-in-loop
+    await new Promise((resolve) => setTimeout(resolve, 100));
+  }
+}
+
+function friendlyError(error) {
+  const raw = errorText(error);
+  if (/not allowed by acl|not found|unknown command|command .* does not exist|no such command/i.test(raw)) {
+    return pick(
+      'This installed app version does not support automatic install — opening the installer download instead.',
+      'نسخة التطبيق المثبتة لا تدعم التثبيت التلقائي — سنفتح تنزيل المثبت بدلًا من ذلك.'
+    );
+  }
+  if (/no newer|not available|already/i.test(raw)) {
+    return pick(
+      'No newer version is available right now — opening the latest download page.',
+      'لا يوجد إصدار أحدث الآن — سنفتح صفحة أحدث تنزيل.'
+    );
+  }
+  return raw;
+}
+
+async function tryLegacyChain(invoke, info) {
+  const fresh = await invoke('check_for_update').catch(() => null);
+  const target = fresh && fresh.assetUrl ? fresh : info;
+  if (!target || !target.assetUrl) throw new Error('update-info-unavailable');
+  const path = await invoke('download_update', { url: target.assetUrl, name: target.assetName || 'Hush-setup.exe' });
+  await invoke('launch_installer', { path: String(path) });
+  return target.version || info?.version || '';
+}
+
+async function tryOpenInstallerUrl(invoke, url) {
+  if (invoke && /^https:\/\//i.test(url)) {
+    try {
+      await invoke('open_installer_url', { url });
+      return true;
+    } catch { /* fall through to the browser */ }
+  }
+  window.open(url, '_blank', 'noopener');
+  return false;
+}
+
 function el(tagName, className, text) {
   const node = document.createElement(tagName);
   if (className) node.className = className;
@@ -68,49 +126,44 @@ function rememberDismissed(version) {
 }
 
 async function runUpdate(info, statusEl, updateButton) {
-  const invoke = tauriInvoke();
   updateButton.disabled = true;
   statusEl.hidden = false;
   statusEl.textContent = pick(
     'Downloading and installing the update… Hush will restart.',
     'جارٍ تنزيل التحديث وتثبيته… سيُعاد تشغيل Hush.'
   );
-  const openDirect = () => {
-    const url = info && info.assetUrl ? String(info.assetUrl) : RELEASES_URL;
-    window.open(url, '_blank', 'noopener');
-  };
-  if (!invoke) {
-    statusEl.textContent = pick(
-      'Automatic install is unavailable in this window — opening the download directly.',
-      'التثبيت التلقائي غير متاح في هذه النافذة — سنفتح التنزيل مباشرة.'
-    );
-    openDirect();
-    updateButton.disabled = false;
-    return;
-  }
-  // v15.9: one Rust command does check + download + launch. One retry,
-  // then fall back to the direct asset link with the real error shown.
-  let lastError = null;
-  for (let attempt = 0; attempt < 2; attempt += 1) {
+  const directUrl = info && info.assetUrl ? String(info.assetUrl) : RELEASES_URL;
+  const invoke = await waitForInvoke();
+
+  if (invoke) {
+    // Strategy 1 (v15.9+ shells): one-shot install inside Rust.
     try {
-      // eslint-disable-next-line no-await-in-loop
       await invoke('install_update');
       statusEl.textContent = pick('Installing… Hush will restart.', 'جارٍ التثبيت… سيُعاد تشغيل Hush.');
       return;
-    } catch (error) {
-      lastError = error;
-      if (attempt === 0) {
-        statusEl.textContent = pick('Retrying the update…', 'جارٍ إعادة محاولة التحديث…');
-        // eslint-disable-next-line no-await-in-loop
-        await new Promise((resolve) => setTimeout(resolve, 800));
-      }
+    } catch (firstError) {
+      statusEl.textContent = `${friendlyError(firstError)} ${pick('Trying the compatible install path…', 'جارٍ تجربة مسار تثبيت متوافق…')}`;
     }
+    // Strategy 2 (older shells without install_update): legacy chain.
+    try {
+      await tryLegacyChain(invoke, info);
+      statusEl.textContent = pick('Installing… Hush will restart.', 'جارٍ التثبيت… سيُعاد تشغيل Hush.');
+      return;
+    } catch (legacyError) {
+      statusEl.textContent = `${friendlyError(legacyError)} ${pick('Opening the installer download — run it to finish.', 'سنفتح تنزيل المثبت — شغّله لإكمال التحديث.')}`;
+    }
+    // Strategy 3: ask Rust to open the asset URL in the system browser.
+    await tryOpenInstallerUrl(invoke, directUrl);
+    updateButton.disabled = false;
+    return;
   }
+
+  // No bridge at all in this window: still never dead-end.
   statusEl.textContent = pick(
-    `Automatic install failed (${errorText(lastError)}). Opening the download directly — run the installer to finish.`,
-    `تعذّر التثبيت التلقائي (${errorText(lastError)}). سنفتح التنزيل مباشرة — شغّل المثبت لإكمال التحديث.`
+    'Automatic install is unavailable in this window — opening the download directly.',
+    'التثبيت التلقائي غير متاح في هذه النافذة — سنفتح التنزيل مباشرة.'
   );
-  openDirect();
+  window.open(directUrl, '_blank', 'noopener');
   updateButton.disabled = false;
 }
 
@@ -167,20 +220,29 @@ let listening = false;
 export function initAppUpdate() {
   if (typeof window === 'undefined' || !document.body) return;
   if (!inDesktopApp()) return;
-  const tauri = window.__TAURI__;
-  if (!tauri || !tauri.event || typeof tauri.event.listen !== 'function') return;
 
-  if (!listening) {
-    listening = true;
-    tauri.event.listen('hush:update-available', (event) => {
-      showUpdateBanner(event && event.payload ? event.payload : {});
-    }).catch(() => { /* event bridge unavailable */ });
-  }
-
-  const invoke = tauriInvoke();
-  if (invoke) {
-    invoke('check_for_update')
-      .then((info) => { if (info) showUpdateBanner(info); })
-      .catch(() => { /* Rust will emit the event when a check completes */ });
-  }
+  const attach = async () => {
+    // Remote (https) pages sometimes expose the bridge a beat late —
+    // poll briefly instead of giving up on the very first frame.
+    const started = Date.now();
+    let tauri = window.__TAURI__;
+    while ((!tauri || !tauri.event || typeof tauri.event.listen !== 'function') && Date.now() - started < 5000) {
+      // eslint-disable-next-line no-await-in-loop
+      await new Promise((resolve) => setTimeout(resolve, 150));
+      tauri = window.__TAURI__;
+    }
+    if (tauri?.event && typeof tauri.event.listen === 'function' && !listening) {
+      listening = true;
+      tauri.event.listen('hush:update-available', (event) => {
+        showUpdateBanner(event && event.payload ? event.payload : {});
+      }).catch(() => { /* event bridge unavailable */ });
+    }
+    const invoke = await waitForInvoke(1500);
+    if (invoke) {
+      invoke('check_for_update')
+        .then((info) => { if (info) showUpdateBanner(info); })
+        .catch(() => { /* Rust will emit the event when a check completes */ });
+    }
+  };
+  attach();
 }

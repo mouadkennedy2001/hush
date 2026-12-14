@@ -4,7 +4,14 @@
   "description": "Hush desktop shell: main window, deep-link handling, and event listening (also on the remote Hush server pages the window navigates to).",
   "windows": ["main"],
   "remote": {
-    "urls": ["http://*/*", "https://*/*"]
+    "urls": [
+      "http://*/*",
+      "https://*/*",
+      "https://hush-u0w6.onrender.com/*",
+      "https://hush-five-chi.vercel.app/*",
+      "http://localhost:*/*",
+      "http://127.0.0.1:*/*"
+    ]
   },
   "permissions": [
     "core:default",

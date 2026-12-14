@@ -80,9 +80,12 @@ test('v15.11 More label is translated and responsive has its own libraries entry
   assert.match(log, /\{ id: 'responsive', label:/, 'responsive filter tab');
 
   const libs = await readJson('public/libraries-changelog.json');
-  assert.equal(libs.version, 'libraries-3.11.0');
-  assert.equal(libs.entries[0].library, 'responsive');
-  assert.equal(libs.entries[0].version, '1.1.0');
+  assert.equal(libs.version, 'libraries-3.12.0');
+  // v15.12 put the accounts entry on top; responsive 1.1.0 stays below.
+  const responsiveEntry = libs.entries.find((e) => e.library === 'responsive');
+  assert.ok(responsiveEntry, 'responsive entry retained');
+  assert.equal(responsiveEntry.version, '1.1.0');
+  assert.equal(responsiveEntry.pointsEn.length, responsiveEntry.pointsAr.length);
   assert.equal(libs.entries[0].pointsEn.length, libs.entries[0].pointsAr.length);
 });
 
@@ -127,21 +130,21 @@ test('v15.11 HTTP: landing ships the More button and nav-more.js serves', async 
 
 /* ---------------- Version pins ---------------- */
 
-test('v15.11 version pins roll forward to 15.11.0 everywhere', async () => {
+test('v15.11 version pins roll forward to 15.12.0 everywhere', async () => {
   const pkg = await readJson('package.json');
-  assert.equal(pkg.version, '15.11.0');
+  assert.equal(pkg.version, '15.12.0');
   const constants = await read('src/constants.js');
-  assert.match(constants, /HUSH_VERSION = '15\.11\.0'/);
+  assert.match(constants, /HUSH_VERSION = '15\.12\.0'/);
   const changelog = await readJson('public/changelog.json');
-  assert.equal(changelog.version, '15.11.0');
-  assert.match(changelog.entries[0].titleEn, /^v15\.11:/, 'v15.11 entry on top');
+  assert.equal(changelog.version, '15.12.0');
+  assert.match(changelog.entries[0].titleEn, /^v15\.12:/, 'v15.12 entry on top');
   assert.equal(changelog.entries[0].pointsEn.length, changelog.entries[0].pointsAr.length);
   assert.ok(
     changelog.entries.some((e) => /^v15\.10:/.test(e.titleEn)),
     'v15.10 entry retained below'
   );
   const cargo = await read('desktop/src-tauri/Cargo.toml');
-  assert.match(cargo, /version = "15\.11\.0"/);
+  assert.match(cargo, /version = "15\.12\.0"/);
   const conf = await readJson('desktop/src-tauri/tauri.conf.json');
-  assert.equal(conf.version, '15.11.0');
+  assert.equal(conf.version, '15.12.0');
 });

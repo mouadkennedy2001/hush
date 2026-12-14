@@ -1,7 +1,32 @@
 {
-  "version": "libraries-3.11.0",
+  "version": "libraries-3.12.0",
   "updated": "2026-12-14",
   "entries": [
+    {
+      "date": "2026-12-14",
+      "ts": 1797870000000,
+      "library": "accounts",
+      "version": "1.0.0",
+      "kind": "feature",
+      "titleEn": "accounts 1.0.0 — Supabase-backed email accounts with per-device revocable sessions, ECDH device identity keys, epoch-scoped wrapped room keys with rotation, smart room admission/media budgets, anonymized allowlisted metrics, self-hosted coturn TURN, and the rebuilt always-fallbacks desktop updater",
+      "titleAr": "accounts 1.0.0 — حسابات بريد مدعومة بـ Supabase مع جلسات لكل جهاز قابلة للإلغاء، ومفاتيح هوية ECDH لكل جهاز، ومفاتيح غرف مغلفة بأجيال مع تدوير، وقبول/ميزانيات غرف ذكية، ومقاييس مجهولة بقائمة سماح، وcoturn ذاتي، ومحدّث سطح مكتب مُعاد بناؤه بسقوط دائم",
+      "pointsEn": [
+        "Accounts (src/accounts.js, src/app.js routes, public/js/accounts.js, public/js/device-keys.js): SupabaseAuthVerifier delegates signup/signin to Supabase Auth REST when SUPABASE_URL + publishable key exist; otherwise scrypt local accounts. Hush issues opaque bearer sessions (SHA-256 at rest) bound to deviceId with 30-day expiry: POST /api/accounts/{register,login,logout,rotate-keys}, GET /api/accounts/{me,devices}, DELETE /api/accounts/devices/:deviceId. Revoking a device stamps all its sessions revoked instantly; rotation bumps keyEpoch and revokes other sessions. Guest device keys via POST/GET /api/device-keys.",
+        "Key distribution (src/room-keys.js, public/js/device-keys.js): per-device ECDH P-256 keys; wrapRoomKeyForPeer/unwrapRoomKeyForMe derive AES-GCM from ECDH shared secrets, producing opaque v1 blobs. RoomKeyManager keeps per-scope epochs: PUT-equivalent POST /api/room-keys/:scopeId/wrapped validates current epoch (409 stale-epoch), GET wrapped/:fingerprint serves only current-epoch blobs, POST rotate advances epoch and destroys all wrapped keys (optionally removing a departed member). The raw room key never transits the server.",
+        "Crowded rooms (src/room-policy.js, src/realtime.js): roomAdmission keeps the 12-publisher mesh budget but admits spectators to a 48 hard limit; mediaPolicy shrinks video/screen publisher budgets with room size; presence:update enforces spectator/no-publish and media budgets with room:error codes, and join acks now carry role/policy.",
+        "Monitoring (src/metrics.js): AnonymizedMetrics.record passes fields through sanitizeMetricFields (code/backend/role/tier/platform enums + clamped numbers; everything else dropped). Wired into ice issuance (describeTurn backend), account events, room joins/media rejections, room-key rotations and the 500 handler; exposed read-only at GET /api/health/metrics alongside audit stats.",
+        "Updater (public/js/app-update.js, desktop/src-tauri/src/lib.rs, capabilities/default.json): waitForInvoke polls for a late bridge; runUpdate tries install_update → legacy check_for_update/download_update/launch_installer → open_installer_url → window.open, with friendlyError translating ACL/not-found strings. Rust adds install_update_now, download_and_install_update and open_installer_url (https-only), rejects installers <1MB, and the capability lists the official Render/Vercel/localhost remote origins explicitly.",
+        "TURN & download merge (src/ice.js describeTurn/cleanTurnLabel, deploy/coturn/*, public/index.html + app-download.js): production coturn compose/conf (use-auth-secret) documented with TURN_URLS/TURN_SECRET/TURN_TTL_SECONDS; /api/ice returns turn.backend. Header now has one data-app-download toggle whose panel holds the preserved [data-desktop-download] and [data-pwa-install] buttons."
+      ],
+      "pointsAr": [
+        "الحسابات (accounts.js ومسارات app.js وaccounts.js العميل وdevice-keys.js): SupabaseAuthVerifier يفوّض التسجيل/الدخول إلى Supabase Auth REST عند توفر SUPABASE_URL والمفتاح القابل للنشر، وإلا حسابات scrypt محلية. ويصدر Hush جلسات حامل معتمة (SHA-256 في التخزين) مرتبطة بـ deviceId وانتهاء 30 يومًا: POST ‏/api/accounts/{register,login,logout,rotate-keys} وGET ‏/api/accounts/{me,devices} وDELETE ‏/api/accounts/devices/:deviceId. إلغاء جهاز يختم كل جلساته ملغاة فورًا؛ والتدوير يرفع keyEpoch ويلغي الجلسات الأخرى. ومفاتيح أجهزة الضيوف عبر POST/GET ‏/api/device-keys.",
+        "توزيع المفاتيح (room-keys.js وdevice-keys.js العميل): مفاتيح ECDH P-256 لكل جهاز؛ وwrapRoomKeyForPeer/unwrapRoomKeyForMe يشتقان AES-GCM من أسرار ECDH مشتركة منتجين حزم v1 معتمة. وRoomKeyManager يحتفظ بأجيال لكل نطاق: حزم POST ‏/api/room-keys/:scopeId/wrapped تتحقق من الجيل الحالي (409 عند القدم)، وGET ‏wrapped/:fingerprint يخدم الحزم الحالية فقط، وPOST ‏rotate يقدّم الجيل ويدمر كل الحزم (مع إزالة عضو مغادر اختياريًا). ومفتاح الغرفة الخام لا يمر بالخادم أبدًا.",
+        "الغرف المزدحمة (room-policy.js وrealtime.js): roomAdmission يبقي ميزانية نشر 12 الشبكية لكنه يقبل مشاهدين حتى حد صلد 48؛ وmediaPolicy ينكمش بميزانيات ناشري الفيديو/الشاشة مع حجم الغرفة؛ وpresence:update يفرض منع نشر المشاهدين وميزانيات الوسائط بأكواد room:error، وردود الانضمام تحمل الآن role/policy.",
+        "المراقبة (metrics.js): AnonymizedMetrics.record تمرر الحقول عبر sanitizeMetricFields (قيم code/backend/role/tier/platform وأعداد محدودة؛ وكل ما عداها يُسقَط). وموصولة بإصدار ICE (خلفية describeTurn) وأحداث الحسابات وانضمامات الغرف ورفض الوسائط وتدوير مفاتيح الغرف ومعالج 500؛ ومعروضة للقراءة فقط في GET ‏/api/health/metrics بجانب إحصاءات التدقيق.",
+        "المحدّث (app-update.js وlib.rs وcapabilities/default.json): ‏waitForInvoke يتحسس جسرًا متأخرًا؛ وrunUpdate تجرّب install_update ثم السلسلة القديمة check_for_update/download_update/launch_installer ثم open_installer_url ثم window.open، مع friendlyError تترجم نصوص ACL/عدم الوجود. وRust يضيف install_update_now وdownload_and_install_update وopen_installer_url (https فقط)، ويرفض مثبتات أقل من 1MB، والقدرات تسرد أصول Render/Vercel الرسمية والمحلية صراحة.",
+        "TURN ودمج التنزيل (ice.js بـ describeTurn/cleanTurnLabel وdeploy/coturn وindex.html + app-download.js): نشر coturn إنتاجي (compose/conf عبر use-auth-secret) موثق بمتغيرات TURN_URLS/TURN_SECRET/TURN_TTL_SECONDS؛ و/api/ice يرجع turn.backend. والهيدر فيه الآن مفتاح data-app-download واحد بلوحة تحفظ الزرين [data-desktop-download] و[data-pwa-install] كما هما."
+      ]
+    },
     {
       "date": "2026-12-14",
       "ts": 1797850000000,

@@ -1,6 +1,31 @@
 {
-  "version": "15.11.0",
+  "version": "15.12.0",
   "entries": [
+    {
+      "date": "2026-12-14",
+      "ts": 1797860000000,
+      "kind": "feature",
+      "kindEn": "Feature",
+      "kindAr": "ميزة",
+      "titleEn": "v15.12: trusted accounts & sessions, redesigned encryption keys with device wrapping and rotation, a rebuilt updater that never dead-ends, one Download-app menu, self-hosted production TURN, smart crowded-room limits, and content-free operational monitoring",
+      "titleAr": "v15.12: حسابات وجلسات موثوقة، وإعادة تصميم مفاتيح التشفير مع تغليف لكل جهاز وتدوير، ومحدّث مُعاد بناؤه لا ينتهي بطريق مسدود، وقائمة تنزيل موحدة، وTURN ذاتي للإنتاج، وحدود ذكية للغرف المزدحمة، ومراقبة تشغيلية بلا محتوى",
+      "pointsEn": [
+        "ACCOUNTS & TRUSTED SESSIONS: optional email + password accounts (Supabase Auth in production, a local scrypt fallback elsewhere) with opaque per-device sessions. Guest mode is untouched — the `hush:device` identity everything else keys off still works exactly as before. New Account button in the landing, room and server headers opens sign-in/registration with no passwords ever stored client-side.",
+        "DEVICE KEYS + ROOM-KEY DISTRIBUTION REDESIGNED: every device now owns an ECDH P-256 identity key (private stays on-device; only the fingerprint + public key are registered, guests included). Room keys travel as opaque per-device wrapped blobs (ECDH + AES-GCM) through epoch-scoped server endpoints — at rotation the epoch advances and every wrapped blob of the old epoch is destroyed, so a departed device that kept its copy still cannot read later keys.",
+        "KEY ROTATION & DEVICE MANAGEMENT: “My devices” lists your devices with fingerprints; revoke a device and its sessions die instantly (its wrapped keys are wiped too), and “Rotate keys now” bumps the account key epoch, signs out other devices, and clears old-epoch local server keys on this browser.",
+        "UPDATER REBUILT (the recurring “install command” error): root cause was older installed shells not knowing the one-shot install_update command. The banner now waits for the IPC bridge, tries the one-shot command, then falls back to the legacy check→download→launch chain those shells understand, then to opening the installer URL via Rust — always showing the real, human-readable reason instead of a raw ACL string. Rust also rejects truncated installers and gained install_update_now / download_and_install_update / open_installer_url commands.",
+        "ONE DOWNLOAD BUTTON: the twin identical download icons are gone. A single labelled “Download app” button opens a panel with Desktop app (OS-matched installer) and Install web app (PWA, shown only when the browser offers it).",
+        "PRODUCTION TURN + SMART ROOM LIMITS + PRIVATE MONITORING: ship-ready coturn in deploy/coturn (REST HMAC credentials, use-auth-secret; /api/ice reports turn.backend). Crowded rooms now admit spectators beyond the 12 publisher slots up to 48, with shrinking camera/screen budgets as rooms grow. New anonymized metrics (src/metrics.js, GET /api/health/metrics) count events and error codes through a strict allowlist — no messages, names, emails, passwords, keys or IPs ever reach a counter or log. Independent security tests cover auth, revocation, rotation, TURN expiry, wrapped-key epochs and metrics privacy."
+      ],
+      "pointsAr": [
+        "الحسابات والجلسات الموثوقة: حسابات بريد + كلمة مرور اختيارية (Supabase Auth في الإنتاج واحتياطي scrypt محلي عند غيابه) مع جلسات معتمة لكل جهاز. وضع الضيف لم يتغير — هوية الجهاز hush:device التي يرتكز عليها كل شيء تعمل كما كانت. وزر «الحساب» الجديد في هيدرات الرئيسية والغرفة والسيرفر يفتح تسجيل الدخول/الإنشاء دون تخزين كلمات المرور في العميل أبدًا.",
+        "مفاتيح الأجهزة وتوزيع مفاتيح الغرف أعيد تصميمها: لكل جهاز زوج مفاتيح هوية ECDH P-256 (الخاص يبقى على الجهاز، ويُسجَّل البصمة والمفتاح العام فقط — للضيوف أيضًا). ومفتاح الغرفة يسافر كحزم مغلفة معتمة لكل جهاز عضو (ECDH + AES-GCM) عبر نقاط جيلية؛ وعند التدوير يتقدم الجيل وتُدمَّر كل الحزم القديمة، فجهاز غادر احتفظ بنسخته لا يستطيع قراءة مفاتيح لاحقة.",
+        "تدوير المفاتيح وإدارة الأجهزة: «أجهزتي» تسرد أجهزتك ببصماتها؛ إلغاء جهاز يقتل جلساته فورًا (ويمسح حزمه المغلفة أيضًا)، و«دوّر المفاتيح الآن» يرفع جيل مفاتيح الحساب ويسجل خروج الأجهزة الأخرى ويمسح مفاتيح السيرفر المحلية القديمة في هذا المتصفح.",
+        "المحدّث أعيد بناؤه (خطأ «install command» المتكرر): السبب الجذري أن النسخ المثبتة الأقدم لا تعرف أمر install_update أحادي الخطوة. الشريط الآن ينتظر جسر IPC، ويجرّب الأمر الأحادي، ثم يتراجع لسلسلة check→download→launch القديمة التي تفهمها تلك النسخ، ثم لفتح رابط المثبت عبر Rust — مع إظهار السبب الحقيقي المقروء دائمًا بدل نص ACL خام. وRust يرفض المثبتات المبتورة واكتسب أوامر install_update_now وdownload_and_install_update وopen_installer_url.",
+        "زر تنزيل واحد: اختفت أيقونتا التنزيل المتطابقتان. زر موسوم واحد «تنزيل التطبيق» يفتح لوحة فيها تطبيق سطح المكتب (المطابق لنظامك) وثبّت نسخة الويب (تظهر فقط عندما يعرضها المتصفح).",
+        "TURN إنتاج وحدود غرف ذكية ومراقبة خاصة: coturn جاهز للنشر في deploy/coturn (بيانات HMAC قصيرة العمر عبر use-auth-secret؛ و/api/ice يبلّغ بـ turn.backend). والغرف المزدحمة تقبل الآن مشاهدين بعد 12 منفذ نشر حتى 48، مع ميزانيات كاميرا/شاشة تنكمش كلما كبرت الغرفة. ومقاييس مجهولة جديدة (src/metrics.js وGET /api/health/metrics) تعدّ الأحداث وأكواد الأخطاء عبر قائمة سماح صارمة — بلا رسائل أو أسماء أو بريد أو كلمات مرور أو مفاتيح أو عناوين IP في أي عداد أو سجل. واختبارات أمنية مستقلة تغطي المصادقة والإلغاء والتدوير وانتهاء TURN وأجيال الحزم المغلفة وخصوصية المقاييس."
+      ]
+    },
     {
       "date": "2026-12-14",
       "ts": 1797840000000,

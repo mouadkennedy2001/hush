@@ -377,6 +377,15 @@ fn download_update_blocking(url: String, name: String) -> Result<String, String>
         std::fs::File::create(&target).map_err(|e| format!("create {}: {e}", target.display()))?;
     std::io::copy(&mut reader, &mut file).map_err(|e| format!("download failed: {e}"))?;
     file.flush().map_err(|e| e.to_string())?;
+    // A truncated "installer" (redirect page, rate-limited body, wart)
+    // must never be launched: Hush installers are far larger than 1 MB.
+    let size = std::fs::metadata(&target).map(|m| m.len()).unwrap_or(0);
+    if size < 1_048_576 {
+        let _ = std::fs::remove_file(&target);
+        return Err(format!(
+            "downloaded installer looks incomplete ({size} bytes); try again"
+        ));
+    }
     target
         .to_str()
         .map(|s| s.to_string())
@@ -464,6 +473,52 @@ async fn install_update(app: AppHandle) -> Result<String, String> {
     .map_err(|e| format!("update task failed: {e}"))?
 }
 
+/// Alias kept for shells/pages that probe for the newer command name
+/// first (v15.12 updater rebuild). Same one-shot behavior.
+#[tauri::command]
+async fn install_update_now(app: AppHandle) -> Result<String, String> {
+    install_update(app).await
+}
+
+/// Legacy-name alias (v15.12): some cached pages call the update
+/// "download and install" — accept it instead of failing the invoke.
+#[tauri::command]
+async fn download_and_install_update(app: AppHandle) -> Result<String, String> {
+    install_update(app).await
+}
+
+/// Open an https installer URL in the system browser. This is the
+/// last-resort updater path used when a shell cannot run the installer
+/// itself (e.g. ACL rejects the one-shot command): the user still ends
+/// up with the download in their browser instead of an error banner.
+#[tauri::command]
+fn open_installer_url(url: String) -> Result<(), String> {
+    if !url.starts_with("https://") {
+        return Err("installer url must be https".to_string());
+    }
+    let status = {
+        #[cfg(target_os = "windows")]
+        {
+            std::process::Command::new("rundll32")
+                .args(["url.dll,FileProtocolHandler", &url])
+                .status()
+        }
+        #[cfg(target_os = "macos")]
+        {
+            std::process::Command::new("open").arg(&url).status()
+        }
+        #[cfg(all(not(target_os = "windows"), not(target_os = "macos")))]
+        {
+            std::process::Command::new("xdg-open").arg(&url).status()
+        }
+    };
+    match status {
+        Ok(s) if s.success() => Ok(()),
+        Ok(s) => Err(format!("open installer url exited with {s}")),
+        Err(e) => Err(format!("open installer url: {e}")),
+    }
+}
+
 /// Show a native OS notification for a mention received while the app
 /// window is hidden in the tray or unfocused (called from the web app).
 #[tauri::command]
@@ -542,6 +597,9 @@ pub fn run() {
             download_update,
             launch_installer,
             install_update,
+            install_update_now,
+            download_and_install_update,
+            open_installer_url,
             notify_message,
             get_autostart,
             set_autostart

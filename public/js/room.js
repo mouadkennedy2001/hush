@@ -57,6 +57,7 @@ import { initServerFailover } from './server-failover.js';
 import { initAppPrompt } from './app-prompt.js';
 import { initDesktopDownload } from './desktop-download.js';
 import { initAppUpdate } from './app-update.js';
+import { initAccounts } from './accounts.js';
 import { MediaPlaybackController } from './media-play.js';
 
 const $ = (selector, root = document) => root.querySelector(selector);
@@ -711,6 +712,7 @@ function bindEvents() {
   initAppPrompt(`hush://${window.location.pathname.slice(1)}${window.location.search}${window.location.hash}`);
   initDesktopDownload();
   initAppUpdate();
+  initAccounts();
   els.roomReplyCancel?.addEventListener('click', clearReply);
 
   els.messageInput.addEventListener('input', handleDraftInput);

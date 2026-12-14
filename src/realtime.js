@@ -38,6 +38,7 @@ import {
   voiceReaperIntervalFromEnv
 } from './voice-reaper.js';
 import { HUSH_VERSION } from './constants.js';
+import { roomAdmission, mediaPolicy, publicRoomPolicy } from './room-policy.js';
 
 const RATE_WINDOW_MS = 5000;
 const RATE_MAX = 12;
@@ -142,6 +143,7 @@ export function attachRealtime(io, {
   maxParticipants = MAX_PARTICIPANTS,
   audit = null,
   guard = null,
+  metrics = null,
   version = HUSH_VERSION,
   pingVersion = '1.6.0',
   voiceChannelTtlMs = voiceChannelTtlFromEnv(),
@@ -983,9 +985,14 @@ export function attachRealtime(io, {
           }
         }
 
-        if (room.participants.size >= maxParticipants) {
-          return safeAck(ack, { ok: false, error: 'room-full' });
+        // v15.12 smart admission: publisher slots stay capped (mesh cost),
+        // later joiners attend as spectators up to the hard ceiling.
+        const admission = roomAdmission(room.participants.size, { publisherLimit: maxParticipants });
+        if (!admission.ok) {
+          try { metrics?.record?.('room.join_rejected', { code: 'room-full', size: admission.size }); } catch { /* ignore */ }
+          return safeAck(ack, { ok: false, error: 'room-full', policy: publicRoomPolicy(room.participants.size, { publisherLimit: maxParticipants }) });
         }
+        try { metrics?.record?.('room.joined', { role: admission.role, size: admission.size }); } catch { /* ignore */ }
 
         const requestedKid = String(payload.e2eeKid || '');
         if (!room.e2ee?.enabled && requestedKid) await rooms.enableE2ee(room, requestedKid);
@@ -1006,9 +1013,12 @@ export function attachRealtime(io, {
           }
         }
 
-        // Per-IP per-room cap
-        const sameIp = [...room.participants.values()].filter((p) => p.ipHash === ipHash).length;
-        if (sameIp >= MAX_PARTICIPANTS_PER_IP_PER_ROOM) {
+        // Per-IP per-room cap applies to PUBLISHERS (anti multi-account
+        // flooding of media slots). Spectators (v15.12) are cheap —
+        // chat/listen only — so they ride the hard room ceiling and the
+        // per-IP join rate limit instead.
+        const sameIpPublishers = [...room.participants.values()].filter((p) => p.ipHash === ipHash && p.role !== 'spectator').length;
+        if (admission.canPublish && sameIpPublishers >= MAX_PARTICIPANTS_PER_IP_PER_ROOM) {
           return safeAck(ack, { ok: false, error: 'too-many-from-device' });
         }
 
@@ -1025,7 +1035,9 @@ export function attachRealtime(io, {
           deviceType: cleanDeviceType(payload.deviceType),
           pictureUrl: cleanProfilePicture(payload.pictureUrl, rawDevice),
           deviceHash,
-          ipHash
+          ipHash,
+          role: admission.role,
+          canPublish: admission.canPublish
         };
 
         const isFirst = room.participants.size === 0;
@@ -1049,7 +1061,10 @@ export function attachRealtime(io, {
         const guardParticipant = { id: 'hush-guard', name: 'Hush Guard', micOn: false, cameraOn: false, screenOn: false, handRaised: false, deafened: false, joinedAt: 0, deviceType: 'shield', pictureUrl: '', isGuard: true };
         safeAck(ack, {
           ok: true,
-          self: { id: participant.id, name: participant.name, isHost: room.hostId === socket.id },
+          role: participant.role,
+          canPublish: participant.canPublish,
+          policy: publicRoomPolicy(room.participants.size, { publisherLimit: maxParticipants }),
+          self: { id: participant.id, name: participant.name, isHost: room.hostId === socket.id, role: participant.role, canPublish: participant.canPublish },
           hostId: room.hostId,
           isHost: room.hostId === socket.id,
           room: {
@@ -1528,9 +1543,24 @@ export function attachRealtime(io, {
       if (!membership) return;
       if (!allowRateFor(socket, 'presenceRate', PRESENCE_RATE_MAX)) return;
       const participant = membership.participant;
+      // v15.12 smart media budgets: spectators never publish, and the
+      // number of simultaneous cameras/screens shrinks as rooms crowd.
+      const wantsPublish = asBoolean(payload.micOn) || asBoolean(payload.cameraOn) || asBoolean(payload.screenOn);
+      if (participant.role === 'spectator' && wantsPublish) {
+        socket.emit('room:error', { error: 'spectator-cannot-publish' });
+        return;
+      }
+      const others = [...membership.room.participants.values()].filter((p) => p.id !== participant.id);
+      const policy = mediaPolicy(membership.room.participants.size);
+      const screens = others.filter((p) => p.screenOn).length;
+      const cameras = others.filter((p) => p.cameraOn).length;
       participant.micOn = asBoolean(payload.micOn);
-      participant.cameraOn = asBoolean(payload.cameraOn);
-      participant.screenOn = asBoolean(payload.screenOn);
+      participant.cameraOn = asBoolean(payload.cameraOn) && cameras < policy.maxVideoPublishers;
+      participant.screenOn = asBoolean(payload.screenOn) && screens < policy.maxScreenPublishers;
+      if ((asBoolean(payload.screenOn) && !participant.screenOn) || (asBoolean(payload.cameraOn) && !participant.cameraOn)) {
+        try { metrics?.record?.('room.media_rejected', { code: 'media-budget', size: membership.room.participants.size }); } catch { /* ignore */ }
+        socket.emit('room:error', { error: 'media-limit', policy: publicRoomPolicy(membership.room.participants.size, { publisherLimit: maxParticipants }) });
+      }
       participant.handRaised = asBoolean(payload.handRaised);
       participant.deafened = asBoolean(payload.deafened);
       rooms.touch(membership.room);

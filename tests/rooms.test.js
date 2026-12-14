@@ -391,7 +391,12 @@ test('joining a full room is rejected', async (t) => {
   t.after(() => extra.close());
   await once(extra, 'connect');
 
-  await assert.rejects(() => join(extra, code, 'Extra'), /room-full/);
+  // v15.12 smart admission: publisher slots are full (12), so the 13th
+  // joiner is admitted as a spectator instead of rejected outright.
+  // (room-full now only fires at the 48 hard ceiling — see room-policy.)
+  const spectatorAck = await join(extra, code, 'Extra');
+  assert.equal(spectatorAck.role, 'spectator');
+  assert.equal(spectatorAck.canPublish, false);
 });
 
 test('room creation accepts an optional name and password over HTTP', async (t) => {
