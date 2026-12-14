@@ -311,24 +311,25 @@ test('v15.8 migration creates store tables with RLS and no public policies', asy
   assert.doesNotMatch(sql, /create policy/i, 'no permissive policies (secret key only)');
 });
 
-test('v15.8 version pins roll forward to 15.14.0 in package, constants, changelog, libraries log and desktop config', async () => {
+test('v15.8 version pins roll forward to 15.14.1 in package, constants, changelog, libraries log and desktop config', async () => {
   const pkg = await readJson('package.json');
-  assert.equal(pkg.version, '15.14.0');
+  assert.equal(pkg.version, '15.14.1');
   const constants = await read('src/constants.js');
-  assert.match(constants, /HUSH_VERSION = '15\.14\.0'/);
+  assert.match(constants, /HUSH_VERSION = '15\.14\.1'/);
   const changelog = await readJson('public/changelog.json');
-  assert.equal(changelog.version, '15.14.0');
-  assert.match(changelog.entries[0].titleEn, /^v15\.14:/, 'v15.12 entry on top');
+  assert.equal(changelog.version, '15.14.1');
+  assert.match(changelog.entries[0].titleEn, /^v15\.14\.1:/, 'v15.14.1 entry on top');
+  assert.ok(changelog.entries.some((e) => /^v15\.14:/.test(e.titleEn)), 'v15.14 entry retained below');
   assert.ok(changelog.entries.some((e) => /^v15\.8:/.test(e.titleEn)), 'v15.8 entry retained below');
   assert.ok(changelog.entries.some((e) => /^v15\.7:/.test(e.titleEn)), 'v15.7 entry retained below');
   assert.equal(changelog.entries[0].pointsEn.length, changelog.entries[0].pointsAr.length);
   const libs = await readJson('public/libraries-changelog.json');
-  assert.equal(libs.version, 'libraries-3.14.0');
+  assert.equal(libs.version, 'libraries-3.14.1');
   // v15.11 put the responsive entry on top; designer/store remain below.
   assert.ok(libs.entries.some((e) => e.library === 'designer'), 'designer entry retained below the newest entry');
   assert.ok(libs.entries.some((e) => e.library === 'store'), 'store entry retained below');
   const cargo = await read('desktop/src-tauri/Cargo.toml');
-  assert.match(cargo, /version = "15\.14\.0"/);
+  assert.match(cargo, /version = "15\.14\.1"/);
   const conf = await readJson('desktop/src-tauri/tauri.conf.json');
-  assert.equal(conf.version, '15.14.0');
+  assert.equal(conf.version, '15.14.1');
 });

@@ -489,27 +489,29 @@ test('v15.14.0 regression: download-menu init survives a browser-shaped document
 
 /* ---------------- Version pins ---------------- */
 
-test('v15.12 version pins roll forward to 15.14.0 everywhere', async () => {
+test('v15.12 version pins roll forward to 15.14.1 everywhere', async () => {
   const pkg = await readJson('package.json');
-  assert.equal(pkg.version, '15.14.0');
+  assert.equal(pkg.version, '15.14.1');
   const constants = await read('src/constants.js');
-  assert.match(constants, /HUSH_VERSION = '15\.14\.0'/);
+  assert.match(constants, /HUSH_VERSION = '15\.14\.1'/);
   const changelog = await readJson('public/changelog.json');
-  assert.equal(changelog.version, '15.14.0');
-  assert.match(changelog.entries[0].titleEn, /^v15\.14:/, 'newest entry on top');
+  assert.equal(changelog.version, '15.14.1');
+  assert.match(changelog.entries[0].titleEn, /^v15\.14\.1:/, 'newest entry on top');
+  assert.ok(changelog.entries.some((e) => /^v15\.14:/.test(e.titleEn)), 'v15.14 entry retained below');
   assert.equal(changelog.entries[0].pointsEn.length, changelog.entries[0].pointsAr.length);
   assert.ok(changelog.entries.some((e) => /^v15\.12:/.test(e.titleEn)), 'v15.12.0 entry retained below the hotfix');
   assert.ok(changelog.entries.some((e) => /^v15\.11:/.test(e.titleEn)), 'v15.11 entry retained below');
   const libs = await readJson('public/libraries-changelog.json');
-  assert.equal(libs.version, 'libraries-3.14.0');
-  assert.equal(libs.entries[0].library, 'accounts', 'v15.14 accounts entry on top of the libraries log');
-  assert.equal(libs.entries[0].version, '1.1.0');
+  assert.equal(libs.version, 'libraries-3.14.1');
+  assert.equal(libs.entries[0].library, 'responsive', 'v15.14.1 responsive entry on top of the libraries log');
+  assert.equal(libs.entries[0].version, '1.2.1');
+  assert.ok(libs.entries.some((e) => e.library === 'accounts' && e.version === '1.1.0'), 'v15.14 accounts 1.1.0 retained below');
   assert.ok(libs.entries.some((e) => e.library === 'responsive' && e.version === '1.2.0'), 'v15.13 responsive entry retained below');
   assert.ok(libs.entries.some((e) => e.library === 'accounts' && e.version === '1.0.1'), 'accounts 1.0.1 hotfix retained below');
   assert.ok(libs.entries.some((e) => e.library === 'accounts' && e.version === '1.0.0'), 'accounts 1.0.0 retained below');
   assert.equal(libs.entries[0].pointsEn.length, libs.entries[0].pointsAr.length);
   const cargo = await read('desktop/src-tauri/Cargo.toml');
-  assert.match(cargo, /version = "15\.14\.0"/);
+  assert.match(cargo, /version = "15\.14\.1"/);
   const conf = await readJson('desktop/src-tauri/tauri.conf.json');
-  assert.equal(conf.version, '15.14.0');
+  assert.equal(conf.version, '15.14.1');
 });

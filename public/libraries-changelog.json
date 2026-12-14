@@ -1,7 +1,26 @@
 {
-  "version": "libraries-3.14.0",
+  "version": "libraries-3.14.1",
   "updated": "2026-12-14",
   "entries": [
+    {
+      "date": "2026-12-14",
+      "ts": 1797945000000,
+      "library": "responsive",
+      "version": "1.2.1",
+      "kind": "fix",
+      "titleEn": "responsive 1.2.1 — v15.14.1 landing-header anti-overlap layer: text-bearing utility buttons size to content (min 44px) instead of the fixed 38px icon box at <=680px, Store becomes truly icon-only with its label restored in the expanded More panel, utility/core rows wrap, header labels clip/ellipsize inside their buttons, the expanded panel auto-sizes buttons at tablet widths, and the nav grid lets the core cluster wrap at 320px",
+      "titleAr": "responsive 1.2.1 — طبقة منع تداخل هيدر الرئيسية v15.14.1: أزرار الأدوات النصية تُقاس بمحتواها (44px حدًا أدنى) بدل صندوق الأيقونة الثابت 38px عند ‎<=680px، والمتجر يصبح أيقونة-فقط مع استعادة تسميته في لوحة «المزيد» المفتوحة، وصفّا الأدوات والأساس يلتفّان، وتسميات الهيدر تُقصّ داخل أزرارها، واللوحة المفتوحة تُقيّس الأزرار تلقائيًا عند عروض اللوحي، وشبكة التنقل تدع مجموعة الأساس تلتف عند 320px",
+      "pointsEn": [
+        "public/css/mobile.css (new v15.14.1 layer, loaded last): at <=680px .nav-utility .btn-sm becomes width:auto/min-width:44px/min-height:44px with restored inline padding; a[href=\"/store\"] is a true 44px icon-only button (label visually hidden, restored under .site-nav.is-more-open); .nav-utility .ping-badge is flex:none at 0.75rem; .nav-inner grid columns become minmax(0,auto)/minmax(0,1fr) and .nav-core wraps so Account/theme/language/Open-a-room fold inside their cell at 320px. Globally in the site header, buttons get overflow:hidden and their direct spans ellipsize on one line. At <=1024px the utility row wraps and the expanded panel auto-sizes .btn-sm/.nav-support with the support label restored (the <=1560px 36px icon boxes overflowed their restored labels on tablets).",
+        "public/js/accounts.js: the account-button anchor list '.nav-core, .nav-actions, ...' matched .nav-actions on the landing page because selector lists resolve in document order, not list order — under the <=680px display:contents grid the button became a loose stretched grid item on its own row. It now queries .nav-core explicitly first (other pages keep their store-topbar/room-bar anchors untouched).",
+        "Verified live in a real browser at 320px/360px, Arabic RTL + English LTR, collapsed and expanded: zero element overlaps, zero horizontal overflow (scripted rect intersection checks + screenshots)."
+      ],
+      "pointsAr": [
+        "‏public/css/mobile.css (طبقة v15.14.1 جديدة تُحمّل أخيرًا): عند ‎<=680px يصبح ‎.nav-utility .btn-sm بعرض تلقائي وحد أدنى 44px للعرض والارتفاع مع حشو أفقي مستعاد؛ و‎a[href=\"/store\"] زر أيقونة-فقط حقيقي 44px (التسمية مخفية بصريًا وتُستعاد تحت ‎.site-nav.is-more-open)؛ وشارة البينق ‎flex:none بحجم 0.75rem؛ وأعمدة شبكة ‎.nav-inner تصبح minmax(0,auto)/minmax(0,1fr) و‎.nav-core يلتف فتُطوى أزرار الحساب/المظهر/اللغة/فتح غرفة داخل خليتها عند 320px. وعلى مستوى هيدر الموقع كله: الأزرار ‎overflow:hidden ونصوصها المباشرة تنكمش بنقاط ‎ellipsis في سطر واحد. وعند ‎<=1024px يلتف صف الأدوات، واللوحة المفتوحة تُقيّس ‎.btn-sm/‎.nav-support تلقائيًا مع استعادة تسمية الدعم (صناديق الأيقونة 36px عند ‎<=1560px كانت تفيض فوق تسمياتها المستعادة على اللوحي).",
+        "‏public/js/accounts.js: قائمة مرساة زر الحساب '.nav-core, .nav-actions, ...' كانت تطابق ‎.nav-actions في الصفحة الرئيسية لأن قوائم المحددات تُحسم بترتيب المستند لا بترتيب القائمة — وتحت شبكة ‎display:contents عند ‎<=680px صار الزر عنصر شبكة سائبًا ممتدًا في صف منفرد. الآن يُستعلَم ‎.nav-core صراحة أولًا (وبقية الصفحات تبقي مراسيها الخاصة دون تغيير).",
+        "تُحقق منه حيًا في متصفح حقيقي عند 320px/360px، عربية RTL + إنجليزية LTR، مطويًا ومفتوحًا: صفر تداخلات عناصر وصفر تجاوز أفقي (فحوص تقاطع مستطيلات مبرمجة + لقطات)."
+      ]
+    },
     {
       "date": "2026-12-14",
       "ts": 1797930000000,
