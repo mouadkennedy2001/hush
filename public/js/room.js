@@ -4325,7 +4325,10 @@ function renderBarMenu() {
     log: 'control.log',
     libraries: 'control.libraries',
     bug: 'control.bug',
-    feature: 'control.feature'
+    feature: 'control.feature',
+    store: 'control.store',
+    designer: 'control.designer',
+    download: 'control.downloadDesktop'
   };
   els.barMenu.querySelectorAll('[data-bar-action]').forEach((item) => {
     const key = labels[item.dataset.barAction];
@@ -4413,6 +4416,9 @@ function runBarAction(action) {
       break;
     case 'language':
       $('.room-bar [data-lang-toggle]')?.click();
+      break;
+    case 'download':
+      $('[data-desktop-download]')?.click();
       break;
     default:
       break;

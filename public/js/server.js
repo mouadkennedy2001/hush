@@ -69,6 +69,7 @@ const els = {
   mobileChannelsToggle: $('#server-mobile-channels-toggle'), channelsClose: $('#server-channels-close'),
   membersPanel: $('#server-members-panel'), membersToggle: $('#members-toggle'), membersClose: $('#server-members-close'),
   drawerScrim: $('#server-drawer-scrim'),
+  serverBarMenuBtn: $('#server-bar-menu-btn'), serverBarMenu: $('#server-bar-menu'),
   serverIcon: $('#server-icon'), serverName: $('#server-name'), serverCount: $('#server-count'), serverDescription: $('#server-description'),
   inviteBtn: $('#invite-btn'), inviteCopy: $('#invite-copy'), inviteCode: $('#invite-code'), regenInvite: $('#regen-invite'),
   leaveServerBtn: $('#leave-server-btn'), deleteServerBtn: $('#delete-server-btn'), dangerZone: $('#danger-zone'),
@@ -213,16 +214,18 @@ function canModerateMember(member) {
 
 function updateServerDrawerUi() {
   const isPhone = window.matchMedia('(max-width: 700px)').matches;
+  // v15.13: channels become a drawer at tablet width too (<=1100px),
+  // matching members — the phone breakpoint only drives placeholder text now.
   const isNarrow = window.matchMedia('(max-width: 1100px)').matches;
-  if ((state.serverDrawer === 'channels' && !isPhone) || (state.serverDrawer === 'members' && !isNarrow)) {
+  if ((state.serverDrawer === 'channels' || state.serverDrawer === 'members') && !isNarrow) {
     state.serverDrawer = null;
   }
 
-  const channelsOpen = state.serverDrawer === 'channels' && isPhone;
+  const channelsOpen = state.serverDrawer === 'channels' && isNarrow;
   const membersOpen = state.serverDrawer === 'members' && isNarrow;
   els.serverChannels?.classList.toggle('is-drawer-open', channelsOpen);
   els.membersPanel?.classList.toggle('is-drawer-open', membersOpen);
-  els.serverChannels?.toggleAttribute('inert', isPhone && !channelsOpen);
+  els.serverChannels?.toggleAttribute('inert', isNarrow && !channelsOpen);
   els.membersPanel?.toggleAttribute('inert', isNarrow && !membersOpen);
   if (els.drawerScrim) els.drawerScrim.hidden = !channelsOpen && !membersOpen;
   els.mobileChannelsToggle?.setAttribute('aria-expanded', String(channelsOpen));
@@ -267,6 +270,92 @@ function closeServerDrawer(restoreFocus = false) {
     const trigger = previous === 'channels' ? els.mobileChannelsToggle : els.membersToggle;
     trigger?.focus();
   }
+}
+
+/* ---------------- Header overflow menu (v15.13) ----------------
+   The server header had no ⋯ menu, so actions folded away by the
+   responsive layer were unreachable. Same pattern as the room page:
+   menu items re-trigger the real (possibly hidden) header controls. */
+
+function renderServerBarMenu() {
+  if (!els.serverBarMenu) return;
+  const labels = {
+    theme: 'control.theme',
+    language: 'control.language',
+    invite: 'control.invite',
+    libraries: 'control.libraries',
+    bug: 'control.bug',
+    feature: 'control.feature',
+    store: 'control.store',
+    designer: 'control.designer'
+  };
+  els.serverBarMenu.querySelectorAll('[data-bar-action]').forEach((item) => {
+    const key = labels[item.dataset.barAction];
+    const span = item.querySelector('span');
+    if (key && span) span.textContent = t(key);
+  });
+}
+
+function toggleServerBarMenu(force) {
+  if (!els.serverBarMenu || !els.serverBarMenuBtn) return;
+  const open = typeof force === 'boolean' ? force : els.serverBarMenu.hidden;
+  if (open) renderServerBarMenu();
+  els.serverBarMenu.hidden = !open;
+  els.serverBarMenuBtn.setAttribute('aria-expanded', String(open));
+}
+
+function closeServerBarMenu() {
+  toggleServerBarMenu(false);
+}
+
+function runServerBarAction(action) {
+  switch (action) {
+    case 'invite':
+      els.inviteBtn?.click();
+      break;
+    case 'libraries':
+      $('[data-open-libraries-log]')?.click();
+      break;
+    case 'bug':
+      $('[data-open-bug-report]')?.click();
+      break;
+    case 'feature':
+      $('[data-open-feature-suggest]')?.click();
+      break;
+    case 'theme':
+      $('.room-bar [data-theme-toggle]')?.click();
+      break;
+    case 'language':
+      $('.room-bar [data-lang-toggle]')?.click();
+      break;
+    default:
+      break; // store/designer are real links — navigation proceeds
+  }
+}
+
+function bindServerBarMenu() {
+  if (!els.serverBarMenu || !els.serverBarMenuBtn) return;
+  els.serverBarMenuBtn.addEventListener('click', (event) => {
+    event.stopPropagation();
+    toggleServerBarMenu();
+  });
+  els.serverBarMenu.addEventListener('click', (event) => {
+    const item = event.target.closest?.('[data-bar-action]');
+    if (!item) return;
+    closeServerBarMenu();
+    runServerBarAction(item.dataset.barAction);
+  });
+  document.addEventListener('click', (event) => {
+    if (!els.serverBarMenu || els.serverBarMenu.hidden) return;
+    if (els.serverBarMenu.contains(event.target) || els.serverBarMenuBtn?.contains(event.target)) return;
+    closeServerBarMenu();
+  });
+  document.addEventListener('keydown', (event) => {
+    if (event.key === 'Escape' && els.serverBarMenu && !els.serverBarMenu.hidden) {
+      closeServerBarMenu();
+      els.serverBarMenuBtn?.focus?.();
+    }
+  });
 }
 
 function receiveServerBroadcast(server) {
@@ -467,6 +556,7 @@ function bindEvents() {
   els.channelsClose?.addEventListener('click', () => closeServerDrawer(true));
   els.membersClose?.addEventListener('click', () => closeServerDrawer(true));
   els.drawerScrim?.addEventListener('click', () => closeServerDrawer(true));
+  try { bindServerBarMenu(); } catch { /* overflow menu is optional; never block page wiring */ }
   els.serverChannels?.addEventListener('click', (event) => {
     if (state.serverDrawer !== 'channels') return;
     if (!event.target.closest('.server-channel') || event.target.closest('.server-channel-del')) return;

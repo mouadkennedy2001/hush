@@ -1,15 +1,17 @@
 /**
- * Responsive "More" menu for the landing header (v15.11).
+ * Responsive "More" menu for the landing header (v15.11; extended to
+ * tablets in v15.13).
  *
- * On narrow screens (<=680px) the secondary utility actions (data-nav-more-skip)
- * and the section links are collapsed behind a "More" button so the sticky
- * header stays two rows tall instead of wrapping into three. Essential
- * actions (ping, Hush Store, Designer) always stay visible. This module only
- * toggles the `is-more-open` class on the header; all layout lives in
- * mobile.css, so no-JS and wide screens keep the full row untouched.
+ * On narrow screens (<=1024px) the secondary utility actions
+ * (data-nav-more-skip) and the section links are collapsed behind a
+ * "More" button so the sticky header stays one calm row instead of
+ * wrapping. Essential actions (ping, Hush Store, Designer) always stay
+ * visible. This module only toggles the `is-more-open` class on the
+ * header; all layout lives in mobile.css, so no-JS and wide screens
+ * keep the full row untouched.
  */
 
-const MOBILE_QUERY = '(max-width: 680px)';
+const MOBILE_QUERY = '(max-width: 1024px)';
 
 export function initNavMore() {
   const button = document.querySelector('[data-nav-more-btn]');
