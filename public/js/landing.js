@@ -37,8 +37,12 @@ initServerFailover();
 initDesktopDownload();
 initAppUpdate();
 initNavMore();
-initAppDownloadMenu();
-initAccounts();
+// Optional v15.12 header features: never let them abort the rest of
+// this module (the 15.12.0 `document.dataset` slip did exactly that,
+// leaving every button below unwired — fixed at the source in
+// app-download.js and guarded here so it can never recur).
+try { initAppDownloadMenu(); } catch { /* download menu is optional */ }
+try { initAccounts(); } catch { /* account button is optional */ }
 applyPageMeta();
 
 // Installed-PWA protocol handler: hush://r/CODE and hush://s/ID?invite=…

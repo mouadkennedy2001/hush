@@ -428,14 +428,14 @@ test('v15.9 responsive layer, migration and version pins', async () => {
   assert.doesNotMatch(sql, /create policy/i, 'no permissive policies');
 
   const pkg = await readJson('package.json');
-  assert.equal(pkg.version, '15.12.0');
+  assert.equal(pkg.version, '15.12.1');
   const changelog = await readJson('public/changelog.json');
-  assert.equal(changelog.version, '15.12.0');
-  assert.match(changelog.entries[0].titleEn, /^v15\.12:/);
+  assert.equal(changelog.version, '15.12.1');
+  assert.match(changelog.entries[0].titleEn, /^v15\.12(\.1)?:/);
   const libs = await readJson('public/libraries-changelog.json');
-  assert.equal(libs.version, 'libraries-3.12.0');
+  assert.equal(libs.version, 'libraries-3.12.1');
   // v15.11's responsive entry now tops the log; the designer entry stays below.
   assert.ok(libs.entries.some((e) => e.library === 'designer' && e.version === '1.1.0'), 'designer 1.1.0 entry retained');
   const conf = await readJson('desktop/src-tauri/tauri.conf.json');
-  assert.equal(conf.version, '15.12.0');
+  assert.equal(conf.version, '15.12.1');
 });

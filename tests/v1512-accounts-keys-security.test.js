@@ -448,25 +448,66 @@ test('v15.12 Supabase mode: unconfirmed signups get no session; confirmed do', a
   );
 });
 
+/* ---------------- Regression: init must never abort page wiring (15.12.1) ---------------- */
+
+test('v15.12.1 regression: download-menu init survives a browser-shaped document (no document.dataset)', async () => {
+  const source = await read('public/js/app-download.js');
+  const codeOnly = source.split(/\r?\n/)
+    .filter((line) => { const t = line.trim(); return !t.startsWith('//') && !t.startsWith('*'); })
+    .join('\n');
+  assert.ok(!/document\.dataset/.test(codeOnly), 'Document has no dataset in browsers — that throw unwired every button in 15.12.0');
+  assert.match(source, /let globalBound = false/, 'once-flag is a module boolean');
+
+  const previous = { document: globalThis.document, window: globalThis.window, localStorage: globalThis.localStorage };
+  let bound = 0;
+  // Browser semantics: document.dataset is undefined (dataset lives on Element).
+  globalThis.document = { querySelectorAll: () => [], addEventListener: () => { bound += 1; } };
+  globalThis.window = globalThis;
+  globalThis.localStorage = { getItem: () => null, setItem() {}, removeItem() {} };
+  try {
+    const mod = await import(new URL('../public/js/app-download.js?hotfix-test=1', import.meta.url));
+    mod.initAppDownloadMenu();
+    mod.initAppDownloadMenu();
+    assert.equal(bound, 2, 'document click+keydown listeners bound exactly once');
+  } finally {
+    for (const key of Object.keys(previous)) {
+      if (previous[key] === undefined) delete globalThis[key];
+      else globalThis[key] = previous[key];
+    }
+  }
+
+  // Optional header features are additionally guarded at the call sites,
+  // so no future init throw can abort a page module again.
+  const landing = await read('public/js/landing.js');
+  assert.match(landing, /try \{ initAppDownloadMenu\(\); \} catch/, 'landing guards the download menu init');
+  assert.match(landing, /try \{ initAccounts\(\); \} catch/, 'landing guards the accounts init');
+  const room = await read('public/js/room.js');
+  assert.match(room, /try \{ initAccounts\(\); \} catch/, 'room guards the accounts init');
+  const server = await read('public/js/server.js');
+  assert.match(server, /try \{ initAccounts\(\); \} catch/, 'server guards the accounts init');
+});
+
 /* ---------------- Version pins ---------------- */
 
-test('v15.12 version pins roll forward to 15.12.0 everywhere', async () => {
+test('v15.12 version pins roll forward to 15.12.1 everywhere', async () => {
   const pkg = await readJson('package.json');
-  assert.equal(pkg.version, '15.12.0');
+  assert.equal(pkg.version, '15.12.1');
   const constants = await read('src/constants.js');
-  assert.match(constants, /HUSH_VERSION = '15\.12\.0'/);
+  assert.match(constants, /HUSH_VERSION = '15\.12\.1'/);
   const changelog = await readJson('public/changelog.json');
-  assert.equal(changelog.version, '15.12.0');
-  assert.match(changelog.entries[0].titleEn, /^v15\.12:/, 'v15.12 entry on top');
+  assert.equal(changelog.version, '15.12.1');
+  assert.match(changelog.entries[0].titleEn, /^v15\.12(\.1)?:/, 'newest entry on top');
   assert.equal(changelog.entries[0].pointsEn.length, changelog.entries[0].pointsAr.length);
+  assert.ok(changelog.entries.some((e) => /^v15\.12:/.test(e.titleEn)), 'v15.12.0 entry retained below the hotfix');
   assert.ok(changelog.entries.some((e) => /^v15\.11:/.test(e.titleEn)), 'v15.11 entry retained below');
   const libs = await readJson('public/libraries-changelog.json');
-  assert.equal(libs.version, 'libraries-3.12.0');
+  assert.equal(libs.version, 'libraries-3.12.1');
   assert.equal(libs.entries[0].library, 'accounts');
-  assert.equal(libs.entries[0].version, '1.0.0');
+  assert.equal(libs.entries[0].version, '1.0.1', 'hotfix entry on top of the libraries log');
+  assert.ok(libs.entries.some((e) => e.library === 'accounts' && e.version === '1.0.0'), 'accounts 1.0.0 retained below');
   assert.equal(libs.entries[0].pointsEn.length, libs.entries[0].pointsAr.length);
   const cargo = await read('desktop/src-tauri/Cargo.toml');
-  assert.match(cargo, /version = "15\.12\.0"/);
+  assert.match(cargo, /version = "15\.12\.1"/);
   const conf = await readJson('desktop/src-tauri/tauri.conf.json');
-  assert.equal(conf.version, '15.12.0');
+  assert.equal(conf.version, '15.12.1');
 });

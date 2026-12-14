@@ -438,7 +438,7 @@ function bindEvents() {
   initAppPrompt(`hush://${window.location.pathname.slice(1)}${window.location.search}${window.location.hash}`);
   initDesktopDownload();
   initAppUpdate();
-  initAccounts();
+  try { initAccounts(); } catch { /* account button is optional; never block server wiring */ }
   els.replyCancel?.addEventListener('click', clearReply);
   els.messageInput.addEventListener('keydown', (e) => {
     if (e.key === 'Enter' && !e.shiftKey && !e.isComposing) { e.preventDefault(); sendFromComposer(); }
