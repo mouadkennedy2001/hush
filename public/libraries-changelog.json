@@ -1,7 +1,28 @@
 {
-  "version": "libraries-3.12.1",
+  "version": "libraries-3.13.0",
   "updated": "2026-12-14",
   "entries": [
+    {
+      "date": "2026-12-14",
+      "ts": 1797910000000,
+      "library": "responsive",
+      "version": "1.2.0",
+      "kind": "feature",
+      "titleEn": "responsive 1.2.0 — v15.13 maximum-responsiveness layer: one-row 52px compact room/server bars with progressive header folds (1560/1280/1100/820/560px) into the overflow menu, a new server ⋯ menu, channels-as-drawer at <=1100px, narrowing docked panels, height-capped video tiles, and the landing More fold extended to 1024px",
+      "titleAr": "responsive 1.2.0 — طبقة التجاوب الأقصى v15.13: أشرطة غرفة/سيرفر مدمجة بصف واحد وارتفاع 52px مع طيات هيدر تدريجية (1560/1280/1100/820/560px) إلى قائمة المزيد، وقائمة ⋯ جديدة للسيرفر، وقنوات كدرج عند <=1100px، ولوحات جانبية تضيق تدريجيًا، وبلاطات فيديو مقيدة بالارتفاع، وطيّ «المزيد» في الرئيسية ممتد إلى 1024px",
+      "pointsEn": [
+        "public/css/mobile.css (new v15.13 layer, loaded last): .room-bar becomes flex-nowrap at 52px with 34px header buttons; folds at 1560px (icon-only bug/feature/theme/language), 1280px (Log/Libraries into ⋯), 1100px (bug/feature/Designer into ⋯, slimmer status), 820px (Invite/Download/Store into ⋯, icon-only Leave), 560px (wordmark hides). The phone overflow-menu styles are replicated from <=1280px so the ⋯ menu works on tablets.",
+        "public/server.html + public/js/server.js: new #server-bar-menu overflow menu (invite/libraries/store/designer/bug/feature/theme/language) whose items re-trigger the real header controls; updateServerDrawerUi() now treats channels as a drawer at <=1100px like members (inert + is-drawer-open), with scrim/drawer offsets aligned to the 52px bar.",
+        "Panels/tiles: room column 372px -> 324px (<=1400px) -> 288px (<=1200px, min-width:961px guards so the <=960px stacked/scrolling layout is untouched); server columns 232/190px -> 212/176px -> 200/168px above the drawer breakpoint; tiles capped by viewport height (max-height: max(180px, 100dvh - 320px); single/pair max-width: max(280px, (100dvh - 340px) * 1.6)); controls compact 64px -> 56px -> 50px.",
+        "public/js/nav-more.js: MOBILE_QUERY widened from (max-width: 680px) to (max-width: 1024px) with matching mobile.css panel rules, so the landing header keeps one row on tablets. public/js/i18n/ui.js: new control.store / control.designer / control.downloadDesktop keys; room ⋯ menu gains Store/Designer/Download-app entries (room.js runBarAction 'download' re-triggers [data-desktop-download])."
+      ],
+      "pointsAr": [
+        "‏public/css/mobile.css (طبقة v15.13 جديدة تُحمّل أخيرًا): ‎.room-bar يصبح flex-nowrap بارتفاع 52px وأزرار هيدر 34px؛ وطيات عند 1560px (أيقونة فقط للإبلاغ/الاقتراح/المظهر/اللغة)، و1280px (السجل/المكتبات إلى ⋯)، و1100px (الإبلاغ/الاقتراح/المصمم إلى ⋯ وحالة أضيق)، و820px (الدعوة/التنزيل/المتجر إلى ⋯ ومغادرة بأيقونة)، و560px (إخفاء اسم العلامة). وأنماط قائمة الهواتف المنبثقة مكررة من ‎<=1280px لتعمَل قائمة ⋯ على اللوحي.",
+        "‏public/server.html وpublic/js/server.js: قائمة تجاوز ‎#server-bar-menu جديدة (دعوة/مكتبات/متجر/مصمم/إبلاغ/اقتراح/مظهر/لغة) عناصرها تعيد تشغيل عناصر الهيدر الحقيقية؛ وupdateServerDrawerUi() تعامل القنوات كدرج عند ‎<=1100px كالأعضاء (inert وis-drawer-open) مع محاذاة إزاحات الخلفية والأدراج إلى الشريط 52px.",
+        "اللوحات/البلاطات: عمود الغرفة 372px ← 324px (‎<=1400px) ← 288px (‎<=1200px، بحارس min-width:961px حتى لا يتأثر التخطيط المكدس عند ‎<=960px)؛ وأعمدة السيرفر 232/190px ← 212/176px ← 200/168px فوق نقطة الدرج؛ وبلاطات مقيدة بارتفاع المنفذ (max-height: max(180px, 100dvh - 320px)؛ وللمفرد/المزدوج max-width: max(280px, (100dvh - 340px) * 1.6))؛ وأزرار التحكم تضيق 64px ← 56px ← 50px.",
+        "‏public/js/nav-more.js: استعلام MOBILE_QUERY وُسّع من (max-width: 680px) إلى (max-width: 1024px) مع قواعد لوحة مطابقة في mobile.css، فيهيدر الرئيسية يبقى صفًا واحدًا على اللوحي. و‏public/js/i18n/ui.js: مفاتيح جديدة control.store / control.designer / control.downloadDesktop؛ وقائمة ⋯ في الغرفة تكسب مدخلات المتجر/المصمم/تنزيل التطبيق (‏runBarAction في room.js بحالة 'download' تعيد تشغيل [data-desktop-download])."
+      ]
+    },
     {
       "date": "2026-12-14",
       "ts": 1797890000000,

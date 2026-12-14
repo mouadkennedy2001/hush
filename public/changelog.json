@@ -1,6 +1,27 @@
 {
-  "version": "15.12.1",
+  "version": "15.13.0",
   "entries": [
+    {
+      "date": "2026-12-14",
+      "ts": 1797900000000,
+      "kind": "feature",
+      "kindEn": "Feature",
+      "kindAr": "ميزة",
+      "titleEn": "v15.13: maximum responsiveness — the room/server top bar is now ONE compact 52px row that never wraps into two tall rows; header actions fold away progressively (icon-only, then into the overflow menu), the landing More menu now covers tablets, server channels become a slide-in drawer on tablets too, docked panels narrow before they shrink, and video tiles are capped by the available screen height",
+      "titleAr": "v15.13: تجاوب أقصى — الشريط العلوي في الغرفة والسيرفر أصبح صفًا واحدًا مدمجًا بارتفاع 52px لا يلتف أبدًا إلى صفين طويلين؛ وأزرار الهيدر تُطوى تدريجيًا (أيقونة فقط ثم إلى قائمة المزيد)، وقائمة «المزيد» في الرئيسية تغطي الأجهزة اللوحية الآن، وقنوات السيرفر تصبح درجًا منزلقًا على اللوحي أيضًا، واللوحات الجانبية تضيق قبل أن تنكمش، وبلاطات الفيديو تُقاس بالارتفاع المتاح على الشاشة",
+      "pointsEn": [
+        "COMPACT BAR (public/css/mobile.css, new v15.13 layer loaded last): .room-bar is flex-nowrap at 52px with 34px header buttons at every width — the two-row wrapping from the screenshots can no longer happen. Progressive folds: <=1560px bug/feature/theme/language become icon-only; <=1280px Log/Libraries move into the overflow (⋯) menu and the room-code label hides; <=1100px bug/feature/Designer join the menu and the connection text/ping badge slim down; <=820px Invite/Download-app/Store join the menu and Leave goes icon-only; <=560px the brand wordmark hides. Nothing is ever unreachable: folded actions live in the ⋯ menu, which now works from 1280px down (previously phones only).",
+        "SERVER GETS ITS OWN ⋯ MENU + TABLET DRAWERS: server.html gains #server-bar-menu (Invite, Libraries, Store, Designer, bug, feature, theme, language) wired in server.js the same way the room page does it (items re-trigger the real header controls); previously folded actions on the server page simply vanished. Channels now slide in as a drawer at <=1100px like members always did (server.js drawer logic unified on the 1100px breakpoint; the 700px phone breakpoint now only drives placeholder text), with the scrim and drawer tops aligned to the 52px bar.",
+        "PANELS NARROW BEFORE THEY SHRINK: room side panel 372px -> 324px at <=1400px -> 288px at <=1200px (scrolling layout below 960px unchanged); server columns 232/190px -> 212/176px -> 200/168px across the same bands. Video tiles are capped by height — max-height from 100dvh and single/pair tiles max-width calc((100dvh - 340px) * 1.6) — so a lone participant no longer fills half the screen on short windows; control buttons also compact (64px -> 56px -> 50px) before the phone layout takes over.",
+        "LANDING: the v15.11 'More' fold extends from <=680px to <=1024px (nav-more.js query + matching mobile.css rules), so tablet widths keep the one-row header with ping/Store/Designer/More instead of wrapping into three rows. New i18n keys control.store/designer/downloadDesktop label the menu entries in both languages; the room ⋯ menu gains Store, Designer and Download-app entries."
+      ],
+      "pointsAr": [
+        "شريط مدمج (public/css/mobile.css، طبقة v15.13 جديدة تُحمّل أخيرًا): ‎.room-bar أصبح flex-nowrap بارتفاع 52px وأزرار هيدر بارتفاع 34px في كل العروض — فالتفاف الصفين الطويلين في لقطات الشاشة مستحيل الآن. طيات تدريجية: عند ‎<=1560px تصبح أزرار الإبلاغ/الاقتراح/المظهر/اللغة أيقونة فقط؛ وعند ‎<=1280px ينتقل السجل والمكتبات إلى قائمة ⋯ ويختفي وصف رمز الغرفة؛ وعند ‎<=1100px ينضم الإبلاغ/الاقتراح/المصمم إلى القائمة ويضيق نص الاتصال وشارة البينغ؛ وعند ‎<=820px تنضم الدعوة/تنزيل التطبيق/المتجر إلى القائمة ويصبح «مغادرة» أيقونة فقط؛ وعند ‎<=560px يختفي اسم العلامة. ولا شيء يصبح غير متاح أبدًا: فالأزرار المطوية تعيش في قائمة ⋯ التي تعمل الآن من ‎1280px نزولًا (سابقًا للهواتف فقط).",
+        "قائمة ⋯ خاصة بالسيرفر + أدراج لوحية: صفحة السيرفر حصلت على ‎#server-bar-menu (دعوة، مكتبات، متجر، مصمم، إبلاغ، اقتراح، مظهر، لغة) موصولة في server.js بنفس أسلوب صفحة الغرفة (العناصر تعيد تشغيل عناصر الهيدر الحقيقية)؛ وسابقًا كانت الأزرار المطوية في صفحة السيرفر تختفي بلا بديل. والقنوات تنزلق الآن كدرج عند ‎<=1100px مثل الأعضاء دائمًا (منطق الأدراج في server.js وُحّد على نقطة 1100px؛ ونقطة 700px للهواتف تقود نص العنصر النائب فقط الآن)، مع محاذاة الخلفية المعتمة وقمم الأدراج إلى الشريط المدمج 52px.",
+        "اللوحات تضيق قبل أن تنكمش: لوحة الغرفة الجانبية 372px ← 324px عند ‎<=1400px ← 288px عند ‎<=1200px (تخطيط التمرير تحت 960px دون تغيير)؛ وأعمدة السيرفر 232/190px ← 212/176px ← 200/168px عبر النطاقات نفسها. وبلاطات الفيديو تُقاس بالارتفاع — ‎max-height من 100dvh و‎max-width للمفرد/المزدوج calc((100dvh - 340px) * 1.6) — فلا يملأ مشارك وحيد نصف الشاشة على النوافذ القصيرة مجددًا؛ وأزرار التحكم تضيق أيضًا (64px ← 56px ← 50px) قبل أن يتولى تخطيط الهاتف.",
+        "الصفحة الرئيسية: طيّ «المزيد» (v15.11) يمتد من ‎<=680px إلى ‎<=1024px (استعلام nav-more.js وقواعد mobile.css المقابلة)، فالعروض اللوحية تحتفظ بهيدر صف واحد مع البينغ/المتجر/المصمم/المزيد بدل الالتفاف إلى ثلاثة صفوف. ومفاتيح ترجمة جديدة control.store/designer/downloadDesktop تسمّي مدخلات القائمة باللغتين؛ وقائمة ⋯ في الغرفة تكسب المتجر والمصمم وتنزيل التطبيق."
+      ]
+    },
     {
       "date": "2026-12-14",
       "ts": 1797880000000,
