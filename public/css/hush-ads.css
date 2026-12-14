@@ -89,6 +89,84 @@
   to { opacity: 1; transform: none; }
 }
 
+/* v15.10 self-playing animated ad scene (CSS "video" — no media file). */
+.hush-ad-stage { margin: 8px 0 10px; border-radius: 14px; overflow: hidden; border: 1px solid var(--line-blue, var(--color-border)); }
+.hush-ad-stage-sky {
+  position: relative;
+  height: 104px;
+  display: flex;
+  align-items: center;
+  justify-content: center;
+  background:
+    radial-gradient(220px 120px at 20% 0%, rgba(124, 92, 255, 0.55), transparent 70%),
+    radial-gradient(220px 120px at 85% 100%, rgba(57, 194, 215, 0.5), transparent 70%),
+    linear-gradient(135deg, #111827, #312e81 55%, #7c5cff);
+  overflow: hidden;
+}
+.hush-ad-stage-logo {
+  color: #fff;
+  font-weight: 800;
+  font-size: 1.5rem;
+  letter-spacing: -0.02em;
+  text-shadow: 0 2px 18px rgba(124, 92, 255, 0.65);
+  animation: hush-ad-logo-float 2.8s ease-in-out infinite;
+}
+.hush-ad-stage.is-playing .hush-ad-stage-logo { animation-duration: 1.1s; }
+.hush-ad-stage-coin {
+  position: absolute;
+  inset-inline-end: 14px;
+  bottom: 12px;
+  width: 38px;
+  height: 38px;
+  border-radius: 50%;
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  background: linear-gradient(135deg, #fde68a, #f59e0b);
+  color: #92400e;
+  font-weight: 800;
+  font-size: 0.8125rem;
+  box-shadow: 0 4px 14px rgba(245, 158, 11, 0.5);
+  animation: hush-ad-coin-bounce 1.4s ease-in-out infinite;
+}
+.hush-ad-orbit {
+  position: absolute;
+  width: 14px;
+  height: 14px;
+  border-radius: 50%;
+  background: rgba(255, 255, 255, 0.85);
+  box-shadow: 0 0 12px rgba(255, 255, 255, 0.8);
+}
+.hush-ad-orbit-a { inset-inline-start: 12%; top: 18%; animation: hush-ad-orbit-drift 3s ease-in-out infinite; }
+.hush-ad-orbit-b { inset-inline-start: 30%; top: 68%; width: 9px; height: 9px; animation: hush-ad-orbit-drift 3.8s ease-in-out infinite reverse; }
+.hush-ad-orbit-c { inset-inline-start: 72%; top: 26%; width: 11px; height: 11px; animation: hush-ad-orbit-drift 3.3s ease-in-out infinite 0.4s; }
+.hush-ad-stage-caption {
+  display: block;
+  padding: 7px 10px;
+  background: var(--color-surface, #fff);
+  color: var(--color-text-2, #5b6572);
+  font-size: 0.78rem;
+  font-weight: 600;
+  text-align: center;
+}
+.hush-ad-stage.is-playing .hush-ad-stage-caption { animation: hush-ad-caption-in 400ms ease both; }
+@keyframes hush-ad-logo-float {
+  0%, 100% { transform: translateY(0) scale(1); }
+  50% { transform: translateY(-5px) scale(1.04); }
+}
+@keyframes hush-ad-coin-bounce {
+  0%, 100% { transform: translateY(0) rotate(-4deg); }
+  50% { transform: translateY(-8px) rotate(6deg); }
+}
+@keyframes hush-ad-orbit-drift {
+  0%, 100% { transform: translate(0, 0); opacity: 0.65; }
+  50% { transform: translate(10px, -8px); opacity: 1; }
+}
+@keyframes hush-ad-caption-in {
+  from { opacity: 0.4; transform: translateY(3px); }
+  to { opacity: 1; transform: none; }
+}
+
 @media (max-width: 560px) {
   .hush-ad-card {
     inset-inline: 10px;
@@ -102,4 +180,8 @@
 @media (prefers-reduced-motion: reduce) {
   .hush-ad-card { animation: none; }
   .hush-ad-progress-bar { transition-duration: 0.3s; }
+  .hush-ad-stage-logo,
+  .hush-ad-stage-coin,
+  .hush-ad-orbit,
+  .hush-ad-stage.is-playing .hush-ad-stage-caption { animation: none; }
 }

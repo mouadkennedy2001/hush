@@ -659,7 +659,9 @@ export async function createHushServer({
       'invalid-achievement': 400,
       'insufficient-coins': 402,
       'item-exists': 409,
-      'ad-limit': 429
+      'ad-limit': 429,
+      'not-purchased': 400,
+      'not-designer': 403
     };
     const status = statusByCode[error?.code];
     if (status) return res.status(status).json({ error: error.code });
@@ -709,7 +711,8 @@ export async function createHushServer({
     try {
       const itemId = req.body?.itemId ?? req.body?.item_id ?? '';
       const profile = await withProfilePicture(await store.claim(req.params.deviceId, itemId));
-      res.status(201).json({ ok: true, profile });
+      const wallet = await store.getWallet(req.params.deviceId).catch(() => null);
+      res.status(201).json({ ok: true, profile, wallet });
     } catch (error) {
       storeFailure(error, res, next);
     }
@@ -772,6 +775,49 @@ export async function createHushServer({
     try {
       const result = await store.grantAchievement(req.params.deviceId, req.body?.key ?? req.body?.achievement ?? '');
       res.json({ ok: true, ...result });
+    } catch (error) {
+      storeFailure(error, res, next);
+    }
+  });
+
+  // v15.10: coin transaction history, purchase refunds, and the
+  // designer's sales dashboard + published-design editing.
+  app.get('/api/store/:deviceId/coins/history', storeReadLimit, async (req, res, next) => {
+    try {
+      const limit = Math.min(200, Math.max(1, Math.trunc(Number(req.query.limit) || 50)));
+      const events = await store.getCoinHistory(req.params.deviceId, limit);
+      res.json({ ok: true, events });
+    } catch (error) {
+      storeFailure(error, res, next);
+    }
+  });
+
+  app.post('/api/store/:deviceId/refund', storeWriteLimit, async (req, res, next) => {
+    try {
+      const itemId = req.body?.itemId ?? req.body?.item_id ?? '';
+      const result = await store.refund(req.params.deviceId, itemId);
+      const profile = await withProfilePicture(result.profile);
+      res.json({ ok: true, profile, wallet: result.wallet, refundedCoins: result.refundedCoins, commissionClawed: result.commissionClawed });
+    } catch (error) {
+      storeFailure(error, res, next);
+    }
+  });
+
+  app.get('/api/store/:deviceId/designer/stats', storeReadLimit, async (req, res, next) => {
+    try {
+      const stats = await store.getDesignerStats(req.params.deviceId);
+      res.json({ ok: true, stats });
+    } catch (error) {
+      storeFailure(error, res, next);
+    }
+  });
+
+  app.post('/api/store/:deviceId/designer/update', storeWriteLimit, async (req, res, next) => {
+    try {
+      const itemId = req.body?.itemId ?? req.body?.item_id ?? req.body?.id ?? '';
+      const updated = await store.updateDesignerItem(req.params.deviceId, itemId, req.body || {});
+      const profile = await withProfilePicture(updated.profile);
+      res.json({ ok: true, item: updated.item, profile, wallet: updated.wallet });
     } catch (error) {
       storeFailure(error, res, next);
     }

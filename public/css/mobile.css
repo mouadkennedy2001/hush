@@ -1287,3 +1287,63 @@ body, .message-text, .commands-row-summary, .feedback-cycle { overflow-wrap: any
   .messages { overflow: visible !important; max-height: none !important; }
   body { background: #fff; color: #000; }
 }
+
+/* ==========================================================================
+   v15.10 responsive deep layer — header never breaks, dialogs fit phones
+   --------------------------------------------------------------------------
+   Fixes the v15.9 header crowding seen at 320px (phone RTL) and desktop
+   RTL: `body { overflow-wrap: anywhere }` (v15.6) inherited into `.brand`
+   could split "Hush" letter-by-letter, and the mobile `.nav-utility` /
+   `.nav-links` rows scrolled horizontally so controls looked clipped.
+   Now the brand never wraps, utility rows wrap instead of scrolling, and
+   320px-2560px layouts in both languages get room to breathe.
+   ========================================================================== */
+
+.brand,
+.brand span,
+.brand-sm,
+.brand-sm span {
+  flex: none;
+  white-space: nowrap;
+  overflow-wrap: normal;
+  word-break: keep-all;
+  overflow-wrap: normal;
+}
+
+.store-topbar-inner { flex-wrap: wrap; }
+.store-topbar-actions { flex-wrap: wrap; min-width: 0; }
+.store-topbar-actions .btn { white-space: normal; }
+
+.nav-utility,
+.nav-links { max-width: 100%; }
+
+@media (max-width: 680px) {
+  .store-topbar-inner { row-gap: 6px; padding-block: 6px; }
+  .store-topbar-actions { gap: 6px; }
+  .store-topbar-actions .coin-chip { min-height: 44px; }
+  .store-topbar-actions .btn-sm { min-height: 44px; padding-inline: 10px; }
+  .store-confirm-dialog { width: calc(100vw - 16px); max-height: calc(100dvh - 24px); }
+  .store-confirm-actions { flex-direction: column; }
+  .store-confirm-actions .btn { width: 100%; min-height: 48px; }
+  .designer-templates { grid-template-columns: 1fr 1fr; }
+  .designer-stats-grid { grid-template-columns: 1fr 1fr; }
+  .designer-draft-row { flex-wrap: wrap; }
+  .designer-draft-row .btn { min-height: 44px; }
+}
+
+@media (max-width: 420px) {
+  .brand { font-size: 18px; gap: 7px; }
+  .brand svg { width: 24px; height: 24px; }
+  .designer-templates { grid-template-columns: 1fr; }
+}
+
+@media (min-width: 1800px) {
+  .store-shell { width: min(1360px, calc(100% - 64px)); }
+  .designer-shell { width: min(1440px, calc(100% - 64px)); }
+  .store-grid { grid-template-columns: repeat(auto-fit, minmax(280px, 1fr)); }
+}
+
+@media (max-height: 540px) and (orientation: landscape) {
+  .store-confirm-dialog { max-height: 94dvh; }
+  .store-confirm-inner { overflow-y: auto; }
+}

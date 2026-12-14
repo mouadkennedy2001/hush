@@ -105,14 +105,14 @@ test('v15.6 suggestions are ranked and forgiving', () => {
 
 /* ---------------- Version ---------------- */
 
-test('v15.6 version is 15.9.0 in package, constants and changelog', async () => {
+test('v15.6 version is 15.10.0 in package, constants and changelog', async () => {
   const pkg = JSON.parse(await read('package.json'));
-  assert.equal(pkg.version, '15.9.0');
+  assert.equal(pkg.version, '15.10.0');
   const constants = await read('src/constants.js');
-  assert.match(constants, /HUSH_VERSION = '15\.9\.0'/);
+  assert.match(constants, /HUSH_VERSION = '15\.10\.0'/);
   const changelog = JSON.parse(await read('public/changelog.json'));
-  assert.equal(changelog.version, '15.9.0');
-  assert.match(changelog.entries[0].titleEn, /v15\.9/, 'newest changelog entry on top');
-  assert.match(changelog.entries[0].titleAr, /v15\.9/, 'Arabic title matches');
+  assert.equal(changelog.version, '15.10.0');
+  assert.match(changelog.entries[0].titleEn, /v15\.10/, 'newest changelog entry on top');
+  assert.match(changelog.entries[0].titleAr, /v15\.10/, 'Arabic title matches');
   assert.ok(changelog.entries.some((e) => /v15\.8/.test(e.titleEn)), 'v15.8 entry retained below');
 });

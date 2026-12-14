@@ -82,6 +82,14 @@
       </div>
     </section>
 
+    <section class="store-profile-settings" aria-label="Coin history">
+      <h2 class="store-settings-title">Coin history</h2>
+      <p class="store-settings-copy">Every coin you earn or spend on this device.</p>
+      <ul class="store-history-list" id="store-coin-history"></ul>
+      <p class="store-history-empty" id="store-history-empty" hidden>No coin activity yet. Watch an ad or earn an achievement.</p>
+      <button class="btn btn-quiet btn-sm" type="button" id="store-history-reload">Reload history</button>
+    </section>
+
     <section class="store-profile-settings">
       <h2 class="store-settings-title">Your public profile</h2>
       <p class="store-settings-copy">Profile name</p>
@@ -115,6 +123,19 @@
 
     <p class="store-footer-note" id="store-footer-note"></p>
   </main>
+
+  <dialog class="store-confirm-dialog" id="store-confirm-dialog" aria-labelledby="store-confirm-title">
+    <div class="store-confirm-inner">
+      <h2 id="store-confirm-title">Buy this design?</h2>
+      <p id="store-confirm-body"></p>
+      <p class="store-confirm-note" id="store-confirm-note" hidden></p>
+      <div class="store-confirm-actions">
+        <button class="btn btn-primary" type="button" id="store-confirm-yes">Buy</button>
+        <button class="btn btn-quiet" type="button" id="store-confirm-earn" hidden>Earn a coin</button>
+        <button class="btn btn-quiet" type="button" id="store-confirm-no">Cancel</button>
+      </div>
+    </div>
+  </dialog>
 
   <noscript>
     <div style="position:fixed;inset:auto 16px 16px 16px;z-index:200;padding:14px 18px;border-radius:12px;background:#fff;color:#1b1b1b;box-shadow:0 8px 30px rgba(0,0,0,.25)">

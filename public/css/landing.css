@@ -1700,11 +1700,9 @@ html[dir="rtl"] .credit-name-ar {
 
   .nav-utility {
     grid-area: utility;
-    flex-wrap: nowrap;
+    flex-wrap: wrap;
     gap: 4px;
-    overflow-x: auto;
-    overscroll-behavior-inline: contain;
-    scrollbar-width: none;
+    overflow-x: visible;
     padding-block: 1px;
   }
 
@@ -1715,14 +1713,12 @@ html[dir="rtl"] .credit-name-ar {
 
   .nav-links {
     grid-area: links;
-    flex-wrap: nowrap;
+    flex-wrap: wrap;
     justify-content: flex-start;
-    gap: 12px;
+    gap: 6px 12px;
     margin: 0;
     padding: 0 0 2px;
-    overflow-x: auto;
-    overscroll-behavior-inline: contain;
-    scrollbar-width: none;
+    overflow-x: visible;
   }
 
   .nav-links a {

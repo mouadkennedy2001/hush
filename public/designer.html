@@ -66,6 +66,17 @@
       <div class="hush-ad-progress designer-earn-progress" hidden id="designer-earn-progress"><span class="hush-ad-progress-bar" id="designer-earn-bar"></span></div>
     </section>
 
+    <section class="designer-panel designer-stats-panel" aria-label="Your designer sales">
+      <h2 class="designer-stats-title">Your designer sales</h2>
+      <div class="designer-stats-grid">
+        <div class="designer-stat"><span>Designs</span><strong id="designer-stats-items">0</strong></div>
+        <div class="designer-stat"><span>Sales</span><strong id="designer-stats-sales">0</strong></div>
+        <div class="designer-stat"><span>Gross coins</span><strong id="designer-stats-gross">0</strong></div>
+        <div class="designer-stat"><span>Your 80% commission</span><strong id="designer-stats-commission">0</strong></div>
+      </div>
+      <button type="button" class="btn btn-quiet btn-sm" id="designer-stats-reload">Reload sales</button>
+    </section>
+
     <div class="designer-layout">
       <section class="designer-panel designer-controls" aria-label="Design controls">
         <div class="designer-field">
@@ -86,6 +97,18 @@
           <button type="button" class="btn btn-quiet btn-sm" id="designer-random">Randomize</button>
         </div>
 
+        <div class="designer-field">
+          <span class="designer-label">Full-design templates</span>
+          <div class="designer-templates" id="designer-templates">
+            <button type="button" class="designer-template-btn" data-template="frame">Complete frame</button>
+            <button type="button" class="designer-template-btn" data-template="banner">Complete banner</button>
+            <button type="button" class="designer-template-btn" data-template="name">Complete name</button>
+            <button type="button" class="designer-template-btn" data-template="theme">Complete theme</button>
+            <button type="button" class="designer-template-btn" data-template="emoji">Emoji pack start</button>
+            <button type="button" class="designer-template-btn" data-template="sound">Sound pack start</button>
+          </div>
+        </div>
+
         <div class="designer-field" data-for="avatar-frame banner name-color theme">
           <span class="designer-label">Animation</span>
           <div class="designer-seg" id="designer-animation" role="group" aria-label="Animation">
@@ -94,6 +117,7 @@
             <button type="button" data-value="shine" aria-pressed="true">Shine</button>
             <button type="button" data-value="spin" aria-pressed="false">Spin ring</button>
             <button type="button" data-value="float" aria-pressed="false">Float</button>
+            <button type="button" data-value="bounce" aria-pressed="false">Bounce</button>
           </div>
         </div>
 
@@ -105,6 +129,18 @@
             <button type="button" data-value="stripes" aria-pressed="false">Stripes</button>
             <button type="button" data-value="grid" aria-pressed="false">Grid</button>
             <button type="button" data-value="sparkle" aria-pressed="false">Sparkle</button>
+            <button type="button" data-value="waves" aria-pressed="false">Waves</button>
+          </div>
+        </div>
+
+        <div class="designer-field" data-for="avatar-frame banner name-color theme">
+          <span class="designer-label">Border style</span>
+          <div class="designer-seg" id="designer-border" role="group" aria-label="Border style">
+            <button type="button" data-value="none" aria-pressed="true">None</button>
+            <button type="button" data-value="solid" aria-pressed="false">Solid</button>
+            <button type="button" data-value="double" aria-pressed="false">Double</button>
+            <button type="button" data-value="dashed" aria-pressed="false">Dashed</button>
+            <button type="button" data-value="dotted" aria-pressed="false">Dotted</button>
           </div>
         </div>
 
@@ -183,10 +219,38 @@
           <button type="button" class="btn btn-quiet" id="designer-reset">Reset draft</button>
           <p class="designer-status" id="designer-status" role="status" aria-live="polite"></p>
         </div>
+
+        <div class="designer-field">
+          <span class="designer-label">Saved drafts</span>
+          <div class="designer-draft-row">
+            <label class="designer-draft-name">Draft name <input type="text" id="designer-draft-name" maxlength="48" placeholder="My neon frame" autocomplete="off" /></label>
+            <button type="button" class="btn btn-quiet btn-sm" id="designer-draft-save">Save draft</button>
+          </div>
+          <div class="designer-drafts" id="designer-drafts"></div>
+        </div>
+
+        <div class="designer-field">
+          <span class="designer-label">Design file</span>
+          <div class="designer-draft-row">
+            <button type="button" class="btn btn-quiet btn-sm" id="designer-export">Export design</button>
+            <button type="button" class="btn btn-quiet btn-sm" id="designer-import-btn">Import design</button>
+            <input type="file" id="designer-import-file" accept="application/json,.json" hidden />
+          </div>
+        </div>
+
+        <div class="designer-field">
+          <span class="designer-label">Edit a published design</span>
+          <div class="designer-draft-row">
+            <label class="designer-draft-name">Published item id <input type="text" id="designer-edit-id" maxlength="64" placeholder="my-cool-frame" autocomplete="off" /></label>
+            <button type="button" class="btn btn-quiet btn-sm" id="designer-edit-load">Load for editing</button>
+          </div>
+          <button type="button" class="btn btn-primary btn-sm" id="designer-update-published" disabled>Save changes to published design</button>
+        </div>
       </section>
 
       <aside class="designer-preview-col">
         <section class="store-preview-card designer-preview-card" aria-label="Live preview">
+          <p class="designer-buyer-preview-label">Buyer preview</p>
           <div class="designer-preview-banner" id="designer-preview-banner">
             <div class="store-preview-banner designer-banner" id="designer-banner"></div>
           </div>
