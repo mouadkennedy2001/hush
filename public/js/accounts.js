@@ -468,7 +468,14 @@ export function initAccounts() {
   if (typeof document === 'undefined') return;
   accountButton = document.querySelector('[data-account-btn]');
   if (!accountButton) {
-    const anchor = document.querySelector('.nav-core, .nav-actions, .store-topbar-actions, .room-bar-actions');
+    // Prefer .nav-core explicitly: a selector LIST returns the first match
+    // in document order, so '.nav-core, .nav-actions' matched the .nav-actions
+    // ancestor on the landing page — leaving the button a loose grid item
+    // that dropped onto its own stretched row at <=680px (v15.14.1).
+    const anchor = document.querySelector('.nav-core')
+      || document.querySelector('.nav-actions')
+      || document.querySelector('.store-topbar-actions')
+      || document.querySelector('.room-bar-actions');
     if (!anchor) return;
     accountButton = el('button', 'btn btn-quiet btn-sm account-btn', pick('Account', 'الحساب'));
     accountButton.type = 'button';

@@ -41,12 +41,13 @@ test('v15.7 libraries log labels every library correctly and has a deps tab', as
   assert.match(js, /\{ id: 'deps', label:/, 'Dependencies filter tab exists');
 
   const data = await readJson('public/libraries-changelog.json');
-  assert.equal(data.version, 'libraries-3.14.0');
-  // v15.14 inserted accounts 1.1.0 over v15.13's responsive 1.2.0 (and
-  // v15.12.1's accounts 1.0.1 over accounts 1.0.0), so deps now sits at
-  // index 8 (below accounts 1.1.0, responsive 1.2.0, accounts 1.0.1/1.0.0,
-  // responsive 1.1.0, designer 1.1.0/1.0.0 and the v15.8 store entry).
-  assert.equal(data.entries[8].library, 'deps', 'deps update sits below the newer accounts/responsive/store/designer entries');
+  assert.equal(data.version, 'libraries-3.14.1');
+  // v15.14.1 inserted responsive 1.2.1 over v15.14's accounts 1.1.0 (over
+  // v15.13's responsive 1.2.0, and v15.12.1's accounts 1.0.1 over accounts
+  // 1.0.0), so deps now sits at index 9 (below responsive 1.2.1, accounts
+  // 1.1.0, responsive 1.2.0, accounts 1.0.1/1.0.0, responsive 1.1.0,
+  // designer 1.1.0/1.0.0 and the v15.8 store entry).
+  assert.equal(data.entries[9].library, 'deps', 'deps update sits below the newer accounts/responsive/store/designer entries');
   assert.ok(
     data.entries[0].ts > data.entries[1].ts
       && data.entries[1].ts > data.entries[2].ts
@@ -54,10 +55,11 @@ test('v15.7 libraries log labels every library correctly and has a deps tab', as
       && data.entries[3].ts > data.entries[4].ts
       && data.entries[4].ts > data.entries[5].ts
       && data.entries[5].ts > data.entries[6].ts
-      && data.entries[6].ts > data.entries[7].ts,
+      && data.entries[6].ts > data.entries[7].ts
+      && data.entries[7].ts > data.entries[8].ts,
     'entries remain newest-first'
   );
-  assert.match(data.entries[8].pointsEn.join(' '), /dotenv 16\.6\.1 to 18\.0\.10/, 'entry documents the dotenv major jump');
+  assert.match(data.entries[9].pointsEn.join(' '), /dotenv 16\.6\.1 to 18\.0\.10/, 'entry documents the dotenv major jump');
 });
 
 /* ---------------- Responsive deep fixes ---------------- */
@@ -92,17 +94,18 @@ test('v15.7 404 viewport matches the other pages', async () => {
 
 /* ---------------- Version ---------------- */
 
-test('v15.7 version is 15.14.0 in package, constants, changelog and desktop config', async () => {
+test('v15.7 version is 15.14.1 in package, constants, changelog and desktop config', async () => {
   const pkg = await readJson('package.json');
-  assert.equal(pkg.version, '15.14.0');
+  assert.equal(pkg.version, '15.14.1');
   const constants = await read('src/constants.js');
-  assert.match(constants, /HUSH_VERSION = '15\.14\.0'/);
+  assert.match(constants, /HUSH_VERSION = '15\.14\.1'/);
   const changelog = await readJson('public/changelog.json');
-  assert.equal(changelog.version, '15.14.0');
-  assert.match(changelog.entries[0].titleEn, /^v15\.14:/, 'newest entry on top');
+  assert.equal(changelog.version, '15.14.1');
+  assert.match(changelog.entries[0].titleEn, /^v15\.14\.1:/, 'newest entry on top');
+  assert.ok(changelog.entries.some((e) => /^v15\.14:/.test(e.titleEn)), 'v15.14 entry retained below');
   assert.ok(changelog.entries.some((e) => /^v15\.7:/.test(e.titleEn)), 'v15.7 entry retained below');
   const cargo = await read('desktop/src-tauri/Cargo.toml');
-  assert.match(cargo, /version = "15\.14\.0"/);
+  assert.match(cargo, /version = "15\.14\.1"/);
   const conf = await readJson('desktop/src-tauri/tauri.conf.json');
-  assert.equal(conf.version, '15.14.0');
+  assert.equal(conf.version, '15.14.1');
 });

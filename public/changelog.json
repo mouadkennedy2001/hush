@@ -1,6 +1,25 @@
 {
-  "version": "15.14.0",
+  "version": "15.14.1",
   "entries": [
+    {
+      "date": "2026-12-14",
+      "ts": 1797940000000,
+      "kind": "fix",
+      "kindEn": "Fix",
+      "kindAr": "إصلاح",
+      "titleEn": "v15.14.1: hotfix — landing header buttons no longer overlap on phones: text-bearing buttons size to their content and wrap cleanly, Store goes truly icon-only, and the Account button joins the header core row instead of dropping onto its own row",
+      "titleAr": "v15.14.1: إصلاح عاجل — أزرار هيدر الصفحة الرئيسية لم تعد تتداخل على الهواتف: الأزرار النصية تُقاس بمحتواها وتلتف نظيفًا، والمتجر يصبح أيقونة فقط فعلًا، وزر «الحساب» ينضم إلى صف الهيدر الأساسي بدل السقوط في صف منفرد",
+      "pointsEn": [
+        "ROOT CAUSE (visible at ~360px in Arabic RTL): at <=680px landing.css pins .nav-utility .btn-sm to a fixed 38px icon-only box, but the Store / Designer / More buttons carry VISIBLE text spans (they were never in the icon-only label lists), so the glyphs overflowed their boxes and painted over neighbouring buttons. The new v15.14.1 layer in mobile.css (loaded last) makes text-bearing buttons width:auto with 44px touch targets, turns Store into a true 44px icon-only button (label restored inside the expanded More panel), keeps the ping badge compact and unshrinkable, lets the utility/core rows wrap instead of squeezing, and clips/ellipsizes every header label inside its own button so nothing can ever paint over a neighbour again.",
+        "ACCOUNT BUTTON PLACEMENT: accounts.js anchored the button with querySelector('.nav-core, .nav-actions, ...') — a selector list returns the first match in DOCUMENT order, so the .nav-actions ancestor always won on the landing page. At <=680px .nav-actions is display:contents, which turned the button into a loose grid item stretched across its own third row. The anchor is now queried explicitly (.nav-core first), and the <=680px nav grid sizes the brand track to auto with the core track flexible so the core cluster (Account/theme/language/Open a room) wraps cleanly inside its cell at 320px instead of overflowing.",
+        "VERIFIED IN A REAL BROWSER at 320px and 360px in Arabic (RTL) and English (LTR), collapsed and with the More panel open: zero overlapping elements and zero horizontal overflow in every state (the expanded panel also restores full labels for Support/Download/Log/Libraries/bug/feature/join/tour at tablet widths, whose fixed 36px icon boxes had the same overflow). CSS-only plus the one-line anchor fix: nothing about accounts, email or routing changes."
+      ],
+      "pointsAr": [
+        "السبب الجذري (ظاهر عند ~360px بالعربية RTL): عند ‎<=680px تثبّت landing.css ‎.nav-utility .btn-sm بعرض أيقونة-فقط ثابت 38px، لكن أزرار المتجر/المصمم/المزيد تحمل نصوصًا ظاهرة (لم تكن أبدًا ضمن قوائم التسميات الأيقونة-فقط)، ففاقت الأحرف صناديقها ورُسمت فوق الأزرار المجاورة. طبقة v15.14.1 الجديدة في mobile.css (تُحمّل أخيرًا) تجعل الأزرار النصية بعرض تلقائي وأهداف لمس 44px، وتحوّل المتجر إلى زر أيقونة-فقط حقيقي 44px (وتُستعاد تسميته داخل لوحة «المزيد» المفتوحة)، وتبقي شارة البينق مدمجة لا تنكمش، وتدع صفَّي الأدوات والأساس يلتفّان بدل الانحشار، وتقصّ كل تسمية هيدر داخل زرها (ellipsis) فلا يرسم أي عنصر فوق جاره أبدًا مجددًا.",
+        "موضع زر «الحساب»: كان accounts.js يثبّته بـ querySelector('.nav-core, .nav-actions, ...') — وقائمة المحددات تعيد أول تطابق بترتيب المستند، فكان الجد ‎.nav-actions يفوز دائمًا في الرئيسية. وعند ‎<=680px يكون ‎.nav-actions بلا صندوق (display:contents) فصار الزر عنصر شبكة سائبًا ممتدًا في صف ثالث خاص. الآن يُستعلَم ‎.nav-core صراحة أولًا، وشبكة الهيدر عند ‎<=680px تُقاس فيها خانة العلامة تلقائيًا وخانة الأساس مرنة، فتلتف مجموعة الأساس (الحساب/المظهر/اللغة/فتح غرفة) نظيفًا داخل خليتها عند 320px بدل تجاوز الصف.",
+        "تُحقق منه في متصفح حقيقي عند 320px و360px بالعربية (RTL) والإنجليزية (LTR)، مطويًا ومفتوحًا بلوحة «المزيد»: صفر عناصر متداخلة وصفر تجاوز أفقي في كل حالة (واللوحة المفتوحة تستعيد أيضًا التسميات الكاملة للدعم/التنزيل/السجل/المكتبات/الإبلاغ/الاقتراح/الانضمام/الجولة عند عروض اللوحي، التي كانت صناديقها الثابتة 36px تعاني الفيض نفسه). ‏CSS فقط مع إصلاح سطر المرساة: لا شيء في الحسابات أو البريد أو التوجيه يتغير."
+      ]
+    },
     {
       "date": "2026-12-14",
       "ts": 1797920000000,

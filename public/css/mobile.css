@@ -1809,3 +1809,106 @@ a.btn { touch-action: manipulation; }
   .account-extra-actions .account-link-btn { flex: 1 1 100%; justify-content: flex-start; }
   .account-reset-block .btn { align-self: stretch; }
 }
+
+/* ==========================================================================
+   v15.14.1 layer — landing header anti-overlap (phones, RTL + LTR)
+   --------------------------------------------------------------------------
+   At <=680px landing.css pins `.nav-utility .btn-sm` to a fixed 38px
+   icon-only box, but the Store / Designer / More buttons carry VISIBLE
+   text spans — the glyphs overflowed the box and collided with their
+   neighbours (the reported screenshot: متجر Hush / المصمم / المزيد all
+   superimposed at ~360px). Now text-bearing buttons size to their
+   content and WRAP to a clean next line instead of overlapping, the
+   Store button (the only one with an icon) goes truly icon-only, the
+   ping badge stays compact and unshrinkable, and every header button
+   clips/ellipsizes its label instead of painting over its neighbour.
+   The expanded "More" panel restores the Store label like the others.
+   ========================================================================== */
+.site-nav .nav-utility > *,
+.site-nav .nav-core > * { min-width: 0; }
+.site-nav .nav-utility .btn,
+.site-nav .nav-core .btn { max-width: 100%; overflow: hidden; }
+.site-nav .nav-utility .btn > span,
+.site-nav .nav-core .btn > span {
+  min-width: 0;
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+
+@media (max-width: 1024px) {
+  /* Collapsed utility row may wrap (More fold styles) — never overlap. */
+  .nav-utility { flex-wrap: wrap; }
+  .nav-utility .ping-badge { flex: none; }
+  /* Expanded panel restores labels (v15.11/v15.13) — labels need auto
+     width too, or they overflow the fixed 36px icon boxes on tablets. */
+  .site-nav.is-more-open .nav-utility .btn-sm,
+  .site-nav.is-more-open .nav-utility .nav-support {
+    width: auto;
+    min-width: 44px;
+    padding-inline: 12px;
+  }
+  .site-nav.is-more-open .nav-utility .nav-support span {
+    position: static;
+    width: auto;
+    height: auto;
+    overflow: visible;
+    clip-path: none;
+  }
+}
+
+@media (max-width: 680px) {
+  /* Text-bearing utility buttons size to content (min 44px touch target)
+     instead of the fixed 38px icon box; the row wraps cleanly. */
+  .nav-utility .btn-sm {
+    width: auto;
+    min-width: 44px;
+    min-height: 44px;
+    padding-inline: 12px;
+  }
+  /* Store has an icon — icon-only on phones, label restored in the panel. */
+  .nav-utility a[href="/store"] {
+    width: 44px;
+    min-width: 44px;
+    padding: 8px;
+  }
+  .nav-utility a[href="/store"] > span {
+    position: absolute;
+    width: 1px;
+    height: 1px;
+    overflow: hidden;
+    clip-path: inset(50%);
+    white-space: nowrap;
+  }
+  .site-nav.is-more-open .nav-utility a[href="/store"] {
+    width: auto;
+    min-width: 44px;
+    padding: 8px 12px;
+  }
+  .site-nav.is-more-open .nav-utility a[href="/store"] > span {
+    position: static;
+    width: auto;
+    height: auto;
+    overflow: visible;
+    clip-path: none;
+    white-space: normal;
+  }
+  .nav-utility .nav-more-btn {
+    width: auto;
+    min-width: 44px;
+    padding-inline: 10px;
+  }
+  .nav-utility .ping-badge {
+    flex: none;
+    min-height: 44px;
+    font-size: 0.75rem;
+    padding: 4px 8px;
+    white-space: nowrap;
+  }
+  /* Account/theme/lang/open-room cluster wraps as a whole, never squeezes.
+     The brand track is auto-sized and the core track takes the rest, so a
+     wrapping core shrinks into its cell instead of overflowing the row. */
+  .nav-inner { grid-template-columns: minmax(0, auto) minmax(0, 1fr); }
+  .nav-core { flex-wrap: wrap; }
+  .nav-core .account-btn { min-height: 44px; padding-inline: 10px; }
+}
