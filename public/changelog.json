@@ -1,6 +1,25 @@
 {
-  "version": "15.12.0",
+  "version": "15.12.1",
   "entries": [
+    {
+      "date": "2026-12-14",
+      "ts": 1797880000000,
+      "kind": "fix",
+      "kindEn": "Fix",
+      "kindAr": "إصلاح",
+      "titleEn": "v15.12.1: hotfix — every button on the landing page works again: the new Download-app menu threw during init (document.dataset is undefined on Document in browsers) and aborted the page script before any button wiring ran",
+      "titleAr": "v15.12.1: إصلاح عاجل — كل أزرار الصفحة الرئيسية تعمل مجددًا: قائمة «تنزيل التطبيق» الجديدة رمَت خطأً أثناء التهيئة (document.dataset غير معرّف على Document في المتصفحات) فأوقفت سكربت الصفحة قبل ربط أي زر",
+      "pointsEn": [
+        "ROOT CAUSE (15.12.0 regression): public/js/app-download.js tracked its one-time document listeners via document.dataset.appDownloadGlobalBound — but Document has no dataset property in browsers (it belongs to Element), so the read threw a TypeError inside initAppDownloadMenu(). Landing called it before initAccounts() and before all later button wiring, so module evaluation aborted: the theme/ping inits above it still ran, everything below stayed dead — exactly the reported 'all buttons do nothing'.",
+        "FIX: the once-flag is now a plain module boolean that cannot throw, and landing/room/server additionally wrap the optional v15.12 inits (download menu, account button) in try/catch so no optional feature can ever abort a page module again. A regression test executes the init against a browser-shaped document (dataset undefined) and asserts the document listeners bind exactly once.",
+        "Nothing else changes: the web deploys fix themselves on push, and the desktop shell loads the remote site, so even 15.12.0 installs show working buttons immediately; the updater offers the regular 15.12.1 installers as usual."
+      ],
+      "pointsAr": [
+        "السبب الجذري (تراجع 15.12.0): ملف app-download.js كان يتتبع مستمعاته لمرة واحدة عبر document.dataset.appDownloadGlobalBound — لكن Document لا يملك خاصية dataset في المتصفحات (هي خاصة بـ Element)، فالقراءة رمت TypeError داخل initAppDownloadMenu(). والصفحة الرئيسية تستدعيه قبل initAccounts() وقبل كل ربط أزرار لاحق، فتوقف تقييم الموديول: التهيئات أعلاه (المظهر/البينغ) عملت، وكل ما تحتها مات — وهو حرفيًا «كل الأزرار لا تعمل».",
+        "الإصلاح: علم المرة الواحدة أصبح متغيرًا عاديًا في الموديول لا يمكن أن يرمي خطأً، والصفحة الرئيسية والغرفة والسيرفر تلف الآن التهيئات الاختيارية الجديدة (قائمة التنزيل وزر الحساب) بـ try/catch بحيث لا يستطيع أي عنصر اختياري إيقاف موديول صفحة مجددًا. واختبار انحدار ينفّذ التهيئة مقابل وثيقة بشكل المتصفح (dataset غير معرّف) ويتحقق أن مستمعات الوثيقة تُربط مرة واحدة بالضبط.",
+        "لا شيء آخر يتغير: الويب يُنشر إصلاحه تلقائيًا عند الدفع، وغلاف سطح المكتب يحمّل الموقع البعيد، فتظهر الأزرار عاملة فورًا حتى في تثبيتات 15.12.0؛ والمحدّث يعرض مثبتات 15.12.1 كالمعتاد."
+      ]
+    },
     {
       "date": "2026-12-14",
       "ts": 1797860000000,

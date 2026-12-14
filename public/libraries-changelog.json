@@ -1,7 +1,24 @@
 {
-  "version": "libraries-3.12.0",
+  "version": "libraries-3.12.1",
   "updated": "2026-12-14",
   "entries": [
+    {
+      "date": "2026-12-14",
+      "ts": 1797890000000,
+      "library": "accounts",
+      "version": "1.0.1",
+      "kind": "fix",
+      "titleEn": "accounts 1.0.1 — hotfix: app-download once-flag is a module boolean (document.dataset is undefined on Document and threw during init, aborting landing wiring); landing/room/server guard the optional download-menu and accounts inits with try/catch so optional features can never abort page wiring again",
+      "titleAr": "accounts 1.0.1 — إصلاح عاجل: علم المرة الواحدة في app-download أصبح متغير موديول (document.dataset غير معرّف على Document ورمى خطأ أثناء التهيئة فأوقف ربط الصفحة الرئيسية)؛ والرئيسية والغرفة والسيرفر تحرس تهيئتي قائمة التنزيل والحساب الاختياريتين بـ try/catch حتى لا يوقع أي عنصر اختياري ربط الصفحة مجددًا",
+      "pointsEn": [
+        "public/js/app-download.js: replaced document.dataset.appDownloadGlobalBound (Document has no dataset in browsers; the read threw TypeError) with a module-level `let globalBound = false`. Reproduced locally with a dataset-less document stub: threw before, binds click+keydown exactly once after.",
+        "public/js/landing.js, room.js, server.js: initAppDownloadMenu()/initAccounts() calls wrapped in try/catch — optional header features must never abort the module evaluation that wires the page's buttons. Regression coverage in tests/v1512-accounts-keys-security.test.js executes the init under browser-shaped document semantics."
+      ],
+      "pointsAr": [
+        "‏public/js/app-download.js: استُبدل document.dataset.appDownloadGlobalBound (‏Document لا يملك dataset في المتصفحات؛ القراءة رمت TypeError) بمتغير موديول `let globalBound = false`. أُعيد إنتاج العطل محليًا بنسخة وثيقة بلا dataset: كان يرمي قبلًا، وبعد الإصلاح يربط النقر وkeydown مرة واحدة بالضبط.",
+        "‏public/js/landing.js وroom.js وserver.js: استدعاءا initAppDownloadMenu() وinitAccounts() ملفوفان بـ try/catch — فالعناصر الاختيارية للهيدر لا يجب أن توقف أبدًا تقييم الموديول الذي يربط أزرار الصفحة. وتغطية الانحدار في tests/v1512-accounts-keys-security.test.js تنفّذ التهيئة بدلالة وثيقة المتصفح."
+      ]
+    },
     {
       "date": "2026-12-14",
       "ts": 1797870000000,

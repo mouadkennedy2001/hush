@@ -712,7 +712,7 @@ function bindEvents() {
   initAppPrompt(`hush://${window.location.pathname.slice(1)}${window.location.search}${window.location.hash}`);
   initDesktopDownload();
   initAppUpdate();
-  initAccounts();
+  try { initAccounts(); } catch { /* account button is optional; never block room wiring */ }
   els.roomReplyCancel?.addEventListener('click', clearReply);
 
   els.messageInput.addEventListener('input', handleDraftInput);

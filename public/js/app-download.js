@@ -12,6 +12,12 @@
 
 import { inDesktopApp } from './app-prompt.js';
 
+// Module-level once-flag. (v15.12.0 bug: this used `document.dataset`,
+// which is undefined in browsers — Document has no dataset — so the
+// init threw and aborted the whole landing module, leaving every
+// button unwired. A plain module boolean cannot throw.)
+let globalBound = false;
+
 function closeAll(except = null) {
   document.querySelectorAll('[data-app-download]').forEach((wrap) => {
     if (wrap === except) return;
@@ -50,8 +56,8 @@ export function initAppDownloadMenu() {
     });
   });
 
-  if (document.dataset.appDownloadGlobalBound === '1') return;
-  document.dataset.appDownloadGlobalBound = '1';
+  if (globalBound) return;
+  globalBound = true;
   document.addEventListener('click', (event) => {
     if (!event.target.closest?.('[data-app-download]')) closeAll();
   });
