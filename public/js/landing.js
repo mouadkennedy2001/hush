@@ -12,6 +12,8 @@ import { initServerFailover } from './server-failover.js';
 import { initDesktopDownload } from './desktop-download.js';
 import { initAppUpdate } from './app-update.js';
 import { initNavMore } from './nav-more.js';
+import { initAppDownloadMenu } from './app-download.js';
+import { initAccounts } from './accounts.js';
 
 const $ = (selector, root = document) => root.querySelector(selector);
 const $$ = (selector, root = document) => [...root.querySelectorAll(selector)];
@@ -35,6 +37,8 @@ initServerFailover();
 initDesktopDownload();
 initAppUpdate();
 initNavMore();
+initAppDownloadMenu();
+initAccounts();
 applyPageMeta();
 
 // Installed-PWA protocol handler: hush://r/CODE and hush://s/ID?invite=…

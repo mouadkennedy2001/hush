@@ -68,7 +68,32 @@ export function createTurnCredential({
  *   3. built-in Open Relay static-auth URLs + public shared secret
  * Set TURN_DISABLED=1 to skip TURN entirely.
  */
-export function buildIceServers(env = process.env, now = Date.now()) {
+/** Which TURN backend would serve right now — names only, never secrets. */
+export function describeTurn(env = process.env) {
+  if (/^(1|true|yes|on)$/i.test(String(env.TURN_DISABLED ?? '').trim())) {
+    return { backend: 'disabled', ttlSeconds: 0, urlCount: splitList(env.STUN_URLS).length || DEFAULT_STUN_URLS.length };
+  }
+  const turnUrls = splitList(env.TURN_URLS);
+  if (String(env.TURN_USERNAME ?? '').trim() && String(env.TURN_CREDENTIAL ?? '').trim()) {
+    return { backend: 'static', ttlSeconds: 0, urlCount: turnUrls.length || DEFAULT_TURN_URLS.length };
+  }
+  if (String(env.TURN_SECRET ?? '').trim() && turnUrls.length) {
+    return { backend: 'selfhosted', ttlSeconds: parseTtl(env.TURN_TTL_SECONDS), urlCount: turnUrls.length };
+  }
+  if (String(env.TURN_SECRET ?? '').trim()) {
+    return { backend: 'selfhosted-secret', ttlSeconds: parseTtl(env.TURN_TTL_SECONDS), urlCount: DEFAULT_TURN_URLS.length };
+  }
+  return { backend: 'open-relay', ttlSeconds: parseTtl(env.TURN_TTL_SECONDS), urlCount: DEFAULT_TURN_URLS.length };
+}
+
+function cleanTurnLabel(value) {
+  const label = String(value ?? '').trim().toLowerCase();
+  // Labels end up in the TURN username (`<expiry>:<label>`); keep them to
+  // a safe slug so an email or device id can never ride along.
+  return /^[a-z0-9:_-]{1,64}$/.test(label) ? label : 'hush';
+}
+
+export function buildIceServers(env = process.env, now = Date.now(), label = '') {
   const stunUrls = splitList(env.STUN_URLS);
   const servers = [
     { urls: stunUrls.length ? stunUrls : [...DEFAULT_STUN_URLS] }
@@ -89,11 +114,10 @@ export function buildIceServers(env = process.env, now = Date.now()) {
   }
 
   const secret = String(env.TURN_SECRET ?? '').trim() || OPEN_RELAY_SECRET;
-  const label = String(env.TURN_LABEL ?? '').trim() || 'hush';
   const generated = createTurnCredential({
     secret,
     ttlSeconds: parseTtl(env.TURN_TTL_SECONDS),
-    label,
+    label: cleanTurnLabel(label || env.TURN_LABEL),
     now
   });
   servers.push({

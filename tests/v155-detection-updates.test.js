@@ -79,7 +79,7 @@ test('v15.5 Rust shell checks, downloads and launches updates; tray + autostart 
   assert.match(lib, /CARGO_PKG_VERSION/, 'compares against the running build');
 
   const cargo = await read('desktop/src-tauri/Cargo.toml');
-  assert.match(cargo, /version = "15\.11\.0"/);
+  assert.match(cargo, /version = "15\.12\.0"/);
   assert.match(cargo, /tray-icon/, 'tray feature enabled');
   assert.match(cargo, /tauri-plugin-autostart/, 'autostart plugin');
   assert.match(cargo, /tauri-plugin-notification/, 'notification plugin');
@@ -141,17 +141,17 @@ test('v15.5 release workflows attach only Hush_* installers per bundle folder', 
 
 /* ---------------- Version ---------------- */
 
-test('v15.5 version is 15.11.0 in package, constants, changelog and desktop config', async () => {
+test('v15.5 version is 15.12.0 in package, constants, changelog and desktop config', async () => {
   const pkg = JSON.parse(await read('package.json'));
-  assert.equal(pkg.version, '15.11.0');
+  assert.equal(pkg.version, '15.12.0');
   const constants = await read('src/constants.js');
-  assert.match(constants, /HUSH_VERSION = '15\.11\.0'/);
+  assert.match(constants, /HUSH_VERSION = '15\.12\.0'/);
   const changelog = JSON.parse(await read('public/changelog.json'));
-  assert.equal(changelog.version, '15.11.0');
-  assert.match(changelog.entries[0].titleEn, /^v15\.11:/);
+  assert.equal(changelog.version, '15.12.0');
+  assert.match(changelog.entries[0].titleEn, /^v15\.12:/);
   assert.ok(changelog.entries.some((e) => /^v15\.6: fully responsive/.test(e.titleEn)), 'v15.6 entry still present below v15.7');
   assert.ok(changelog.entries.some((e) => /^v15\.5: smarter/.test(e.titleEn)), 'v15.5 entry still present below v15.7');
   assert.equal(changelog.entries[0].pointsEn.length, changelog.entries[0].pointsAr.length);
   const conf = JSON.parse(await read('desktop/src-tauri/tauri.conf.json'));
-  assert.equal(conf.version, '15.11.0');
+  assert.equal(conf.version, '15.12.0');
 });

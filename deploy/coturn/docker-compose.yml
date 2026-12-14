@@ -1,0 +1,24 @@
+# Hush production TURN — self-hosted coturn (v15.12).
+#
+#   docker compose -f deploy/coturn/docker-compose.yml up -d
+#
+# Before starting: set the SAME long random secret in coturn.conf
+# (static-auth-secret) and in the Hush server environment:
+#   TURN_URLS=turn:turn.example.com:3478?transport=udp,turn:turn.example.com:3478?transport=tcp
+#   TURN_SECRET=<same secret>
+#   TURN_TTL_SECONDS=600
+# Then check GET /api/ice on the Hush server: it should report
+# turn.backend = "selfhosted" with credentials expiring in ~600s.
+#
+# For TLS (turns:) terminate 5349 with your own certificate instead of
+# the plain listener below; the Hush server only needs TURN_URLS updated.
+
+services:
+  coturn:
+    image: coturn/coturn:latest
+    container_name: hush-coturn
+    restart: unless-stopped
+    network_mode: host
+    volumes:
+      - ./coturn.conf:/etc/coturn/turnserver.conf:ro
+    command: ["-c", "/etc/coturn/turnserver.conf"]

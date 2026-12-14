@@ -566,5 +566,10 @@ export const staticAr = {
 
   // Responsive "More" nav menu (v15.11)
   More: 'المزيد',
-  'More options': 'خيارات إضافية'
+  'More options': 'خيارات إضافية',
+
+  // Single download menu + accounts (v15.12)
+  'Desktop app': 'تطبيق سطح المكتب',
+  'Install web app': 'ثبّت نسخة الويب',
+  Account: 'الحساب'
 };

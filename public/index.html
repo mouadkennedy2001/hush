@@ -59,22 +59,33 @@
             <img src="/assets/buymeacoffee-pfp.png" width="30" height="30" alt="" />
             <span>Support</span>
           </a>
-          <button class="btn btn-quiet btn-sm" type="button" data-nav-more-skip data-pwa-install title="Install app" aria-label="Install app" hidden>
-            <svg class="nav-action-icon" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.7" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true">
-              <path d="M12 3v12" />
-              <path d="m7 10 5 5 5-5" />
-              <path d="M5 21h14" />
-            </svg>
-            <span class="nav-action-label">Install app</span>
-          </button>
-          <button class="btn btn-quiet btn-sm" type="button" data-nav-more-skip data-desktop-download title="Download desktop app" aria-label="Download desktop app">
-            <svg class="nav-action-icon" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.7" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true">
-              <path d="M12 3v12" />
-              <path d="m7 10 5 5 5-5" />
-              <path d="M5 21h14" />
-            </svg>
-            <span class="nav-action-label">Download app</span>
-          </button>
+          <span class="app-download" data-nav-more-skip data-app-download>
+            <button class="btn btn-quiet btn-sm" type="button" data-app-download-btn aria-haspopup="true" aria-expanded="false" aria-controls="app-download-panel" title="Download app" aria-label="Download app">
+              <svg class="nav-action-icon" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.7" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true">
+                <path d="M12 3v12" />
+                <path d="m7 10 5 5 5-5" />
+                <path d="M5 21h14" />
+              </svg>
+              <span class="nav-action-label">Download app</span>
+            </button>
+            <span class="app-download-panel" id="app-download-panel" data-app-download-panel hidden>
+              <button class="btn btn-quiet btn-sm app-download-item" type="button" data-desktop-download title="Download desktop app" aria-label="Download desktop app">
+                <svg class="nav-action-icon" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.7" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true">
+                  <path d="M4 4h16v11H4z" />
+                  <path d="m9 19 3 2 3-2" />
+                </svg>
+                <span class="nav-action-label">Desktop app</span>
+              </button>
+              <button class="btn btn-quiet btn-sm app-download-item" type="button" data-pwa-install title="Install web app" aria-label="Install web app" hidden>
+                <svg class="nav-action-icon" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.7" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true">
+                  <path d="M12 3v12" />
+                  <path d="m7 10 5 5 5-5" />
+                  <path d="M5 21h14" />
+                </svg>
+                <span class="nav-action-label">Install web app</span>
+              </button>
+            </span>
+          </span>
           <button class="btn btn-quiet btn-sm" type="button" data-nav-more-skip data-open-log title="Log" aria-label="Log">
             <svg class="nav-action-icon" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.7" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true">
               <path d="M3 12a9 9 0 1 0 2.64-6.36L3 8" />

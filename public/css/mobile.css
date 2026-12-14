@@ -1460,3 +1460,102 @@ a.btn { touch-action: manipulation; }
   .changelog-inner,
   .commands-dialog-inner { overflow-y: auto; }
 }
+
+/* ==========================================================================
+   v15.12 layer — single Download-app menu, account dialog & devices,
+   room-policy audience states (spectators), updater banner breathing room
+   --------------------------------------------------------------------------
+   One labelled download button in the header replaces the two identical
+   download icons; its panel holds Desktop app + Install web app (the
+   PWA item stays hidden until the browser offers install). The account
+   dialog is phone-first (bottom-sheet-like, 44px targets, 16px inputs)
+   and every control respects safe areas at 320px in both languages.
+   ========================================================================== */
+
+.app-download { position: relative; display: inline-flex; }
+.app-download-panel {
+  position: absolute;
+  inset-inline-end: 0;
+  top: calc(100% + 8px);
+  z-index: 80;
+  display: flex;
+  flex-direction: column;
+  gap: 4px;
+  min-width: 208px;
+  max-width: calc(100vw - 24px);
+  padding: 6px;
+  border: 1px solid var(--color-border);
+  border-radius: 14px;
+  background: var(--color-surface);
+  box-shadow: var(--shadow-lg);
+}
+.app-download-panel[hidden] { display: none; }
+.app-download-item { justify-content: flex-start; width: 100%; min-height: 44px; white-space: nowrap; }
+.app-download-item[hidden] { display: none; }
+
+.account-btn { white-space: nowrap; }
+
+.account-dialog {
+  width: min(430px, calc(100vw - 24px));
+  max-height: calc(100dvh - 32px);
+  padding: 0;
+  border: 1px solid var(--color-border);
+  border-radius: 18px;
+  background: var(--color-surface);
+  color: var(--color-text);
+  box-shadow: var(--shadow-lg);
+  overflow: hidden;
+}
+.account-dialog::backdrop { background: rgba(27, 27, 27, 0.4); }
+.account-inner {
+  display: flex;
+  flex-direction: column;
+  gap: 12px;
+  padding: 20px;
+  max-height: inherit;
+  overflow-y: auto;
+}
+.account-title { margin: 0; font-size: var(--text-subheading); line-height: var(--leading-subheading); }
+.account-note { margin: 0; font-size: 0.875rem; color: var(--color-text-muted, var(--color-slate)); overflow-wrap: anywhere; }
+.account-form { display: flex; flex-direction: column; gap: 10px; }
+.account-field { display: flex; flex-direction: column; gap: 4px; font-size: 0.875rem; font-weight: 600; }
+.account-input {
+  min-height: 44px;
+  padding: 8px 12px;
+  border: 1px solid var(--color-border-strong);
+  border-radius: 10px;
+  background: var(--color-surface);
+  color: var(--color-text);
+  font: inherit;
+}
+.account-actions { display: flex; flex-wrap: wrap; gap: 8px; }
+.account-actions .btn { min-height: 44px; }
+.account-status { margin: 0; font-size: 0.875rem; overflow-wrap: anywhere; }
+.account-status.is-error { color: var(--color-offline); }
+.account-devices { display: flex; flex-direction: column; gap: 8px; }
+.account-subtitle { margin: 4px 0 0; font-size: 1rem; }
+.account-device {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 8px;
+  flex-wrap: wrap;
+  padding: 8px 10px;
+  border: 1px solid var(--color-border);
+  border-radius: 10px;
+}
+.account-device-info { min-width: 0; overflow-wrap: anywhere; font-size: 0.875rem; }
+.account-device .btn,
+.account-devices > .btn { min-height: 44px; }
+.account-close { align-self: flex-end; min-height: 44px; }
+
+@media (max-width: 480px) {
+  .account-dialog { width: calc(100vw - 16px); border-radius: 16px; }
+  .account-inner { padding: 16px; }
+  .app-download-panel { min-width: min(230px, calc(100vw - 24px)); }
+}
+
+@media (max-height: 540px) and (orientation: landscape) {
+  .account-inner { overflow-y: auto; }
+  .account-dialog { max-height: 94dvh; }
+}

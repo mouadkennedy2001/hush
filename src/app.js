@@ -20,7 +20,10 @@ import { createHushStoreStore } from './store-store.js';
 import { createPingServer } from '../PING OP/src/server.js';
 import { FeedbackStore, DEFAULT_CYCLE_DAYS, DEFAULT_GRACE_DAYS, DEFAULT_MAX_CHECKED, cleanVoterId } from './feedback.js';
 import { isGiphyConfigured, searchGifs, trendingGifs, randomGif, getGifById } from './giphy.js';
-import { buildIceServers } from './ice.js';
+import { buildIceServers, describeTurn } from './ice.js';
+import { createAccountService } from './accounts.js';
+import { RoomKeyManager, cleanKeyScopeId, cleanKeyFingerprint, cleanWrappedKey } from './room-keys.js';
+import { AnonymizedMetrics } from './metrics.js';
 import {
   MAX_UPLOAD_BYTES,
   MAX_VIDEO_UPLOAD_BYTES,
@@ -241,6 +244,8 @@ export async function createHushServer({
   serverStore: injectedServerStore,
   hushStore: injectedHushStore,
   feedbackStore: injectedFeedbackStore,
+  accountService: injectedAccounts,
+  metrics: injectedMetrics,
   hushGuardMode,
   hushGuardScanner
 } = {}) {
@@ -284,6 +289,15 @@ export async function createHushServer({
     ? await createHushStoreStore({ dataDir, log })
     : injectedHushStore;
   if (store && typeof store.init === 'function') await store.init();
+  // Accounts/sessions/devices (v15.12): Supabase Auth when configured,
+  // local scrypt fallback otherwise. Metrics are allowlisted counters
+  // only — no user content ever enters them.
+  const metrics = injectedMetrics || new AnonymizedMetrics();
+  const accounts = injectedAccounts === undefined
+    ? createAccountService({ dataDir, log, metrics })
+    : injectedAccounts;
+  if (accounts && typeof accounts.init === 'function') await accounts.init();
+  const roomKeys = new RoomKeyManager();
   // Full sessions (A1): opaque tokens bound to deviceId+serverId. Tests may
   // inject their own store; production uses a process-global store.
   const sessions = defaultSessionsStore;
@@ -348,6 +362,7 @@ export async function createHushServer({
     servers,
     sessions,
     audit,
+    metrics,
     guard: hushGuard,
     version: HUSH_VERSION,
     pingVersion,
@@ -460,7 +475,170 @@ export async function createHushServer({
   const iceReadLimit = rateLimiter({ windowMs: 60_000, max: 120 });
   app.get('/api/ice', iceReadLimit, (req, res) => {
     res.setHeader('Cache-Control', 'no-store');
-    res.json({ iceServers: buildIceServers() });
+    // Per-request short-lived TURN credentials (coturn REST/HMAC when a
+    // self-hosted TURN is configured; nothing secret reaches the client).
+    const turn = describeTurn();
+    metrics.record('ice.issued', { backend: turn.backend });
+    res.json({ iceServers: buildIceServers(process.env, Date.now(), ''), turn: { backend: turn.backend, ttlSeconds: turn.ttlSeconds } });
+  });
+
+  /* -------- Accounts, sessions, devices & room-key epochs (v15.12) -------- */
+  const accountAuthLimit = rateLimiter({ windowMs: 60_000, max: 30 });
+  const accountReadLimit = rateLimiter({ windowMs: 60_000, max: 120 });
+  const accountWriteLimit = rateLimiter({ windowMs: 60_000, max: 60 });
+  const bearerToken = (req) => {
+    const header = String(req.get('Authorization') || '');
+    const match = header.match(/^Bearer\s+(.+)$/i);
+    return match ? match[1].trim() : '';
+  };
+  const requireAccount = async (req, res, next) => {
+    try {
+      const session = await accounts.validateSession(bearerToken(req), {
+        deviceId: req.get('X-Hush-Device') || req.query?.deviceId || ''
+      });
+      if (!session) return res.status(401).json({ error: 'account-session-required' });
+      req.accountSession = session;
+      req.account = session.account;
+      return next();
+    } catch (error) { return next(error); }
+  };
+  const accountRouteError = (res, error) => {
+    const code = error?.code || 'account-failed';
+    const status = {
+      'invalid-email': 400, 'weak-password': 400, 'invalid-device-key': 400,
+      'email-in-use': 409, 'invalid-credentials': 401, 'email-not-confirmed': 403,
+      'device-not-found': 404, 'account-not-found': 404, 'auth-upstream': 502, 'auth-rate-limited': 429
+    }[code] || 400;
+    metrics.recordError(code);
+    return res.status(status).json({ error: code });
+  };
+
+  app.post('/api/accounts/register', accountAuthLimit, async (req, res, next) => {
+    try {
+      const body = req.body || {};
+      const result = await accounts.register({
+        email: body.email, password: body.password, deviceId: body.deviceId,
+        fingerprint: body.fingerprint, publicKey: body.publicKey, deviceLabel: body.deviceLabel || body.label
+      });
+      res.status(201).json({ ok: true, token: result.token, account: result.account, device: result.device });
+    } catch (error) { accountRouteError(res, error); }
+  });
+
+  app.post('/api/accounts/login', accountAuthLimit, async (req, res, next) => {
+    try {
+      const body = req.body || {};
+      const result = await accounts.login({
+        email: body.email, password: body.password, deviceId: body.deviceId,
+        fingerprint: body.fingerprint, publicKey: body.publicKey, deviceLabel: body.deviceLabel || body.label
+      });
+      res.json({ ok: true, token: result.token, account: result.account, device: result.device });
+    } catch (error) { accountRouteError(res, error); }
+  });
+
+  app.post('/api/accounts/logout', accountWriteLimit, async (req, res, next) => {
+    try {
+      await accounts.logout(bearerToken(req));
+      res.json({ ok: true });
+    } catch (error) { next(error); }
+  });
+
+  app.get('/api/accounts/me', requireAccount, (req, res) => {
+    res.json({ ok: true, account: req.account, device: req.accountSession.device });
+  });
+
+  app.get('/api/accounts/devices', accountReadLimit, requireAccount, async (req, res, next) => {
+    try {
+      const devices = await accounts.listDevices(req.account.id);
+      res.json({ ok: true, devices });
+    } catch (error) { next(error); }
+  });
+
+  app.delete('/api/accounts/devices/:deviceId', accountWriteLimit, requireAccount, async (req, res, next) => {
+    try {
+      const revoked = await accounts.revokeDevice(req.account.id, req.params.deviceId);
+      // Destroy every wrapped room key addressed to the dead device.
+      if (revoked?.fingerprint) roomKeys.clearForFingerprints([revoked.fingerprint]);
+      res.json({ ok: true, device: revoked });
+    } catch (error) { accountRouteError(res, error); }
+  });
+
+  app.post('/api/accounts/rotate-keys', accountWriteLimit, requireAccount, async (req, res, next) => {
+    try {
+      const body = req.body || {};
+      const result = await accounts.rotateAccountKeys(req.account.id, {
+        exceptToken: bearerToken(req),
+        revokeOtherDevices: body.revokeOtherDevices !== false
+      });
+      if (result.fingerprints?.length) roomKeys.clearForFingerprints(result.fingerprints);
+      res.json({ ok: true, keyEpoch: result.keyEpoch });
+    } catch (error) { accountRouteError(res, error); }
+  });
+
+  // Device public keys: guests may register too (no account needed), so
+  // room-key wrapping works before sign-up. Public keys are public.
+  app.post('/api/device-keys', accountWriteLimit, async (req, res, next) => {
+    try {
+      const body = req.body || {};
+      const device = await accounts.registerGuestDeviceKey({
+        deviceId: body.deviceId, fingerprint: body.fingerprint,
+        publicKey: body.publicKey, label: body.label || body.deviceLabel
+      });
+      res.status(201).json({ ok: true, device });
+    } catch (error) { accountRouteError(res, error); }
+  });
+
+  app.get('/api/device-keys/:fingerprint', accountReadLimit, async (req, res, next) => {
+    try {
+      const entry = await accounts.getDeviceKey(req.params.fingerprint);
+      if (!entry) return res.status(404).json({ error: 'device-key-not-found' });
+      return res.json({ ok: true, deviceKey: entry });
+    } catch (error) { return next(error); }
+  });
+
+  // Room-key epochs: only opaque wrapped blobs ever transit the server.
+  const roomKeyReadLimit = rateLimiter({ windowMs: 60_000, max: 180 });
+  const roomKeyWriteLimit = rateLimiter({ windowMs: 60_000, max: 120 });
+  app.get('/api/room-keys/:scopeId', roomKeyReadLimit, (req, res) => {
+    const scopeId = cleanKeyScopeId(decodeURIComponent(req.params.scopeId));
+    if (!scopeId) return res.status(400).json({ error: 'invalid-key-scope' });
+    return res.json({ ok: true, ...roomKeys.getScope(scopeId) });
+  });
+  app.post('/api/room-keys/:scopeId/wrapped', roomKeyWriteLimit, (req, res) => {
+    try {
+      const scopeId = cleanKeyScopeId(decodeURIComponent(req.params.scopeId));
+      const body = req.body || {};
+      const result = roomKeys.putWrapped(scopeId, {
+        epoch: body.epoch, forFingerprint: body.forFingerprint,
+        wrappedKey: body.wrappedKey, fromFingerprint: body.fromFingerprint
+      });
+      metrics.record('roomkey.wrapped', {});
+      return res.status(201).json({ ok: true, ...result });
+    } catch (error) {
+      const code = error?.code || 'invalid-wrapped-key';
+      const status = code === 'stale-epoch' ? 409 : 400;
+      metrics.recordError(code);
+      return res.status(status).json({ error: code, epoch: roomKeys.getScope(decodeURIComponent(req.params.scopeId)).epoch });
+    }
+  });
+  app.get('/api/room-keys/:scopeId/wrapped/:fingerprint', roomKeyReadLimit, (req, res) => {
+    const scopeId = cleanKeyScopeId(decodeURIComponent(req.params.scopeId));
+    const fingerprint = cleanKeyFingerprint(decodeURIComponent(req.params.fingerprint));
+    if (!scopeId || !fingerprint) return res.status(400).json({ error: 'invalid-key-scope' });
+    const found = roomKeys.getWrapped(scopeId, fingerprint, req.query.epoch);
+    if (!found) return res.status(404).json({ error: 'wrapped-key-not-found', epoch: roomKeys.getScope(scopeId).epoch });
+    return res.json({ ok: true, ...found });
+  });
+  app.post('/api/room-keys/:scopeId/rotate', roomKeyWriteLimit, (req, res) => {
+    try {
+      const scopeId = cleanKeyScopeId(decodeURIComponent(req.params.scopeId));
+      const body = req.body || {};
+      const result = roomKeys.rotate(scopeId, { memberFingerprint: body.memberFingerprint || '' });
+      metrics.record('roomkey.rotated', { code: body.reason === 'member-left' ? 'member-left' : 'manual' });
+      return res.json({ ok: true, ...result });
+    } catch (error) {
+      metrics.recordError(error?.code || 'invalid-key-scope');
+      return res.status(400).json({ error: error?.code || 'invalid-key-scope' });
+    }
   });
 
   /* -------- Giphy v1.0 (server-only API key, never in browser code) -------- */
@@ -582,6 +760,13 @@ export async function createHushServer({
   app.get('/api/soundboard', (req, res) => {
     res.setHeader('Cache-Control', 'public, max-age=3600');
     res.json({ sounds: SOUNDBOARD_IDS, emojis: CUSTOM_EMOJI_IDS, version: 'forge-v13' });
+  });
+
+  // Anonymized counters only (event names + error codes). No content,
+  // no identities, no IPs — safe to expose for uptime monitors.
+  app.get('/api/health/metrics', (req, res) => {
+    res.setHeader('Cache-Control', 'no-store');
+    res.json({ ok: true, version: HUSH_VERSION, metrics: metrics.snapshot(), roomKeys: roomKeys.stats(), turn: describeTurn() });
   });
 
   app.get('/api/health', async (req, res, next) => {
@@ -1880,6 +2065,7 @@ export async function createHushServer({
     if (error?.status) {
       return res.status(error.status).json({ error: error.message });
     }
+    metrics.recordError(error?.code || 'internal-error');
     log.error?.('Unhandled request error', error);
     return res.status(500).json({ error: 'internal-error' });
   });
@@ -1899,6 +2085,9 @@ export async function createHushServer({
     feedback,
     audit,
     store,
+    accounts,
+    roomKeys,
+    metrics,
     realtime,
     config: { publicDir, dataDir, uploadsDir, storeBackend: store?.backend || 'custom' },
     async start(listenPort = port, listenHost = host) {
