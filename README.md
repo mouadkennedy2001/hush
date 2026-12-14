@@ -105,6 +105,9 @@ to the browser.
 | `SUPABASE_URL` | *(none — local server storage)* | Supabase project URL. Set together with `SUPABASE_SECRET_KEY` to enable cloud server storage. |
 | `SUPABASE_SECRET_KEY` | *(none — local server storage)* | Server-only Supabase secret key. Never put it in `public/` or browser code. |
 | `SUPABASE_PUBLISHABLE_KEY` | *(unused by the server)* | Optional publishable key; Hush server operations use the secret key only. |
+| `RESEND_API_KEY` | *(none — mail skipped)* | Resend API key for verification/reset email (`src/email.js`). Without it, mails are skipped gracefully and accounts still work. Never commit it. |
+| `RESEND_FROM` | `Hush <onboarding@resend.dev>` | Sender shown on transactional mail. The default sandbox sender reaches only the Resend account owner's address; set a verified-domain sender (e.g. `Hush <noreply@mail.example.com>`) for real delivery. |
+| `HUSH_PUBLIC_BASE_URL` | *(request host)* | Public origin embedded in verification/reset email links. |
 | `HUSH_FILE_ENCRYPTION_KEY` | *(required when Supabase is enabled)* | Base64-encoded 32-byte AES-256-GCM key for server files. Back it up; without it encrypted files cannot be recovered. |
 | `HUSH_FEEDBACK_CYCLE_DAYS` | `30` | Voting window for feature suggestions before review |
 | `HUSH_FEEDBACK_GRACE_DAYS` | `2` | Grace period after review before unchecked suggestions are deleted |
@@ -132,6 +135,12 @@ opaque to the server, so they are logged as intentionally skipped.
    ```
 
 3. Start Hush. On first startup, local server metadata is copied to Supabase if the cloud has no server state, local server files are encrypted and migrated, and channel histories are migrated as they are opened. Once cloud state exists it is authoritative.
+
+### Supabase account storage + Resend email (v15.14)
+
+1. Apply `supabase/migrations/20261215000000_hush_accounts_persistence.sql` in the Supabase SQL Editor. It creates the account/profile/session/device/email-token tables (and is safe to run even if the v15.12 migration was never applied).
+2. With `SUPABASE_URL` + `SUPABASE_SECRET_KEY` set, Hush mirrors accounts, sessions, devices and pending verification/reset tokens into Postgres (`src/account-store.js`) — this is what keeps accounts alive on Render, whose filesystem is ephemeral. Until the migration is applied, Hush warns and keeps using the local `data/accounts.json` instead of failing to start.
+3. Create a sending key at [resend.com](https://resend.com/api-keys) and set `RESEND_API_KEY` (locally in `.env.local`, on Render in the service's Environment tab). `RESEND_FROM` defaults to the sandbox sender `Hush <onboarding@resend.dev>`, which delivers only to the Resend account owner's address. For delivery to everyone, verify a domain you own in Resend (DNS records), set `RESEND_FROM=Hush <noreply@mail.<your-domain>>`, and — for Supabase-Auth mode's own confirmation/recovery mails — paste the same Resend SMTP settings into Supabase Dashboard → Authentication → SMTP. In Supabase mode with the secret key set, Hush's own reset links (via Resend) set the password through the Admin API and revoke every session.
 
 Run `npm.cmd run check:supabase` to verify the environment, database tables, and private Storage bucket without printing credentials or changing cloud data. Run it before starting Hush; startup may migrate local server files to Supabase.
 

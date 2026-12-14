@@ -14,6 +14,19 @@
  *   the store degrades instead of failing to start (same philosophy as
  *   src/store-store.js).
  *
+ * v15.14 additions:
+ * - Durable persistence: sessions/devices/profiles/tokens mirror into
+ *   Supabase Postgres (src/account-store.js) when SUPABASE_SECRET_KEY is
+ *   set, so accounts survive Render's ephemeral filesystem. Without the
+ *   schema applied the store warns and falls back to the local file.
+ * - Email verification + password reset: single-use tokens stored only
+ *   as SHA-256 hashes (1h reset / 24h verify), mailed via Resend
+ *   (src/email.js). In Supabase mode with a secret key the reset sets
+ *   the password through the Supabase Admin API and revokes every
+ *   Hush session; without one, Supabase's own recovery mail is used.
+ * - Forgot/reset responses are enumeration-proof (always generic ok)
+ *   and local logins spend equal scrypt work for unknown accounts.
+ *
  * Hard rules:
  * - Passwords and raw session tokens are NEVER stored, logged, returned
  *   or written to metrics. Passwords exist only as scrypt hashes (local
@@ -23,14 +36,18 @@
  *   other session, so a lost device cannot keep reading old grants.
  */
 
-import { promises as fs } from 'node:fs';
-import path from 'node:path';
 import { randomBytes, randomUUID, scrypt, createHash, timingSafeEqual } from 'node:crypto';
 import { promisify } from 'node:util';
+import { createAccountStore, emptyAccountState } from './account-store.js';
+import { createEmailService } from './email.js';
+
+export { LocalAccountStore, SupabaseAccountStore } from './account-store.js';
 
 const scryptAsync = promisify(scrypt);
 
 export const SESSION_TTL_MS = 30 * 24 * 60 * 60 * 1000;
+export const VERIFY_TOKEN_TTL_MS = 24 * 60 * 60 * 1000;
+export const RESET_TOKEN_TTL_MS = 60 * 60 * 1000;
 const DEVICE_ID_RE = /^[a-zA-Z0-9-]{8,64}$/;
 const FINGERPRINT_RE = /^[a-f0-9]{32,128}$/i;
 const PUBLIC_KEY_RE = /^[A-Za-z0-9_-]{40,512}$/;
@@ -104,43 +121,11 @@ function validatePassword(password) {
   return value;
 }
 
-function emptyState() {
-  return { version: 1, accounts: {}, accountsByEmail: {}, sessions: {}, devices: {}, guestKeys: {} };
-}
-
-export class LocalAccountStore {
-  constructor({ dataDir, log = console } = {}) {
-    this.file = dataDir ? path.join(dataDir, 'accounts.json') : null;
-    this.log = log;
-    this.state = emptyState();
-  }
-
-  async init() {
-    if (!this.file) return;
-    try {
-      const raw = await fs.readFile(this.file, 'utf8');
-      const parsed = JSON.parse(raw);
-      if (parsed && typeof parsed === 'object') {
-        this.state = { ...emptyState(), ...parsed };
-        for (const key of ['accounts', 'accountsByEmail', 'sessions', 'devices', 'guestKeys']) {
-          if (!this.state[key] || typeof this.state[key] !== 'object') this.state[key] = {};
-        }
-      }
-    } catch { /* first run: empty state */ }
-  }
-
-  async save() {
-    if (!this.file) return;
-    try {
-      await fs.mkdir(path.dirname(this.file), { recursive: true });
-      const tmp = `${this.file}.tmp`;
-      await fs.writeFile(tmp, JSON.stringify(this.state), 'utf8');
-      await fs.rename(tmp, this.file);
-    } catch (error) {
-      this.log?.warn?.(`accounts save failed: ${error?.message || error}`);
-    }
-  }
-}
+// Persistence (LocalAccountStore / SupabaseAccountStore / factory) lives
+// in src/account-store.js (v15.14) and is re-exported above. The stores
+// mutate the shared state object IN PLACE — replacing it used to detach
+// the object this service closes over, losing every write made after a
+// restart that loaded an existing accounts.json.
 
 /**
  * Supabase Auth REST verifier. Only credential checking is delegated;
@@ -153,6 +138,9 @@ export class SupabaseAuthVerifier {
     this.publishableKey = String(
       env.SUPABASE_PUBLISHABLE_KEY || env.SUPABASE_ANON_KEY || env.SUPABASE_ANON_PUBLISHABLE_KEY || ''
     ).trim();
+    // Server-only secret (service role). Used ONLY for the Admin API
+    // password update during a Hush-issued reset — never sent to clients.
+    this.secretKey = String(env.SUPABASE_SECRET_KEY || '').trim();
     this.fetchImpl = fetchImpl || globalThis.fetch;
   }
 
@@ -207,13 +195,64 @@ export class SupabaseAuthVerifier {
     const user = data?.user || {};
     return { userId: String(user.id || '') || null };
   }
+
+  /** Supabase-native recovery mail (its SMTP is usually Resend, set in
+   *  the Supabase Dashboard). Used when no Admin secret is available. */
+  async requestPasswordRecovery(email, redirectTo = '') {
+    await this.#call('recover', redirectTo ? { email, redirect_to: redirectTo } : { email });
+    return true;
+  }
+
+  async resendConfirmation(email) {
+    await this.#call('resend', { type: 'signup', email });
+    return true;
+  }
+
+  /**
+   * Set a user's password via the Admin API (secret key). Called only
+   * after a single-use Hush reset token validated. The raw password is
+   * sent once over TLS to Supabase and never stored or logged here.
+   */
+  async adminUpdatePassword(userId, password) {
+    if (!this.baseUrl || !this.secretKey || !userId) {
+      throw accountError('auth-upstream', 'Authentication service is unavailable. Try again shortly.');
+    }
+    const res = await this.fetchImpl(`${this.baseUrl}/auth/v1/admin/users/${encodeURIComponent(userId)}`, {
+      method: 'PUT',
+      headers: {
+        apikey: this.secretKey,
+        Authorization: `Bearer ${this.secretKey}`,
+        'Content-Type': 'application/json'
+      },
+      body: JSON.stringify({ password })
+    });
+    if (!res.ok) {
+      if (res.status === 429) {
+        throw accountError('auth-rate-limited', 'Too many attempts — wait a moment and try again.');
+      }
+      throw accountError('auth-upstream', 'Authentication service is unavailable. Try again shortly.');
+    }
+    return true;
+  }
 }
 
-export function createAccountService({ dataDir, env = process.env, fetchImpl, log = console, metrics = null } = {}) {
+export function createAccountService({
+  dataDir,
+  env = process.env,
+  fetchImpl,
+  log = console,
+  metrics = null,
+  emailService: injectedEmailService,
+  accountStoreClient
+} = {}) {
   const verifier = new SupabaseAuthVerifier({ env, fetchImpl });
   const useSupabase = verifier.configured;
-  const store = new LocalAccountStore({ dataDir, log });
-  const state = store.state;
+  const mailer = injectedEmailService || createEmailService({ env, fetchImpl, log });
+  // Shared state object: stores mutate its fields in place (see
+  // account-store.js), so this reference stays live across init().
+  const state = emptyAccountState();
+  const store = createAccountStore({ dataDir, env, client: accountStoreClient, log, state });
+  if (!state.emailTokens || typeof state.emailTokens !== 'object') state.emailTokens = {};
 
   function record(event, fields = {}) {
     try { metrics?.record?.(event, fields); } catch { /* metrics must never break auth */ }
@@ -224,7 +263,8 @@ export function createAccountService({ dataDir, env = process.env, fetchImpl, lo
       id: account.id,
       email: account.email,
       keyEpoch: account.keyEpoch || 1,
-      createdAt: account.createdAt
+      createdAt: account.createdAt,
+      emailVerified: Boolean(account.emailVerifiedAt)
     };
   }
 
@@ -282,7 +322,69 @@ export function createAccountService({ dataDir, env = process.env, fetchImpl, lo
     return id ? state.accounts[id] : null;
   }
 
-  async function register({ email: rawEmail, password, deviceId: rawDeviceId, fingerprint, publicKey, deviceLabel } = {}) {
+  /* -------- Email tokens: verify + password reset (v15.14) --------
+   * Raw tokens exist only in the outgoing email link. At rest: SHA-256
+   * hash, purpose, expiry, single-use. Issuing a new token for a
+   * purpose invalidates every earlier unused one for that account. */
+
+  function cleanBaseUrl(value) {
+    const base = String(value || env.HUSH_PUBLIC_BASE_URL || '').trim().replace(/\/+$/g, '');
+    return /^https?:\/\/[^\s"'<>]+$/i.test(base) ? base : '';
+  }
+
+  async function issueEmailToken(account, purpose, ttlMs) {
+    const now = Date.now();
+    for (const [hash, record] of Object.entries(state.emailTokens)) {
+      if (record.accountId === account.id && record.purpose === purpose && !record.usedAt) {
+        delete state.emailTokens[hash];
+      }
+    }
+    const raw = randomBytes(32).toString('base64url');
+    state.emailTokens[tokenHash(raw)] = {
+      accountId: account.id,
+      email: account.email,
+      purpose,
+      createdAt: now,
+      expiresAt: now + ttlMs,
+      usedAt: null
+    };
+    await store.save();
+    return raw;
+  }
+
+  function tokenLink(baseUrl, param, raw) {
+    const base = cleanBaseUrl(baseUrl);
+    return base ? `${base}/?${param}=${raw}` : `/?${param}=${raw}`;
+  }
+
+  async function sendVerification(account, baseUrl) {
+    const raw = await issueEmailToken(account, 'verify', VERIFY_TOKEN_TTL_MS);
+    // Fire-and-forget semantics: the mailer already degrades quietly
+    // (skipped when unconfigured, upstream errors logged by status).
+    await mailer.sendVerificationEmail({ email: account.email, link: tokenLink(baseUrl, 'verifyToken', raw) });
+    record('account.verify.sent', { backend: useSupabase ? 'supabase' : 'local' });
+  }
+
+  function consumeEmailToken(rawToken, purpose) {
+    const raw = String(rawToken || '').trim();
+    if (!raw || raw.length > 512) throw accountError('invalid-token', 'This link is invalid or has expired.');
+    const hash = tokenHash(raw);
+    const recordEntry = state.emailTokens[hash];
+    if (!recordEntry || recordEntry.purpose !== purpose || recordEntry.usedAt || recordEntry.expiresAt <= Date.now()) {
+      throw accountError('invalid-token', 'This link is invalid or has expired.');
+    }
+    return { hash, recordEntry };
+  }
+
+  function dropAccountTokens(accountId, { exceptHash = '' } = {}) {
+    for (const [hash, recordEntry] of Object.entries(state.emailTokens)) {
+      if (recordEntry.accountId === accountId && hash !== exceptHash && !recordEntry.usedAt) {
+        delete state.emailTokens[hash];
+      }
+    }
+  }
+
+  async function register({ email: rawEmail, password, deviceId: rawDeviceId, fingerprint, publicKey, deviceLabel, baseUrl } = {}) {
     const email = cleanAccountEmail(rawEmail);
     if (!email) throw accountError('invalid-email', 'Enter a valid email address.');
     const cleanPassword = validatePassword(password);
@@ -311,7 +413,10 @@ export function createAccountService({ dataDir, env = process.env, fetchImpl, lo
       passwordHash,
       external: useSupabase ? 'supabase' : 'local',
       keyEpoch: 1,
-      createdAt: Date.now()
+      createdAt: Date.now(),
+      // Local backend: proven only by clicking the mailed link.
+      // Supabase backend: its own confirmation flow owns this flag.
+      emailVerifiedAt: useSupabase ? Date.now() : null
     };
     state.accounts[account.id] = account;
     state.accountsByEmail[email] = account.id;
@@ -322,6 +427,12 @@ export function createAccountService({ dataDir, env = process.env, fetchImpl, lo
       publicKey: cleanPublicKey(publicKey),
       label: cleanLabel(deviceLabel)
     });
+    if (!useSupabase) {
+      // Verification mail goes out, but a missing RESEND_API_KEY (or a
+      // Resend outage) never blocks registration — the account simply
+      // stays unverified until mail is configured and re-requested.
+      try { await sendVerification(account, baseUrl); } catch { /* mailer degrades quietly */ }
+    }
     const token = await issueSession(account, device);
     record('account.registered', { backend: useSupabase ? 'supabase' : 'local' });
     return { token, account: publicAccount(account), device: publicDevice(device) };
@@ -343,7 +454,8 @@ export function createAccountService({ dataDir, env = process.env, fetchImpl, lo
           passwordHash: '',
           external: 'supabase',
           keyEpoch: 1,
-          createdAt: Date.now()
+          createdAt: Date.now(),
+          emailVerifiedAt: Date.now()
         };
         if (!account) {
           state.accounts[profile.id] = profile;
@@ -366,6 +478,12 @@ export function createAccountService({ dataDir, env = process.env, fetchImpl, lo
     }
 
     const ok = Boolean(account?.passwordHash) && await verifyPassword(cleanPassword, account.passwordHash);
+    if (!ok && !account?.passwordHash) {
+      // Unknown account (or a profile without a local hash): burn the
+      // same scrypt work a real check costs so response timing does
+      // not reveal which emails have accounts.
+      await hashPassword(cleanPassword).catch(() => {});
+    }
     if (!ok) {
       record('account.login', { code: 'invalid-credentials', backend: 'local' });
       throw accountError('invalid-credentials', 'Email or password is incorrect.');
@@ -384,6 +502,91 @@ export function createAccountService({ dataDir, env = process.env, fetchImpl, lo
   }
 
   function deviceIdWasRevoked() { return false; }
+
+  /**
+   * Password reset request. ALWAYS resolves { ok: true } so the HTTP
+   * layer can answer identically whether or not the email has an
+   * account (no enumeration). Side effects happen only for real
+   * accounts: a reset token is issued and mailed (Resend), or in
+   * Supabase mode without an Admin secret, Supabase's recovery mail
+   * is triggered (delivered via the Resend SMTP configured there).
+   */
+  async function requestPasswordReset(rawEmail, { baseUrl } = {}) {
+    const email = cleanAccountEmail(rawEmail);
+    if (!email) return { ok: true };
+    const account = findAccountByEmail(email);
+    record('account.reset.requested', { backend: useSupabase ? 'supabase' : 'local' });
+    if (!account) return { ok: true };
+    try {
+      if (useSupabase && !verifier.secretKey) {
+        const redirect = cleanBaseUrl(baseUrl);
+        await verifier.requestPasswordRecovery(email, redirect || undefined);
+      } else {
+        const raw = await issueEmailToken(account, 'reset', RESET_TOKEN_TTL_MS);
+        await mailer.sendPasswordResetEmail({
+          email: account.email,
+          link: tokenLink(baseUrl, 'resetToken', raw)
+        });
+      }
+    } catch { /* generic response either way; failures stay server-side */ }
+    return { ok: true };
+  }
+
+  /**
+   * Complete a reset: validate the single-use token, set the new
+   * password (scrypt locally / Supabase Admin API remotely), consume
+   * the token, drop the account's other pending tokens, and revoke
+   * EVERY session — a reset means the old credential may be compromised.
+   */
+  async function resetPassword({ token, password } = {}) {
+    const cleanPassword = validatePassword(password);
+    const { hash, recordEntry } = consumeEmailToken(token, 'reset');
+    const account = state.accounts[recordEntry.accountId];
+    if (!account) throw accountError('invalid-token', 'This link is invalid or has expired.');
+    if (useSupabase) {
+      await verifier.adminUpdatePassword(account.id, cleanPassword);
+    } else {
+      account.passwordHash = await hashPassword(cleanPassword);
+    }
+    recordEntry.usedAt = Date.now();
+    dropAccountTokens(account.id, { exceptHash: hash });
+    const now = Date.now();
+    for (const session of Object.values(state.sessions)) {
+      if (session.accountId === account.id && !session.revokedAt) session.revokedAt = now;
+    }
+    await store.save();
+    record('account.reset.completed', { backend: useSupabase ? 'supabase' : 'local' });
+    return { ok: true };
+  }
+
+  /** Consume a verification token (local backend). */
+  async function verifyEmail({ token } = {}) {
+    const { hash, recordEntry } = consumeEmailToken(token, 'verify');
+    const account = state.accounts[recordEntry.accountId];
+    if (!account) throw accountError('invalid-token', 'This link is invalid or has expired.');
+    account.emailVerifiedAt = Date.now();
+    recordEntry.usedAt = Date.now();
+    dropAccountTokens(account.id, { exceptHash: hash });
+    await store.save();
+    record('account.verify.completed', {});
+    return { ok: true, account: publicAccount(account) };
+  }
+
+  /** Resend the verification mail. Generic-ok like the reset request. */
+  async function requestVerification(rawEmail, { baseUrl } = {}) {
+    const email = cleanAccountEmail(rawEmail);
+    if (!email) return { ok: true };
+    const account = findAccountByEmail(email);
+    if (!account || account.emailVerifiedAt) return { ok: true };
+    try {
+      if (useSupabase) {
+        await verifier.resendConfirmation(email);
+      } else {
+        await sendVerification(account, baseUrl);
+      }
+    } catch { /* generic response either way */ }
+    return { ok: true };
+  }
 
   async function logout(token) {
     const session = state.sessions[tokenHash(token)];
@@ -492,9 +695,15 @@ export function createAccountService({ dataDir, env = process.env, fetchImpl, lo
 
   return {
     backend: useSupabase ? 'supabase' : 'local',
+    get persistence() { return store.backend || 'local'; },
+    emailConfigured: Boolean(mailer.configured),
     init: () => store.init(),
     register,
     login,
+    requestPasswordReset,
+    resetPassword,
+    verifyEmail,
+    requestVerification,
     logout,
     validateSession,
     listDevices,

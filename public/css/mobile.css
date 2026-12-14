@@ -1782,3 +1782,30 @@ a.btn { touch-action: manipulation; }
   .site-nav.is-more-open .nav-utility .nav-support span { white-space: normal; }
   .site-nav.is-more-open .nav-links { display: flex; flex: 1 1 100%; order: 4; flex-wrap: wrap; }
 }
+
+/* ==========================================================================
+   v15.14 layer — account dialog: password recovery affordances
+   --------------------------------------------------------------------------
+   Appended last so it wins over the v15.12 account rules above. The
+   dialog already caps at calc(100vw - 16px) on phones; this layer only
+   adds the show/hide password row, the forgot/resend links (44px touch
+   targets that wrap instead of overflowing at 320px), the reset-mode
+   block, and 16px dialog inputs on phones (stops iOS focus zoom).
+   ========================================================================== */
+.account-pass-row { display: flex; gap: 8px; align-items: stretch; min-width: 0; }
+.account-pass-row .account-input { flex: 1 1 auto; min-width: 0; }
+.account-show-pass { flex: none; min-height: 44px; white-space: nowrap; }
+.account-extra-actions { display: flex; flex-wrap: wrap; gap: 8px; }
+.account-link-btn { min-height: 44px; white-space: normal; text-align: start; }
+.account-reset-block { display: flex; flex-direction: column; gap: 10px; }
+.account-reset-block[hidden] { display: none; }
+.account-reset-block .btn { min-height: 44px; align-self: flex-start; }
+.account-field[hidden] { display: none; }
+.account-actions[hidden],
+.account-extra-actions[hidden] { display: none; }
+
+@media (max-width: 700px) {
+  .account-input { font-size: 16px; }
+  .account-extra-actions .account-link-btn { flex: 1 1 100%; justify-content: flex-start; }
+  .account-reset-block .btn { align-self: stretch; }
+}

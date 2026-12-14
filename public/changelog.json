@@ -1,6 +1,27 @@
 {
-  "version": "15.13.0",
+  "version": "15.14.0",
   "entries": [
+    {
+      "date": "2026-12-14",
+      "ts": 1797920000000,
+      "kind": "feature",
+      "kindEn": "Feature",
+      "kindAr": "ميزة",
+      "titleEn": "v15.14: Resend email is wired in (verification + password reset), accounts now persist in Supabase Postgres so they survive Render restarts, sign-in hardened, and the account dialog gains forgot-password, resend-verification, show/hide password and a reset mode",
+      "titleAr": "v15.14: ربط بريد Resend (تحقق + استعادة كلمة مرور)، والحسابات تُحفظ الآن في Supabase Postgres فلا تضيع عند إعادة تشغيل Render، وتحسين تسجيل الدخول والحماية، وحوار الحساب يكسب «نسيت كلمة المرور» وإعادة إرسال التحقق وإظهار/إخفاء كلمة المرور ووضع إعادة التعيين",
+      "pointsEn": [
+        "RESEND EMAIL (new src/email.js, no SDK — one fetch POST to api.resend.com/emails with an Idempotency-Key): verification and password-reset mails in English+Arabic. Sender defaults to the sandbox Hush <onboarding@resend.dev>; set RESEND_FROM with a verified domain for delivery to everyone. Without RESEND_API_KEY every send is skipped with a warning — registration and sign-in never break because mail is unconfigured or Resend is down.",
+        "DURABLE ACCOUNTS (new src/account-store.js + supabase/migrations/20261215000000_hush_accounts_persistence.sql): with SUPABASE_URL + SUPABASE_SECRET_KEY set, accounts, hashed sessions, devices, guest keys and pending email tokens mirror into Postgres (RLS on, no public policies) and reload on startup — Render's ephemeral disk no longer eats accounts. This also fixes a restart bug where LocalAccountStore replaced its state object while the service kept the old reference, silently losing every write after the first restart with an existing accounts.json. Missing schema degrades to the local file with a warning, never a crash.",
+        "HARDENED SIGN-IN & RECOVERY: single-use SHA-256-hashed verify (24h) and reset (1h) tokens; issuing a new one invalidates the old; completing a reset revokes every session; forgot/resend endpoints answer generically for unknown emails (no account enumeration) under a tight 5/min mail rate limit; unknown-email logins burn equal scrypt work to blunt timing probes. In Supabase-Auth mode the reset sets the password via the Admin API (or falls back to Supabase's own recovery mail, which the Dashboard SMTP can route through Resend).",
+        "ACCOUNT DIALOG (public/js/accounts.js + v15.14 layer in mobile.css): \"Forgot password?\" and \"Resend verification email\" actions, a show/hide password toggle, Enter-to-submit, a dedicated new-password reset mode entered from the emailed ?resetToken= link (the token is stripped from the URL immediately), verified-status feedback after registration, and full-width 44px actions that wrap cleanly at 320px. New endpoints: POST /api/accounts/{forgot,resend-verification,verify,reset} and GET /api/accounts/config."
+      ],
+      "pointsAr": [
+        "بريد Resend (‏src/email.js جديد، بلا SDK — طلب fetch واحد إلى api.resend.com/emails مع Idempotency-Key): رسائل تحقق وإعادة تعيين كلمة مرور بالإنجليزية والعربية. المرسل الافتراضي التجريبي Hush <onboarding@resend.dev>؛ وعيّن RESEND_FROM بدومين موثّق للإرسال للجميع. وبدون RESEND_API_KEY تُتخطى الرسائل مع تحذير — فالتسجيل والدخول لا ينكسران أبدًا بسبب غياب البريد أو عطل Resend.",
+        "حسابات دائمة (‏src/account-store.js جديد + ‏supabase/migrations/20261215000000_hush_accounts_persistence.sql): مع ضبط SUPABASE_URL وSUPABASE_SECRET_KEY تُنسخ الحسابات والجلسات المجزأة والأجهزة ومفاتيح الضيوف ورموز البريد المعلقة إلى Postgres (RLS مفعّل بلا سياسات عامة) وتُحمّل عند الإقلاع — فقرص Render المؤقت لم يعد يبتلع الحسابات. كما يصلح خلل إعادة تشغيل: كان LocalAccountStore يستبدل كائن الحالة بينما تحتفظ الخدمة بالمرجع القديم فتضيع كل الكتابات بعد أول إعادة تشغيل بملف موجود. وغياب المخطط يهبط للملف المحلي بتحذير لا انهيار.",
+        "دخول واستعادة أشد أمانًا: رموز تحقق (24 ساعة) واستعادة (ساعة) لمرة واحدة مخزنة كتجزئات SHA-256؛ وإصدار رمز جديد يبطل السابق؛ وإتمام الاستعادة يلغي كل الجلسات؛ ونقطتا «نسيت» و«إعادة الإرسال» تجيبان بشكل عام للعناوين غير المعروفة (بلا تعداد حسابات) بحد بريد ضيق 5/دقيقة؛ وتسجيل دخول البريد المجهول يحرق عمل scrypt مساويًا لصدّ هجمات التوقيت. وفي وضع Supabase Auth تُعيَّن كلمة المرور عبر Admin API (أو بريد استرداد Supabase نفسه الذي يمكن توجيهه عبر Resend من لوحة التحكم).",
+        "حوار الحساب (‏public/js/accounts.js + طبقة v15.14 في mobile.css): إجراءات «نسيت كلمة المرور؟» و«إعادة إرسال رسالة التحقق»، وزر إظهار/إخفاء كلمة المرور، والإرسال بمفتاح Enter، ووضع مخصص «كلمة مرور جديدة» يُفتح من رابط ?resetToken= المُرسل بالبريد (ويُحذف الرمز من الرابط فورًا)، وتنبيه حالة التحقق بعد التسجيل، وأزرار كاملة العرض 44px تلتف نظيفًا عند 320px. ونقاط جديدة: POST ‏/api/accounts/{forgot,resend-verification,verify,reset} وGET ‏/api/accounts/config."
+      ]
+    },
     {
       "date": "2026-12-14",
       "ts": 1797900000000,

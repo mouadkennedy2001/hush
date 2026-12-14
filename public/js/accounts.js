@@ -78,6 +78,56 @@ export async function loginAccount({ email, password }) {
   return data;
 }
 
+/* v15.14: password reset + email verification (Resend-backed). The
+ * forgot/resend calls are intentionally generic server-side, so the UI
+ * always says "if an account exists…" and never confirms an address. */
+export async function requestPasswordReset(email) {
+  const res = await fetch('/api/accounts/forgot', {
+    method: 'POST',
+    headers: authHeaders(''),
+    body: JSON.stringify({ email })
+  });
+  const data = await res.json().catch(() => ({}));
+  if (!res.ok) throw new Error(data.error || 'reset-request-failed');
+  return data;
+}
+
+export async function resendVerificationEmail(email) {
+  const res = await fetch('/api/accounts/resend-verification', {
+    method: 'POST',
+    headers: authHeaders(''),
+    body: JSON.stringify({ email })
+  });
+  const data = await res.json().catch(() => ({}));
+  if (!res.ok) throw new Error(data.error || 'verify-request-failed');
+  return data;
+}
+
+export async function verifyEmailToken(token) {
+  const res = await fetch('/api/accounts/verify', {
+    method: 'POST',
+    headers: authHeaders(''),
+    body: JSON.stringify({ token })
+  });
+  const data = await res.json().catch(() => ({}));
+  if (!res.ok) throw new Error(data.error || 'verify-failed');
+  if (data.account) saveAccountSession(getAccountToken(), data.account);
+  return data;
+}
+
+export async function resetAccountPassword(token, password) {
+  const res = await fetch('/api/accounts/reset', {
+    method: 'POST',
+    headers: authHeaders(''),
+    body: JSON.stringify({ token, password })
+  });
+  const data = await res.json().catch(() => ({}));
+  if (!res.ok) throw new Error(data.error || 'reset-failed');
+  // A completed reset revokes every server session by design.
+  saveAccountSession('', null);
+  return data;
+}
+
 export async function logoutAccount() {
   const token = getAccountToken();
   saveAccountSession('', null);
@@ -138,7 +188,9 @@ function errorMessage(error) {
     'invalid-email': pick('Enter a valid email address.', 'أدخل بريدًا إلكترونيًا صحيحًا.'),
     'email-not-confirmed': pick('Confirm the email from your inbox, then sign in.', 'أكّد البريد من صندوق الوارد ثم سجّل الدخول.'),
     'auth-rate-limited': pick('Too many attempts — wait a moment and try again.', 'محاولات كثيرة — انتظر قليلًا ثم حاول مجددًا.'),
-    'invalid-email': pick('This email address cannot be used.', 'لا يمكن استخدام هذا البريد الإلكتروني.')
+    'invalid-token': pick('This link is invalid or has expired. Request a new one.', 'هذا الرابط غير صالح أو منتهٍ. اطلب رابطًا جديدًا.'),
+    'auth-upstream': pick('The authentication service is unavailable. Try again shortly.', 'خدمة الدخول غير متاحة حاليًا. حاول مجددًا بعد قليل.'),
+    'rate-limited': pick('Too many attempts — wait a moment and try again.', 'محاولات كثيرة — انتظر قليلًا ثم حاول مجددًا.')
   };
   return table[code] || code;
 }
@@ -154,6 +206,35 @@ let dialog = null;
 let statusEl = null;
 let devicesEl = null;
 let accountButton = null;
+/* v15.14 reset-mode plumbing (entered from ?resetToken= email links). */
+let resetToken = '';
+let resetBlockEl = null;
+let newPasswordEl = null;
+let emailFieldEl = null;
+let passFieldEl = null;
+let actionsEl = null;
+let extraActionsEl = null;
+
+function enterResetMode(token) {
+  resetToken = String(token || '');
+  if (!resetToken) return;
+  if (resetBlockEl) resetBlockEl.hidden = false;
+  if (emailFieldEl) emailFieldEl.hidden = true;
+  if (passFieldEl) passFieldEl.hidden = true;
+  if (actionsEl) actionsEl.hidden = true;
+  if (extraActionsEl) extraActionsEl.hidden = true;
+  try { newPasswordEl?.focus(); } catch { /* focus is best-effort */ }
+}
+
+function exitResetMode() {
+  resetToken = '';
+  if (newPasswordEl) newPasswordEl.value = '';
+  if (resetBlockEl) resetBlockEl.hidden = true;
+  if (emailFieldEl) emailFieldEl.hidden = false;
+  if (passFieldEl) passFieldEl.hidden = false;
+  if (actionsEl) actionsEl.hidden = false;
+  if (extraActionsEl) extraActionsEl.hidden = false;
+}
 
 function setStatus(text, isError = false) {
   if (!statusEl) return;
@@ -249,14 +330,62 @@ function buildDialog() {
   email.type = 'email'; email.name = 'email'; email.required = true; email.autocomplete = 'email';
   email.placeholder = 'you@example.com';
   emailLabel.appendChild(email);
+  emailFieldEl = emailLabel;
   const passLabel = el('label', 'account-field', pick('Password', 'كلمة المرور'));
+  passFieldEl = passLabel;
   const password = el('input', 'account-input');
   password.type = 'password'; password.name = 'password'; password.required = true; password.autocomplete = 'current-password';
   password.minLength = 8;
-  passLabel.appendChild(password);
-  form.append(emailLabel, passLabel);
+  // v15.14: show/hide toggle so mistyped passwords are visible before submit.
+  const passRow = el('div', 'account-pass-row');
+  const showPassBtn = el('button', 'btn btn-quiet btn-sm account-show-pass', pick('Show', 'إظهار'));
+  showPassBtn.type = 'button';
+  showPassBtn.setAttribute('aria-pressed', 'false');
+  showPassBtn.addEventListener('click', () => {
+    const showing = password.type === 'text';
+    password.type = showing ? 'password' : 'text';
+    showPassBtn.setAttribute('aria-pressed', String(!showing));
+    showPassBtn.textContent = showing ? pick('Show', 'إظهار') : pick('Hide', 'إخفاء');
+    try { password.focus(); } catch { /* focus is best-effort */ }
+  });
+  passRow.append(password, showPassBtn);
+  passLabel.appendChild(passRow);
+
+  // v15.14: forgot-password + resend-verification links (generic replies).
+  const extraActionsElLocal = el('div', 'account-extra-actions');
+  extraActionsEl = extraActionsElLocal;
+  const mailAction = async (fn, sentText) => {
+    const address = email.value.trim();
+    if (!address) {
+      setStatus(pick('Enter your email above first.', 'أدخل بريدك أعلاه أولًا.'), true);
+      try { email.focus(); } catch { /* focus is best-effort */ }
+      return;
+    }
+    setStatus(pick('Sending…', 'جارٍ الإرسال…'));
+    try {
+      await fn(address);
+      setStatus(sentText);
+    } catch (error) {
+      setStatus(errorMessage(error), true);
+    }
+  };
+  const forgotBtn = el('button', 'btn btn-quiet btn-sm account-link-btn', pick('Forgot password?', 'نسيت كلمة المرور؟'));
+  forgotBtn.type = 'button';
+  forgotBtn.addEventListener('click', () => mailAction(
+    requestPasswordReset,
+    pick('If an account exists for that email, a reset link is on its way.', 'إن وُجد حساب بهذا البريد، فسيصلك رابط إعادة التعيين.')
+  ));
+  const resendBtn = el('button', 'btn btn-quiet btn-sm account-link-btn', pick('Resend verification email', 'إعادة إرسال رسالة التحقق'));
+  resendBtn.type = 'button';
+  resendBtn.addEventListener('click', () => mailAction(
+    resendVerificationEmail,
+    pick('If that account still needs verification, a new email is on its way.', 'إذا كان الحساب ما يزال يحتاج تحققًا، فستصلك رسالة جديدة.')
+  ));
+  extraActionsElLocal.append(forgotBtn, resendBtn);
+  form.append(emailLabel, passLabel, extraActionsElLocal);
 
   const actions = el('div', 'account-actions');
+  actionsEl = actions;
   const loginBtn = el('button', 'btn btn-primary btn-sm', pick('Sign in', 'تسجيل الدخول'));
   loginBtn.type = 'button';
   const registerBtn = el('button', 'btn btn-quiet btn-sm', pick('Create account', 'إنشاء حساب'));
@@ -264,19 +393,61 @@ function buildDialog() {
   actions.append(loginBtn, registerBtn);
   form.appendChild(actions);
 
-  const runAuth = async (fn) => {
+  // v15.14: reset block — shown only when arriving from a reset email link.
+  resetBlockEl = el('div', 'account-reset-block');
+  resetBlockEl.hidden = true;
+  const newPassLabel = el('label', 'account-field', pick('New password', 'كلمة المرور الجديدة'));
+  newPasswordEl = el('input', 'account-input');
+  newPasswordEl.type = 'password';
+  newPasswordEl.name = 'newPassword';
+  newPasswordEl.required = true;
+  newPasswordEl.minLength = 8;
+  newPasswordEl.autocomplete = 'new-password';
+  newPassLabel.appendChild(newPasswordEl);
+  const resetBtn = el('button', 'btn btn-primary btn-sm', pick('Reset password', 'إعادة تعيين كلمة المرور'));
+  resetBtn.type = 'button';
+  const doReset = async () => {
     setStatus('');
     try {
-      await fn({ email: email.value, password: password.value });
+      await resetAccountPassword(resetToken, newPasswordEl.value);
+      exitResetMode();
       refreshButtonLabel();
-      setStatus(pick('Signed in.', 'تم تسجيل الدخول.'));
+      setStatus(pick('Password changed. Sign in with your new password.', 'تم تغيير كلمة المرور. سجّل الدخول بها الآن.'));
+      await renderDevices();
+    } catch (error) {
+      setStatus(errorMessage(error), true);
+    }
+  };
+  resetBtn.addEventListener('click', doReset);
+  resetBlockEl.append(newPassLabel, resetBtn);
+  form.appendChild(resetBlockEl);
+
+  const runAuth = async (fn, { isRegister = false } = {}) => {
+    setStatus('');
+    try {
+      const result = await fn({ email: email.value, password: password.value });
+      refreshButtonLabel();
+      if (isRegister && result?.account && result.account.emailVerified === false) {
+        setStatus(pick(
+          'Account created. We sent a verification email — open it to verify your address.',
+          'تم إنشاء الحساب. أرسلنا رسالة تحقق — افتحها لتأكيد بريدك.'
+        ));
+      } else {
+        setStatus(pick('Signed in.', 'تم تسجيل الدخول.'));
+      }
       await renderDevices();
     } catch (error) {
       setStatus(errorMessage(error), true);
     }
   };
   loginBtn.addEventListener('click', () => runAuth(loginAccount));
-  registerBtn.addEventListener('click', () => runAuth(registerAccount));
+  registerBtn.addEventListener('click', () => runAuth(registerAccount, { isRegister: true }));
+  // Enter key submits like the primary button (login, or reset in reset mode).
+  form.addEventListener('submit', (event) => {
+    event.preventDefault();
+    if (resetToken) doReset();
+    else runAuth(loginAccount);
+  });
 
   statusEl = el('p', 'account-status');
   statusEl.hidden = true;
@@ -310,13 +481,44 @@ export function initAccounts() {
   if (!dialog) buildDialog();
   refreshButtonLabel();
 
-  accountButton.addEventListener('click', async () => {
+  const openDialog = () => {
     if (!dialog) buildDialog();
     if (typeof dialog.showModal === 'function' && !dialog.open) dialog.showModal();
     // Register/link this device's public key silently (guest or account).
     registerDeviceKeyWithServer({ token: getAccountToken() }).catch(() => {});
     renderDevices().catch(() => {});
-  });
+  };
+  accountButton.addEventListener('click', openDialog);
+
+  // v15.14: email links land here (?verifyToken= / ?resetToken=). Consume
+  // the parameter from the URL immediately (history + back button must
+  // not resurrect a single-use token), then act. Fully guarded: links
+  // are optional, page wiring is not (v15.12.1 lesson).
+  try {
+    const params = new URLSearchParams(window.location.search || '');
+    const verifyToken = params.get('verifyToken') || '';
+    const linkResetToken = params.get('resetToken') || '';
+    if (verifyToken || linkResetToken) {
+      const cleaned = new URL(window.location.href);
+      cleaned.searchParams.delete('verifyToken');
+      cleaned.searchParams.delete('resetToken');
+      window.history?.replaceState?.(null, '', `${cleaned.pathname}${cleaned.search}${cleaned.hash}`);
+    }
+    if (linkResetToken) {
+      openDialog();
+      enterResetMode(linkResetToken);
+      setStatus(pick('Choose a new password (at least 8 characters).', 'اختر كلمة مرور جديدة (8 أحرف على الأقل).'));
+    } else if (verifyToken) {
+      openDialog();
+      setStatus(pick('Verifying your email…', 'جارٍ تأكيد بريدك…'));
+      verifyEmailToken(verifyToken)
+        .then(() => {
+          refreshButtonLabel();
+          setStatus(pick('Email verified. Thanks!', 'تم تأكيد البريد. شكرًا!'));
+        })
+        .catch((error) => setStatus(errorMessage(error), true));
+    }
+  } catch { /* account links must never break page init */ }
 
   // Signed-in sessions silently re-link the device key on landing pages.
   if (getAccountToken()) {

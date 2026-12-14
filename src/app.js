@@ -486,6 +486,16 @@ export async function createHushServer({
   const accountAuthLimit = rateLimiter({ windowMs: 60_000, max: 30 });
   const accountReadLimit = rateLimiter({ windowMs: 60_000, max: 120 });
   const accountWriteLimit = rateLimiter({ windowMs: 60_000, max: 60 });
+  // v15.14 mail-sending endpoints: much tighter — each hit can send an
+  // email and must not be usable to flood an inbox.
+  const accountMailLimit = rateLimiter({ windowMs: 60_000, max: 5 });
+  const accountResetLimit = rateLimiter({ windowMs: 60_000, max: 10 });
+  const accountBaseUrl = (req) => {
+    const configured = String(process.env.HUSH_PUBLIC_BASE_URL || '').trim().replace(/\/+$/g, '');
+    if (/^https?:\/\/[^\s"'<>]+$/i.test(configured)) return configured;
+    const host = String(req.get('host') || '').replace(/[\s"'<>]/g, '');
+    return host ? `${req.protocol}://${host}` : '';
+  };
   const bearerToken = (req) => {
     const header = String(req.get('Authorization') || '');
     const match = header.match(/^Bearer\s+(.+)$/i);
@@ -505,7 +515,7 @@ export async function createHushServer({
   const accountRouteError = (res, error) => {
     const code = error?.code || 'account-failed';
     const status = {
-      'invalid-email': 400, 'weak-password': 400, 'invalid-device-key': 400,
+      'invalid-email': 400, 'weak-password': 400, 'invalid-device-key': 400, 'invalid-token': 400,
       'email-in-use': 409, 'invalid-credentials': 401, 'email-not-confirmed': 403,
       'device-not-found': 404, 'account-not-found': 404, 'auth-upstream': 502, 'auth-rate-limited': 429
     }[code] || 400;
@@ -518,7 +528,8 @@ export async function createHushServer({
       const body = req.body || {};
       const result = await accounts.register({
         email: body.email, password: body.password, deviceId: body.deviceId,
-        fingerprint: body.fingerprint, publicKey: body.publicKey, deviceLabel: body.deviceLabel || body.label
+        fingerprint: body.fingerprint, publicKey: body.publicKey, deviceLabel: body.deviceLabel || body.label,
+        baseUrl: accountBaseUrl(req)
       });
       res.status(201).json({ ok: true, token: result.token, account: result.account, device: result.device });
     } catch (error) { accountRouteError(res, error); }
@@ -532,6 +543,46 @@ export async function createHushServer({
         fingerprint: body.fingerprint, publicKey: body.publicKey, deviceLabel: body.deviceLabel || body.label
       });
       res.json({ ok: true, token: result.token, account: result.account, device: result.device });
+    } catch (error) { accountRouteError(res, error); }
+  });
+
+  // v15.14: email verification + password reset (Resend). `forgot` and
+  // `resend-verification` answer identically for every email address —
+  // the API must never reveal whether an account exists.
+  app.get('/api/accounts/config', accountReadLimit, (req, res) => {
+    res.json({
+      ok: true,
+      backend: accounts.backend || 'local',
+      persistence: accounts.persistence || 'local',
+      emailConfigured: Boolean(accounts.emailConfigured)
+    });
+  });
+
+  app.post('/api/accounts/forgot', accountMailLimit, async (req, res, next) => {
+    try {
+      await accounts.requestPasswordReset(req.body?.email, { baseUrl: accountBaseUrl(req) });
+      res.json({ ok: true });
+    } catch (error) { next(error); }
+  });
+
+  app.post('/api/accounts/resend-verification', accountMailLimit, async (req, res, next) => {
+    try {
+      await accounts.requestVerification(req.body?.email, { baseUrl: accountBaseUrl(req) });
+      res.json({ ok: true });
+    } catch (error) { next(error); }
+  });
+
+  app.post('/api/accounts/verify', accountResetLimit, async (req, res, next) => {
+    try {
+      const result = await accounts.verifyEmail({ token: req.body?.token });
+      res.json({ ok: true, account: result.account });
+    } catch (error) { accountRouteError(res, error); }
+  });
+
+  app.post('/api/accounts/reset', accountResetLimit, async (req, res, next) => {
+    try {
+      await accounts.resetPassword({ token: req.body?.token, password: req.body?.password });
+      res.json({ ok: true });
     } catch (error) { accountRouteError(res, error); }
   });
 

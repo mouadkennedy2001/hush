@@ -1,7 +1,28 @@
 {
-  "version": "libraries-3.13.0",
+  "version": "libraries-3.14.0",
   "updated": "2026-12-14",
   "entries": [
+    {
+      "date": "2026-12-14",
+      "ts": 1797930000000,
+      "library": "accounts",
+      "version": "1.1.0",
+      "kind": "feature",
+      "titleEn": "accounts 1.1.0 — Resend transactional email (src/email.js: SDK-free fetch POST with Idempotency-Key, sandbox-sender default, graceful skip without RESEND_API_KEY), durable Supabase Postgres account persistence (src/account-store.js + migration 20261215000000) that survives Render restarts, single-use hashed verify/reset tokens with enumeration-proof forgot endpoints, equal-work unknown-login handling, and the account dialog recovery/reset UX",
+      "titleAr": "accounts 1.1.0 — بريد Resend المعاملتي (‏src/email.js: fetch بلا SDK مع Idempotency-Key، مرسل تجريبي افتراضي، وتخطّي رشيق بدون RESEND_API_KEY)، وحفظ حسابات دائم في Supabase Postgres (‏src/account-store.js + migration 20261215000000) يصمد أمام إعادة تشغيل Render، ورموز تحقق/استعادة مجزأة لمرة واحدة مع نقاط «نسيت» محصنة ضد التعداد، ومعالجة دخول المجهول بعمل مساوٍ، وتجربة استعادة/إعادة تعيين في حوار الحساب",
+      "pointsEn": [
+        "src/email.js: createEmailService({env, fetchImpl, log}) — POST https://api.resend.com/emails with Bearer key + Idempotency-Key UUID; from RESEND_FROM (default Hush <onboarding@resend.dev>, invalid values fall back to the sandbox sender); bilingual (EN/AR) verify/reset templates with escaped links; unconfigured => {sent:false, skipped:true} + one warning; upstream failure => status-only log, never recipient/key/body. Email problems can never break register/login.",
+        "src/account-store.js: LocalAccountStore now mutates the shared state in place (fixes the v15.12 restart bug where init() swapped this.state and the service kept writing to a detached object); SupabaseAccountStore probes profiles/sessions/devices/email_tokens, loads all rows into the same shape (accountsByEmail rebuilt, guestKeys rebuilt from null-user device rows), and upsert-syncs full snapshots (500-row batches) on save(). createAccountStore picks Supabase when URL+secret exist and falls back to the local file with a warning on PGRST205/missing-column schema errors.",
+        "src/accounts.js: state gains emailTokens (SHA-256 hash -> {accountId,email,purpose,createdAt,expiresAt,usedAt}); issueEmailToken invalidates prior unused tokens of the same purpose; requestPasswordReset/requestVerification always resolve generic-ok; resetPassword validates the token, sets the password (scrypt locally, Supabase Admin PUT /auth/v1/admin/users/:id with the secret key remotely — falling back to Supabase recover/resend mail when no secret), consumes the token, drops sibling tokens and revokes all sessions; verifyEmail stamps emailVerifiedAt; register (local) mails a verification link and reports emailVerified:false until clicked; unknown-email local logins burn one scrypt hash for timing parity. Verifier gains requestPasswordRecovery/resendConfirmation/adminUpdatePassword.",
+        "Routes (src/app.js): POST /api/accounts/forgot + /resend-verification (5/min mail limit, always {ok:true}), POST /verify + /reset (10/min, invalid-token => 400), GET /api/accounts/config {backend,persistence,emailConfigured} with no secrets; email links use HUSH_PUBLIC_BASE_URL when configured else the request origin; register forwards baseUrl. Client (public/js/accounts.js + mobile.css v15.14 layer): requestPasswordReset/resendVerificationEmail/verifyEmailToken/resetAccountPassword exports, forgot/resend buttons with generic copy, show/hide password toggle, Enter-submit, ?resetToken=/?verifyToken= handling on load (tokens stripped from URL via replaceState, guarded try/catch), unverified-after-register hint, and 44px wrapping actions at 320px."
+      ],
+      "pointsAr": [
+        "‏src/email.js: خدمة بريد عبر POST واحد إلى api.resend.com/emails بمفتاح Bearer وIdempotency-Key؛ المرسل من RESEND_FROM (افتراضي Hush <onboarding@resend.dev> والقيم غير الصالحة تعود للتجريبي)؛ وقوالب تحقق/استعادة ثنائية اللغة بروابط مُهرَّبة؛ وبدون مفتاح تُرجع {sent:false, skipped:true} مع تحذير واحد؛ وعطل المنبع يُسجَّل بالحالة فقط بلا مستلِم/مفتاح/محتوى. فمشاكل البريد لا تكسر التسجيل/الدخول أبدًا.",
+        "‏src/account-store.js: التخزين المحلي يعدّل كائن الحالة المشترك في مكانه (إصلاح خلل إعادة تشغيل v15.12)؛ ومخزن Supabase يتحسس الجداول الأربعة ويحمّل الصفوف كلها بنفس الشكل (إعادة بناء accountsByEmail ومفاتيح الضيوف) ويزامن اللقطات الكاملة upsert دفعات 500 عند الحفظ. والمصنع يختار Supabase عند توفر الرابط+السر ويهبط للملف المحلي بتحذير عند أخطاء المخطط.",
+        "‏src/accounts.js: الحالة تكسب emailTokens (تجزئة SHA-256 ← {حساب, بريد, غرض, إنشاء, انتهاء, استخدام})؛ وإصدار رمز يبطل السابقين لنفس الغرض؛ وطلبا الاستعادة/التحقق يجيبان عامًا دائمًا؛ وإتمام الاستعادة يتحقق ثم يعيّن كلمة المرور (scrypt محليًا أو Admin API عن بُعد، مع هبوط لبريد Supabase عند غياب السر) ويستهلك الرمز ويحذف أشقاءه ويلغي كل الجلسات؛ والتحقق يختم emailVerifiedAt؛ والتسجيل المحلي يرسل رابط التحقق ويبلّغ emailVerified:false حتى النقر؛ ودخول المجهول محليًا يحرق تجزئة scrypt لتماثل التوقيت.",
+        "المسارات (‏src/app.js): ‏POST ‏/api/accounts/forgot و/resend-verification (حد بريد 5/دقيقة و{ok:true} دائمًا)، وPOST ‏/verify و/reset (10/دقيقة وinvalid-token ← 400)، وGET ‏/api/accounts/config ‏{backend,persistence,emailConfigured} بلا أسرار؛ وروابط البريد تستخدم HUSH_PUBLIC_BASE_URL إن ضُبطت وإلا أصل الطلب. والعميل (‏public/js/accounts.js + طبقة mobile.css ‏v15.14): دوال تصدير للاستعادة/التحقق، وزرا نسيت/إعادة الإرسال بنصوص عامة، وتبديل إظهار كلمة المرور، وإرسال Enter، ومعالجة ?resetToken=/?verifyToken= عند التحميل (حذف الرموز من الرابط بـreplaceState وحراسة try/catch)، وتنبيه غير الموثّق بعد التسجيل، وأزرار 44px تلتف عند 320px."
+      ]
+    },
     {
       "date": "2026-12-14",
       "ts": 1797910000000,
