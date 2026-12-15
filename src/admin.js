@@ -474,6 +474,21 @@ export function createAdminRouter({
     let stat;
     try { stat = await fs.stat(resolved); } catch { throw httpError('file-not-found', 404); }
     if (!stat.isFile()) throw httpError('invalid-path', 400);
+    // Symlink/junction hardening: the lexical containment check above can be
+    // bypassed by a link inside uploadsDir pointing outside it. Resolve both
+    // paths for real and require the real target to stay inside the real
+    // uploads root before unlinking anything.
+    let realRoot;
+    let realTarget;
+    try {
+      [realRoot, realTarget] = await Promise.all([fs.realpath(root), fs.realpath(resolved)]);
+    } catch { throw httpError('file-not-found', 404); }
+    const fold = (p) => (process.platform === 'win32' ? p.toLowerCase() : p);
+    const foldedRoot = fold(path.resolve(realRoot));
+    const foldedTarget = fold(path.resolve(realTarget));
+    if (foldedTarget !== foldedRoot && !foldedTarget.startsWith(`${foldedRoot}${path.sep}`)) {
+      throw httpError('invalid-path', 400);
+    }
     await fs.unlink(resolved);
     return { path: rel, size: stat.size };
   }

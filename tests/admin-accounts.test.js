@@ -1,6 +1,6 @@
 import test from 'node:test';
 import assert from 'node:assert/strict';
-import { readFile, mkdtemp, rm, mkdir, writeFile, access } from 'node:fs/promises';
+import { readFile, mkdtemp, rm, mkdir, writeFile, access, symlink } from 'node:fs/promises';
 import os from 'node:os';
 import path from 'node:path';
 import { fileURLToPath } from 'node:url';
@@ -360,4 +360,29 @@ test('v15.16 HTTP: files list with usage, confined delete, traversal refused, st
   assert.equal(stats.status, 200);
   assert.equal(stats.data.series.length, 14, '14-day series');
   assert.ok(stats.data.totals.filesBytes > 0, 'stats carry storage totals');
+});
+
+test('v15.16 HTTP: symlink escape inside uploads is refused by confined delete', async (t) => {
+  const { base, uploadsDir } = await makeServer(t);
+  const token = await unlock(base);
+
+  const outsideDir = await mkdtemp(path.join(os.tmpdir(), 'hush-admin16-outside-'));
+  t.after(() => rm(outsideDir, { recursive: true, force: true }));
+  const outsideFile = path.join(outsideDir, 'secret.txt');
+  await writeFile(outsideFile, 'outside-secret');
+  await mkdir(path.join(uploadsDir, 'ABC123'), { recursive: true });
+  try {
+    await symlink(outsideFile, path.join(uploadsDir, 'ABC123', 'escape.txt'), 'file');
+  } catch {
+    t.skip('symlink creation is not permitted on this host');
+    return;
+  }
+
+  const escaped = await call(base, 'POST', '/api/admin/files/delete', {
+    token,
+    body: { path: 'ABC123/escape.txt' }
+  });
+  assert.equal(escaped.status, 400, `symlink escape refused: ${JSON.stringify(escaped.data)}`);
+  assert.equal(escaped.data.error, 'invalid-path');
+  await access(outsideFile); // the outside target is untouched
 });
