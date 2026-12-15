@@ -313,6 +313,18 @@
 .designer-anim-pulse { animation: hush-pulse 1.6s ease-in-out infinite; }
 .designer-anim-float { animation: hush-float 2.6s ease-in-out infinite; }
 .designer-anim-spin { animation: hush-spin-ring 5s linear infinite; }
+/* v15.22: glow blooms in the frame color chosen above (inline outline). */
+.designer-anim-glow { animation: hush-glow 1.8s ease-in-out infinite; }
+.designer-anim-wiggle { animation: hush-wiggle 0.9s ease-in-out infinite; }
+@keyframes hush-glow {
+  0%, 100% { box-shadow: 0 0 0 0 transparent; }
+  50% { box-shadow: 0 0 0 6px var(--store-frame-glow, var(--designer-glow-color, var(--color-accent))); }
+}
+@keyframes hush-wiggle {
+  0%, 100% { transform: rotate(0deg); }
+  25% { transform: rotate(-3deg); }
+  75% { transform: rotate(3deg); }
+}
 
 .designer-anim-shine {
   background-size: 200% 100% !important;
@@ -323,7 +335,9 @@
 .designer-pattern-stripes,
 .designer-pattern-grid,
 .designer-pattern-sparkle,
-.designer-pattern-waves { position: relative; }
+.designer-pattern-waves,
+.designer-pattern-bubbles,
+.designer-pattern-confetti { position: relative; }
 
 .designer-pattern-waves::after {
   content: "";
@@ -340,11 +354,15 @@
 .designer-border-double { outline-style: double; }
 .designer-border-dashed { outline-style: dashed; }
 .designer-border-dotted { outline-style: dotted; }
+.designer-border-ridge { outline-style: ridge; }
+.designer-border-groove { outline-style: groove; }
 
 .designer-pattern-dots::after,
 .designer-pattern-stripes::after,
 .designer-pattern-grid::after,
-.designer-pattern-sparkle::after {
+.designer-pattern-sparkle::after,
+.designer-pattern-bubbles::after,
+.designer-pattern-confetti::after {
   content: "";
   position: absolute;
   inset: 0;
@@ -375,10 +393,28 @@
   background-position: 4px 6px, 14px 16px;
 }
 
+/* v15.22 patterns on the designer preview banner. */
+.designer-pattern-bubbles::after {
+  background-image:
+    radial-gradient(rgba(255, 255, 255, 0.7) 3px, transparent 4px),
+    radial-gradient(rgba(255, 255, 255, 0.45) 6px, transparent 7px);
+  background-size: 34px 34px, 52px 52px;
+  background-position: 0 0, 12px 18px;
+}
+
+.designer-pattern-confetti::after {
+  background-image:
+    radial-gradient(3px 3px at 4px 4px, rgba(245, 158, 11, 0.9) 98%, transparent),
+    radial-gradient(3px 3px at 14px 10px, rgba(56, 189, 248, 0.9) 98%, transparent),
+    radial-gradient(3px 3px at 8px 18px, rgba(236, 72, 153, 0.9) 98%, transparent);
+  background-size: 24px 24px;
+}
+
 .font-bold { font-weight: 800 !important; }
 .font-rounded { font-family: "Baloo 2", "IBM Plex Sans Arabic", system-ui, sans-serif !important; border-radius: 12px; }
 .font-mono { font-family: ui-monospace, "Cascadia Mono", Consolas, monospace !important; letter-spacing: -0.02em; }
 .font-serif { font-family: Georgia, "Times New Roman", serif !important; }
+.font-handwritten { font-family: "Segoe Print", "Bradley Hand", "Comic Sans MS", cursive !important; }
 
 @media (max-width: 940px) {
   .designer-layout { grid-template-columns: 1fr; }
@@ -398,6 +434,8 @@
   .designer-anim-float,
   .designer-anim-spin,
   .designer-anim-bounce,
+  .designer-anim-glow,
+  .designer-anim-wiggle,
   .designer-anim-shine { animation: none; }
   .designer-preset:hover { transform: none; }
 }

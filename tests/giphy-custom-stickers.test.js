@@ -140,9 +140,9 @@ test('PING OP 1.1: trend/health and sanitized client reports', () => {
 
 test('v12 changelog + libraries log document giphy, mic ev1.2, ping 1.1', async () => {
   const pkg = JSON.parse(await readFile(path.join(ROOT, 'package.json'), 'utf8'));
-  assert.equal(pkg.version, '15.21.0');
+  assert.equal(pkg.version, '15.22.0');
   const changelog = JSON.parse(await readFile(path.join(PUBLIC, 'changelog.json'), 'utf8'));
-  assert.equal(changelog.version, '15.21.0');
+  assert.equal(changelog.version, '15.22.0');
   const top = changelog.entries[0];
   assert.match(top.titleEn, /v15/, 'latest entry on top');
   assert.ok(changelog.entries.some((e) => /Emojis now actually update/.test(e.titleEn)), 'v12.3 entry still present');

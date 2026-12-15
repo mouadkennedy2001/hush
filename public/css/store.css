@@ -453,8 +453,10 @@ body.store-anim-spin .tile.is-self .tile-avatar > span,
 }
 
 body.store-anim-shine .message.is-self .message-author,
-.store-preview-name-sample.store-anim-shine {
-  background: linear-gradient(90deg, var(--store-name-color, currentColor), var(--store-name-secondary, var(--color-accent)), var(--store-name-color, currentColor));
+.store-preview-name-sample.store-anim-shine,
+.public-profile-name.store-anim-shine {
+  /* v15.22: color2/color3 stops sit between the primary and the glow end. */
+  background: linear-gradient(90deg, var(--store-name-color, currentColor), var(--store-name-color2, var(--store-name-secondary, var(--color-accent))), var(--store-name-color3, var(--store-name-secondary, var(--color-accent))), var(--store-name-secondary, var(--color-accent)), var(--store-name-color, currentColor));
   background-size: 200% 100%;
   -webkit-background-clip: text;
   background-clip: text;
@@ -465,14 +467,18 @@ body.store-anim-shine .message.is-self .message-author,
 body.store-pattern-dots .room-bar,
 body.store-pattern-stripes .room-bar,
 body.store-pattern-grid .room-bar,
-body.store-pattern-sparkle .room-bar {
+body.store-pattern-sparkle .room-bar,
+body.store-pattern-bubbles .room-bar,
+body.store-pattern-confetti .room-bar {
   position: relative;
 }
 
 body.store-pattern-dots .room-bar::after,
 body.store-pattern-stripes .room-bar::after,
 body.store-pattern-grid .room-bar::after,
-body.store-pattern-sparkle .room-bar::after {
+body.store-pattern-sparkle .room-bar::after,
+body.store-pattern-bubbles .room-bar::after,
+body.store-pattern-confetti .room-bar::after {
   content: "";
   position: absolute;
   inset: 0;
@@ -501,6 +507,23 @@ body.store-pattern-sparkle .room-bar::after {
   background-size: 26px 26px;
 }
 
+/* v15.22 patterns: soft bubbles and scattered confetti dots. */
+body.store-pattern-bubbles .room-bar::after {
+  background-image:
+    radial-gradient(rgba(255, 255, 255, 0.7) 3px, transparent 4px),
+    radial-gradient(rgba(255, 255, 255, 0.45) 6px, transparent 7px);
+  background-size: 34px 34px, 52px 52px;
+  background-position: 0 0, 12px 18px;
+}
+
+body.store-pattern-confetti .room-bar::after {
+  background-image:
+    radial-gradient(3px 3px at 4px 4px, rgba(245, 158, 11, 0.9) 98%, transparent),
+    radial-gradient(3px 3px at 14px 10px, rgba(56, 189, 248, 0.9) 98%, transparent),
+    radial-gradient(3px 3px at 8px 18px, rgba(236, 72, 153, 0.9) 98%, transparent);
+  background-size: 24px 24px;
+}
+
 body.store-font-bold .message.is-self .message-author,
 body.store-font-bold .person.is-self .person-name { font-weight: 800; }
 
@@ -517,10 +540,17 @@ body.store-font-rounded .person.is-self .person-name {
   font-family: "Baloo 2", "IBM Plex Sans Arabic", system-ui, sans-serif;
 }
 
+body.store-font-handwritten .message.is-self .message-author,
+body.store-font-handwritten .person.is-self .person-name {
+  font-family: "Segoe Print", "Bradley Hand", "Comic Sans MS", cursive;
+}
+
 .store-preview-name-sample.font-bold { font-weight: 800; }
 .store-preview-name-sample.font-mono { font-family: ui-monospace, Consolas, monospace; }
 .store-preview-name-sample.font-serif { font-family: Georgia, serif; }
 .store-preview-name-sample.font-rounded { font-family: "Baloo 2", "IBM Plex Sans Arabic", system-ui, sans-serif; }
+.store-preview-name-sample.font-handwritten { font-family: "Segoe Print", "Bradley Hand", "Comic Sans MS", cursive; }
+.public-profile-name.font-handwritten { font-family: "Segoe Print", "Bradley Hand", "Comic Sans MS", cursive; }
 
 @keyframes hush-pulse {
   0%, 100% { transform: scale(1); }
@@ -550,7 +580,8 @@ body.store-font-rounded .person.is-self .person-name {
   .store-preview-avatar-sample.store-anim-pulse,
   .store-preview-avatar-sample.store-anim-float,
   .store-preview-avatar-sample.store-anim-spin,
-  .store-preview-name-sample.store-anim-shine {
+  .store-preview-name-sample.store-anim-shine,
+  .public-profile-name.store-anim-shine {
     animation: none;
   }
 }
@@ -763,4 +794,45 @@ body.store-pattern-waves .room-bar::after {
 @media (prefers-reduced-motion: reduce) {
   .store-anim-bounce,
   .store-preview-avatar-sample.store-anim-bounce { animation: none; }
+}
+
+/* v15.22 designer depth: glow/wiggle motion, bubbles/confetti patterns,
+   ridge/groove borders (handwritten font ships with the font rules above). */
+body.store-anim-glow .message.is-self .message-avatar,
+body.store-anim-glow .tile.is-self .tile-avatar > span,
+.store-preview-avatar-sample.store-anim-glow,
+.store-anim-glow {
+  animation: hush-glow 1.8s ease-in-out infinite;
+}
+
+body.store-anim-wiggle .message.is-self .message-avatar,
+body.store-anim-wiggle .tile.is-self .tile-avatar > span,
+.store-preview-avatar-sample.store-anim-wiggle,
+.store-anim-wiggle {
+  animation: hush-wiggle 0.9s ease-in-out infinite;
+}
+
+@keyframes hush-glow {
+  0%, 100% { box-shadow: 0 0 0 0 transparent; }
+  50% { box-shadow: 0 0 0 6px var(--store-frame-glow, var(--store-frame-color, var(--color-accent))); }
+}
+
+@keyframes hush-wiggle {
+  0%, 100% { transform: rotate(0deg); }
+  25% { transform: rotate(-3deg); }
+  75% { transform: rotate(3deg); }
+}
+
+.store-pattern-bubbles { position: relative; }
+.store-pattern-confetti { position: relative; }
+.store-border-ridge { outline-style: ridge; }
+.store-border-groove { outline-style: groove; }
+
+@media (prefers-reduced-motion: reduce) {
+  body.store-anim-glow .message.is-self .message-avatar,
+  body.store-anim-wiggle .message.is-self .message-avatar,
+  .store-preview-avatar-sample.store-anim-glow,
+  .store-preview-avatar-sample.store-anim-wiggle,
+  .store-anim-glow,
+  .store-anim-wiggle { animation: none; }
 }

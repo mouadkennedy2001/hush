@@ -348,10 +348,32 @@ const GRADIENT_RE = /^(?:linear|radial)-gradient\([#a-z0-9\s.,%()-]+\)$/i;
 // v15.9 designer vocabularies — anything outside these lists is dropped.
 // v15.10 deepens the layers: bounce/waves motion+pattern and an explicit
 // border style can now combine with color/accent/glow/gradient/font.
-export const STORE_ANIMATIONS = Object.freeze(['none', 'pulse', 'shine', 'spin', 'float', 'bounce']);
-export const STORE_PATTERNS = Object.freeze(['none', 'dots', 'stripes', 'grid', 'sparkle', 'waves']);
-export const STORE_BORDERS = Object.freeze(['none', 'solid', 'double', 'dashed', 'dotted']);
-export const STORE_FONTS = Object.freeze(['inherit', 'bold', 'rounded', 'mono', 'serif']);
+// v15.22 deepens the visuals further: glow/wiggle animations, bubbles/
+// confetti patterns, ridge/groove borders and a handwritten name font.
+export const STORE_ANIMATIONS = Object.freeze(['none', 'pulse', 'shine', 'spin', 'float', 'bounce', 'glow', 'wiggle']);
+export const STORE_PATTERNS = Object.freeze(['none', 'dots', 'stripes', 'grid', 'sparkle', 'waves', 'bubbles', 'confetti']);
+export const STORE_BORDERS = Object.freeze(['none', 'solid', 'double', 'dashed', 'dotted', 'ridge', 'groove']);
+export const STORE_FONTS = Object.freeze(['inherit', 'bold', 'rounded', 'mono', 'serif', 'handwritten']);
+
+/**
+ * v15.22 contrast guard: sRGB relative luminance of a hex color (the RGB
+ * part of an 6/8-digit hex), or null when the value is not a hex color.
+ */
+export function colorRelativeLuminance(value) {
+  const match = /^#([0-9a-f]{2})([0-9a-f]{2})([0-9a-f]{2})(?:[0-9a-f]{2})?$/i.exec(String(value || '').trim());
+  if (!match) return null;
+  const channel = (hex) => {
+    const srgb = parseInt(hex, 16) / 255;
+    return srgb <= 0.03928 ? srgb / 12.92 : ((srgb + 0.055) / 1.055) ** 2.4;
+  };
+  return 0.2126 * channel(match[1]) + 0.7152 * channel(match[2]) + 0.0722 * channel(match[3]);
+}
+
+/** True for hex colors so close to white they would vanish as name text. */
+export function isNearWhiteColor(value) {
+  const luminance = colorRelativeLuminance(value);
+  return luminance !== null && luminance >= 0.97;
+}
 const STORE_ANIMATION_SET = new Set(STORE_ANIMATIONS);
 const STORE_PATTERN_SET = new Set(STORE_PATTERNS);
 const STORE_BORDER_SET = new Set(STORE_BORDERS);
@@ -401,6 +423,14 @@ function cleanPayload(type, payload) {
   if (STORE_PATTERN_SET.has(String(source.pattern || ''))) clean.pattern = String(source.pattern);
   if (STORE_BORDER_SET.has(String(source.border || ''))) clean.border = String(source.border);
   if (STORE_FONT_SET.has(String(source.font || ''))) clean.font = String(source.font);
+  // v15.22 contrast guard: a near-white name color (primary or any gradient
+  // stop) would disappear on the app's light surfaces, so it is dropped —
+  // the name then simply falls back to the default ink color.
+  if (type === 'name-color') {
+    for (const key of ['color', 'color2', 'color3', 'secondary']) {
+      if (clean[key] && isNearWhiteColor(clean[key])) delete clean[key];
+    }
+  }
   return clean;
 }
 

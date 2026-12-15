@@ -1,6 +1,25 @@
 {
-  "version": "15.21.0",
+  "version": "15.22.0",
   "entries": [
+    {
+      "date": "2026-12-15",
+      "ts": 1798180000000,
+      "kind": "feature",
+      "kindEn": "Feature",
+      "kindAr": "ميزة",
+      "titleEn": "v15.22.0: deeper designer visuals — glow and wiggle animations, bubbles and confetti patterns, ridge and groove borders, and a handwritten name font join the designer layers; name colors gain a true three-stop gradient (color2/color3 now render in the shine sweep in rooms, the store preview, the public profile and the designer preview); a server contrast guard drops near-white name colors (relative luminance ≥ 0.97) so a name can never vanish on light surfaces, with a matching live warning in the designer studio; service-worker shell bumped to hush-shell-v25",
+      "titleAr": "v15.22.0: خيارات بصرية أعمق في المصمم — حركتا التوهج والتمايل، ونمطا الفقاعات والقصاصات الملونة، وحدّا النتوء والأخدود، وخط يدوي للأسماء تنضم لطبقات المصمم؛ وألوان الاسم تكسب تدرجًا ثلاثيًا حقيقيًا (color2/color3 تُرسم الآن في مسح اللمعان بالغرف ومعاينة المتجر والبروفايل العام ومعاينة المصمم)؛ وحماية تباين في الخادم تحذف ألوان الاسم شبه البيضاء (إضاءة نسبية ≥ 0.97) حتى لا يختفي الاسم أبدًا على الأسطح الفاتحة، مع تحذير حي مطابق في استوديو المصمم؛ وغلاف الـ Service Worker أصبح hush-shell-v25",
+      "pointsEn": [
+        "VOCABULARY (src/store-catalog.js): STORE_ANIMATIONS gains glow + wiggle, STORE_PATTERNS gains bubbles + confetti, STORE_BORDERS gains ridge + groove, and STORE_FONTS gains handwritten — all validated in cleanPayload for both publish and stored-row normalization, so every previously published item keeps working and unknown tokens are still silently dropped. The mirrored client whitelists (public/js/store-applied.js, public/js/store.js, public/js/profile-page.js — which also gains the missing bounce) and the designer segmented controls + Randomize lists (public/designer.html, public/js/designer.js) are extended to match.",
+        "TRIPLE GRADIENT + CONTRAST GUARD: color2/color3 were already accepted by the server but never painted; store-applied.js now sets --store-name-color2/--store-name-color3 and the shine sweep runs color → color2 → color3 → secondary → color on your own room/server names, the store preview, the public profile (new .public-profile-name.store-anim-shine rule) and the designer live preview, which gains Gradient mid/late pickers and round-trips the stops through stateFromPublishedItem. cleanPayload drops any name-color stop (color/color2/color3/secondary) whose sRGB relative luminance is ≥ 0.97 (isNearWhiteColor) — other types are untouched — and the designer studio warns live when a chosen stop is near-white.",
+        "CSS + TESTS (public/css/store.css, public/css/designer.css, tests/v1522-designer-depth.test.js): hush-glow (breathing ring in the frame/glow color) and hush-wiggle keyframes on your own avatars/tiles and every preview surface, bubbles/confetti layered patterns on the room bar and designer banner, ridge/groove outline styles, and a handwritten stack (Segoe Print / Bradley Hand / cursive — system fonts only, no webfont download) — all covered by prefers-reduced-motion. New tests cover the expanded vocabularies, token acceptance/rejection, luminance math, the name-only contrast guard on read and publish, HTTP publish round-trip, client wiring and the version pins."
+      ],
+      "pointsAr": [
+        "المفردات (src/store-catalog.js): حركات STORE_ANIMATIONS تضيف glow وwiggle، وأنماط STORE_PATTERNS تضيف bubbles وconfetti، وحدود STORE_BORDERS تضيف ridge وgroove، وخطوط STORE_FONTS تضيف handwritten — كلها موثقة في cleanPayload عند النشر وعند تطبيع الصفوف المخزنة، فكل عنصر منشور سابقًا يبقى يعمل والرموز غير المعروفة ما زالت تُحذف بصمت. والقوائم البيضاء المكررة في العميل (public/js/store-applied.js وpublic/js/store.js وpublic/js/profile-page.js — التي تكسب أيضًا bounce الغائبة) وأزرار المصمم المجزأة وقوائم العشوائي (public/designer.html وpublic/js/designer.js) توسّعت لتطابقها.",
+        "التدرج الثلاثي وحماية التباين: ‏color2/color3 كانا مقبولين خادميًا لكن بلا رسم أبدًا؛ وstore-applied.js يضبط الآن ‏--store-name-color2/--store-name-color3 ومسح اللمعان يسير color ← color2 ← color3 ← secondary ← color على أسمائك بالغرف والسيرفرات ومعاينة المتجر والبروفايل العام (قاعدة .public-profile-name.store-anim-shine الجديدة) ومعاينة المصمم الحية، الذي يكسب منتقيي Gradient mid/late ويُرجع المحطات عبر stateFromPublishedItem. وcleanPayload يحذف أي محطة لون اسم (color/color2/color3/secondary) إضاءتها النسبية sRGB ‏≥ 0.97 ‏(isNearWhiteColor) — والأنواع الأخرى بلا مساس — والمصمم يحذّر حيًا عند اختيار محطة شبه بيضاء.",
+        "التنسيق والاختبارات (public/css/store.css وpublic/css/designer.css وtests/v1522-designer-depth.test.js): إطارا hush-glow (حلقة تتنفس بلون الإطار/التوهج) وhush-wiggle على أفاتاراتك وبلاطاتك وكل أسطح المعاينة، ونمطا الفقاعات والقصاصات متعددا الطبقات على شريط الغرفة وبنر المصمم، وحدّا ridge/groove، وحزمة خط يدوي (Segoe Print / Bradley Hand / cursive — خطوط نظام فقط، بلا تنزيل خطوط ويب) — كلها مغطاة بـ prefers-reduced-motion. واختبارات جديدة تغطي المفردات الموسعة وقبول/رفض الرموز وحساب الإضاءة وحماية التباين الخاصة بالاسم عند القراءة والنشر وجولة نشر HTTP وربط العميل وثوابت النسخة."
+      ]
+    },
     {
       "date": "2026-12-15",
       "ts": 1798170000000,

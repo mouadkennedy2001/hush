@@ -1,7 +1,26 @@
 {
-  "version": "libraries-3.21.0",
+  "version": "libraries-3.22.0",
   "updated": "2026-12-15",
   "entries": [
+    {
+      "date": "2026-12-15",
+      "ts": 1798180000000,
+      "library": "designer",
+      "version": "1.2.0",
+      "kind": "feature",
+      "titleEn": "designer 1.2.0 — deeper visual layers: glow/wiggle animations, bubbles/confetti patterns, ridge/groove borders and a handwritten name font added to the validated vocabularies (mirrored in every client whitelist and the designer controls); name colors render a true triple-stop gradient (color2/color3 finally paint the shine sweep in rooms, store/profile previews and the designer preview, with Gradient mid/late pickers); server contrast guard drops near-white name stops (relative luminance ≥ 0.97) with a live designer warning",
+      "titleAr": "designer 1.2.0 — طبقات بصرية أعمق: حركتا glow/wiggle ونمطا bubbles/confetti وحدّا ridge/groove وخط handwritten للأسماء تنضم للمفردات الموثقة (معكوسة في كل قوائم العميل البيضاء وأزرار المصمم)؛ وألوان الاسم ترسم تدرجًا ثلاثيًا حقيقيًا (color2/color3 يرسمان أخيرًا مسح اللمعان في الغرف ومعاينتي المتجر والبروفايل ومعاينة المصمم، مع منتقيي Gradient mid/late)؛ وحماية تباين خادمية تحذف محطات الاسم شبه البيضاء (إضاءة نسبية ≥ 0.97) مع تحذير حي في المصمم",
+      "pointsEn": [
+        "src/store-catalog.js: STORE_ANIMATIONS +glow/wiggle, STORE_PATTERNS +bubbles/confetti, STORE_BORDERS +ridge/groove, STORE_FONTS +handwritten — validated by cleanPayload on publish (buildDesignerItem) and on read (normalizeStoreCatalogItem), so existing published items keep working and unknown tokens are still dropped. New exported helpers colorRelativeLuminance()/isNearWhiteColor() power the contrast guard: in cleanPayload, name-color stops (color/color2/color3/secondary) at luminance ≥ 0.97 are deleted, other types untouched.",
+        "Clients: public/js/store-applied.js sets --store-name-color2/--store-name-color3 and mirrors the new tokens; public/js/store.js preview whitelists + gradient vars; public/js/profile-page.js gains bounce/glow/wiggle frame+name animations, the handwritten font and shine gradient vars (with a new .public-profile-name.store-anim-shine rule in store.css); public/js/designer.js gains Gradient mid/late pickers, triple-stop shine preview, round-trip of color2/color3 in stateFromPublishedItem, an isNearWhiteHex live warning, template/randomize coverage, and designer.html gains the Glow/Wiggle/Bubbles/Confetti/Ridge/Groove/Handwritten buttons.",
+        "CSS: hush-glow/hush-wiggle keyframes (own avatars/tiles, store + profile + designer previews), bubbles/confetti room-bar and banner layers, ridge/groove outline styles, handwritten system stack (no webfont), all under prefers-reduced-motion. No dependency changes: package.json dependencies untouched this release; only first-party vocabularies, CSS and one server guard moved."
+      ],
+      "pointsAr": [
+        "src/store-catalog.js: حركات STORE_ANIMATIONS تضيف glow/wiggle، وأنماط STORE_PATTERNS تضيف bubbles/confetti، وحدود STORE_BORDERS تضيف ridge/groove، وخطوط STORE_FONTS تضيف handwritten — موثقة في cleanPayload عند النشر (buildDesignerItem) وعند القراءة (normalizeStoreCatalogItem)، فالعناصر المنشورة تبقى تعمل والرموز غير المعروفة ما زالت تُحذف. ومساعدان جديدان مصدّران colorRelativeLuminance()/isNearWhiteColor() يقودان حماية التباين: في cleanPayload تُحذف محطات لون الاسم (color/color2/color3/secondary) عند إضاءة ≥ 0.97، والأنواع الأخرى بلا مساس.",
+        "العملاء: ‏public/js/store-applied.js يضبط ‏--store-name-color2/--store-name-color3 ويعكس الرموز الجديدة؛ وpublic/js/store.js قوائم معاينة ومتغيرات تدرج؛ وpublic/js/profile-page.js يكسب حركات bounce/glow/wiggle للإطار والاسم وخط handwritten ومتغيرات تدرج اللمعان (مع قاعدة .public-profile-name.store-anim-shine جديدة في store.css)؛ وpublic/js/designer.js يكسب منتقيي Gradient mid/late ومعاينة لمعان ثلاثية وإرجاع color2/color3 في stateFromPublishedItem وتحذير isNearWhiteHex الحي وتغطية القوالب والعشوائي، وdesigner.html يكسب أزرار Glow/Wiggle/Bubbles/Confetti/Ridge/Groove/Handwritten.",
+        "التنسيق: إطارا hush-glow/hush-wiggle (أفاتارات وبلاطات الذات ومعاينات المتجر والبروفايل والمصمم) وطبقتا bubbles/confetti لشريط الغرفة والبنر وأسلوبا حد ridge/groove وحزمة handwritten من خطوط النظام (بلا خطوط ويب)، كلها تحت prefers-reduced-motion. بلا تغيير تبعيات: تبعيات package.json لم تُلمس؛ تحركت فقط مفردات وCSS وحماية خادم واحدة من الطرف الأول."
+      ]
+    },
     {
       "date": "2026-12-15",
       "ts": 1798170000000,

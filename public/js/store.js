@@ -135,10 +135,11 @@ function setStatus(message) {
   if (els.status) els.status.textContent = message || '';
 }
 
-const ANIMATIONS = new Set(['pulse', 'shine', 'spin', 'float', 'bounce']);
-const PATTERNS = new Set(['dots', 'stripes', 'grid', 'sparkle', 'waves']);
-const BORDERS = new Set(['solid', 'double', 'dashed', 'dotted']);
-const FONTS = new Set(['bold', 'rounded', 'mono', 'serif']);
+// v15.22: keep these in sync with src/store-catalog.js vocabularies.
+const ANIMATIONS = new Set(['pulse', 'shine', 'spin', 'float', 'bounce', 'glow', 'wiggle']);
+const PATTERNS = new Set(['dots', 'stripes', 'grid', 'sparkle', 'waves', 'bubbles', 'confetti']);
+const BORDERS = new Set(['solid', 'double', 'dashed', 'dotted', 'ridge', 'groove']);
+const FONTS = new Set(['bold', 'rounded', 'mono', 'serif', 'handwritten']);
 
 function animClasses(payload) {
   const classes = [];
@@ -228,6 +229,15 @@ function applyPreviewCosmetics() {
 
   const nameColor = equipped['name-color']?.payload?.color;
   if (nameColor && safeColor(nameColor)) els.previewName.style.color = safeColor(nameColor);
+  // v15.22: feed the name gradient stops so shine previews render as equipped.
+  for (const prop of ['--store-name-color', '--store-name-color2', '--store-name-color3', '--store-name-secondary']) {
+    els.previewName.style.removeProperty(prop);
+  }
+  const namePayload = equipped['name-color']?.payload || {};
+  for (const [prop, key] of [['--store-name-color', 'color'], ['--store-name-color2', 'color2'], ['--store-name-color3', 'color3'], ['--store-name-secondary', 'secondary']]) {
+    const value = safeColor(namePayload[key]);
+    if (value) els.previewName.style.setProperty(prop, value);
+  }
   els.previewName.className = `store-preview-name ${animClasses(equipped['name-color']?.payload || {})}`.trim();
   els.avatar.className = `store-preview-avatar ${animClasses(equipped['avatar-frame']?.payload || {})}`.trim();
 
@@ -266,6 +276,8 @@ function buildPreview(item, previewName) {
     if (payload.color && safeColor(payload.color)) {
       sample.style.outline = `3px solid ${safeColor(payload.color)}`;
       sample.style.outlineOffset = '2px';
+      // v15.22: glow animation blooms in the frame/glow colors.
+      sample.style.setProperty('--store-frame-color', safeColor(payload.color));
     }
     if (payload.glow && GLOW_RE.test(String(payload.glow).trim())) {
       sample.style.boxShadow = `0 0 0 5px ${String(payload.glow).trim()}`;
@@ -287,6 +299,11 @@ function buildPreview(item, previewName) {
     sample.className = `store-preview-name-sample ${animClasses(payload)}`.trim();
     sample.textContent = previewName;
     if (payload.color && safeColor(payload.color)) sample.style.color = safeColor(payload.color);
+    // v15.22: gradient stops for the shine preview (color2/color3/secondary).
+    for (const [prop, key] of [['--store-name-color', 'color'], ['--store-name-color2', 'color2'], ['--store-name-color3', 'color3'], ['--store-name-secondary', 'secondary']]) {
+      const value = safeColor(payload[key]);
+      if (value) sample.style.setProperty(prop, value);
+    }
     wrap.append(sample);
     return wrap;
   }

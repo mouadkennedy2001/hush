@@ -12,6 +12,8 @@ const STORE_VARS = [
   '--store-frame-accent',
   '--store-frame-glow',
   '--store-name-color',
+  '--store-name-color2',
+  '--store-name-color3',
   '--store-name-secondary',
   '--store-theme-accent',
   '--store-theme-wash',
@@ -19,10 +21,11 @@ const STORE_VARS = [
   '--store-badge-color',
   '--store-badge-accent'
 ];
-const STORE_ANIMATIONS = new Set(['pulse', 'shine', 'spin', 'float', 'bounce']);
-const STORE_PATTERNS = new Set(['dots', 'stripes', 'grid', 'sparkle', 'waves']);
-const STORE_BORDERS = new Set(['solid', 'double', 'dashed', 'dotted']);
-const STORE_FONTS = new Set(['bold', 'rounded', 'mono', 'serif']);
+// v15.22: keep these in sync with src/store-catalog.js vocabularies.
+const STORE_ANIMATIONS = new Set(['pulse', 'shine', 'spin', 'float', 'bounce', 'glow', 'wiggle']);
+const STORE_PATTERNS = new Set(['dots', 'stripes', 'grid', 'sparkle', 'waves', 'bubbles', 'confetti']);
+const STORE_BORDERS = new Set(['solid', 'double', 'dashed', 'dotted', 'ridge', 'groove']);
+const STORE_FONTS = new Set(['bold', 'rounded', 'mono', 'serif', 'handwritten']);
 
 function safeColor(value) {
   const color = String(value || '').trim();
@@ -67,6 +70,11 @@ export function applyStoreCosmetics(profile) {
     if (type === 'name-color') {
       const color = safeColor(payload.color);
       if (color) body.style.setProperty('--store-name-color', color);
+      // v15.22: triple-stop name gradient feeds the shine animation.
+      const color2 = safeColor(payload.color2);
+      if (color2) body.style.setProperty('--store-name-color2', color2);
+      const color3 = safeColor(payload.color3);
+      if (color3) body.style.setProperty('--store-name-color3', color3);
     }
     if (type === 'theme') {
       const accent = safeColor(payload.accent);

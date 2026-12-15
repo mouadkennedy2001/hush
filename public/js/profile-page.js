@@ -128,15 +128,19 @@ function renderProfile() {
   if (els.avatar) {
     els.avatar.style.outline = '';
     els.avatar.style.boxShadow = '';
+    els.avatar.style.removeProperty('--store-frame-color');
     const frame = equipped['avatar-frame']?.payload || {};
     if (frame.color && safeColor(frame.color)) {
       els.avatar.style.outline = `2px solid ${safeColor(frame.color)}`;
       els.avatar.style.outlineOffset = '2px';
+      // v15.22: glow animation blooms in the frame color.
+      els.avatar.style.setProperty('--store-frame-color', safeColor(frame.color));
     }
     if (frame.glow && GLOW_RE.test(String(frame.glow).trim())) {
       els.avatar.style.boxShadow = `0 0 0 5px ${String(frame.glow).trim()}`;
     }
-    const frameAnim = ['pulse', 'shine', 'spin', 'float'].includes(String(frame.animation || ''))
+    // v15.22: glow/wiggle/bounce join the profile frame animations.
+    const frameAnim = ['pulse', 'shine', 'spin', 'float', 'bounce', 'glow', 'wiggle'].includes(String(frame.animation || ''))
       ? ` store-anim-${frame.animation}` : '';
     els.avatar.className = `public-profile-avatar${frameAnim}`;
     renderProfileAvatar(els.avatar, profile.pictureUrl || '', initials(name));
@@ -148,10 +152,18 @@ function renderProfile() {
     const nameColor = equipped['name-color']?.payload?.color;
     if (nameColor && safeColor(nameColor)) els.name.style.color = safeColor(nameColor);
     const namePayload = equipped['name-color']?.payload || {};
-    const nameAnim = ['pulse', 'shine', 'spin', 'float'].includes(String(namePayload.animation || ''))
+    const nameAnim = ['pulse', 'shine', 'spin', 'float', 'bounce', 'glow', 'wiggle'].includes(String(namePayload.animation || ''))
       ? ` store-anim-${namePayload.animation}` : '';
-    const nameFont = ['bold', 'rounded', 'mono', 'serif'].includes(String(namePayload.font || ''))
+    const nameFont = ['bold', 'rounded', 'mono', 'serif', 'handwritten'].includes(String(namePayload.font || ''))
       ? ` font-${namePayload.font}` : '';
+    // v15.22: gradient stops so the shine sweep paints on the public profile.
+    for (const prop of ['--store-name-color', '--store-name-color2', '--store-name-color3', '--store-name-secondary']) {
+      els.name.style.removeProperty(prop);
+    }
+    for (const [prop, key] of [['--store-name-color', 'color'], ['--store-name-color2', 'color2'], ['--store-name-color3', 'color3'], ['--store-name-secondary', 'secondary']]) {
+      const value = safeColor(namePayload[key]);
+      if (value) els.name.style.setProperty(prop, value);
+    }
     els.name.className = `public-profile-name${nameAnim}${nameFont}`;
   }
 

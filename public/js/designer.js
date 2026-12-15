@@ -76,6 +76,8 @@ const inputs = {
   grad3: document.querySelector('#designer-grad3'),
   gradAngle: document.querySelector('#designer-grad-angle'),
   nameColor: document.querySelector('#designer-name-color'),
+  nameColor2: document.querySelector('#designer-name-color2'),
+  nameColor3: document.querySelector('#designer-name-color3'),
   nameSecondary: document.querySelector('#designer-name-secondary'),
   themeAccent: document.querySelector('#designer-theme-accent'),
   themeWash: document.querySelector('#designer-theme-wash'),
@@ -92,7 +94,7 @@ function defaultState() {
     type: 'avatar-frame',
     color: '#7c5cff', accent: '#39c2d7', glow: true,
     grad1: '#111827', grad2: '#312e81', grad3: '#7c5cff', gradAngle: 135,
-    nameColor: '#8b5cf6', nameSecondary: '#39c2d7',
+    nameColor: '#8b5cf6', nameColor2: '#f59e0b', nameColor3: '#ec4899', nameSecondary: '#39c2d7',
     themeAccent: '#7c5cff', themeWash: '#ede9fe',
     animation: 'shine', pattern: 'none', border: 'none', font: 'inherit',
     emojiIds: ['sparkles', 'fire', 'crown'],
@@ -110,6 +112,20 @@ let editingItemId = '';
 function isAr() { return getLanguage() === 'ar'; }
 function pick(en, ar) { return isAr() ? ar : en; }
 function setStatus(message) { if (els.status) els.status.textContent = message || ''; }
+
+// v15.22: mirror of the server contrast guard — a name color this close to
+// white would be dropped on publish and would vanish on light surfaces.
+function isNearWhiteHex(hex) {
+  const match = /^#([0-9a-f]{6})$/i.exec(String(hex || ''));
+  if (!match) return false;
+  const n = parseInt(match[1], 16);
+  const channel = (v) => {
+    const srgb = v / 255;
+    return srgb <= 0.03928 ? srgb / 12.92 : ((srgb + 0.055) / 1.055) ** 2.4;
+  };
+  const luminance = 0.2126 * channel((n >> 16) & 255) + 0.7152 * channel((n >> 8) & 255) + 0.0722 * channel(n & 255);
+  return luminance >= 0.97;
+}
 
 function hexToRgba(hex, alpha) {
   const match = /^#([0-9a-f]{6})$/i.exec(String(hex || ''));
@@ -208,6 +224,8 @@ function renderPreview() {
     els.avatar.style.outline = `3px solid ${state.color}`;
     els.avatar.style.outlineOffset = '3px';
     els.avatar.style.boxShadow = state.glow ? `0 0 0 6px ${hexToRgba(state.color, 0.45)}` : '';
+    // v15.22: the glow animation blooms in the chosen frame color.
+    els.avatar.style.setProperty('--designer-glow-color', state.color);
     els.avatar.style.outlineStyle = state.border && state.border !== 'none' ? state.border : '';
     els.avatar.className = `store-preview-avatar designer-avatar ${animationClass('designer')} ${borderClass('designer')}`.trim();
     if (els.avatarInitials) els.avatarInitials.textContent = initials(previewName());
@@ -216,11 +234,22 @@ function renderPreview() {
     els.previewName.textContent = previewName();
     els.previewName.style.color = state.type === 'name-color' ? state.nameColor : '';
     els.previewName.style.background = state.type === 'name-color' && state.animation === 'shine'
-      ? `linear-gradient(90deg, ${state.nameColor}, ${state.nameSecondary}, ${state.nameColor})`
+      ? `linear-gradient(90deg, ${state.nameColor}, ${state.nameColor2}, ${state.nameColor3}, ${state.nameSecondary}, ${state.nameColor})`
       : '';
     els.previewName.style.webkitBackgroundClip = state.type === 'name-color' && state.animation === 'shine' ? 'text' : '';
     els.previewName.style.webkitTextFillColor = state.type === 'name-color' && state.animation === 'shine' ? 'transparent' : '';
     els.previewName.className = `store-preview-name designer-name font-${state.font} ${borderClass('designer')} ${state.type === 'name-color' ? animationClass('designer') : ''}`.trim();
+    // v15.22 contrast warning (mirrors the server guard in cleanPayload).
+    const nearWhite = state.type === 'name-color'
+      && [state.nameColor, state.nameColor2, state.nameColor3, state.nameSecondary].some(isNearWhiteHex);
+    if (nearWhite) {
+      setStatus(pick(
+        'Warning: near-white name colors are dropped on publish — they vanish on light surfaces.',
+        'تحذير: ألوان الاسم شبه البيضاء تُحذف عند النشر — فهي تختفي على الأسطح الفاتحة.'
+      ));
+    } else if (els.status && /near-white|شبه البيضاء/.test(els.status.textContent || '')) {
+      setStatus('');
+    }
   }
   if (els.previewCopy) {
     els.previewCopy.style.background = state.type === 'theme' ? state.themeWash : '';
@@ -299,6 +328,9 @@ function buildPayload() {
     case 'name-color':
       return {
         color: state.nameColor,
+        // v15.22: triple-stop gradient (color -> color2 -> color3 -> secondary).
+        color2: state.nameColor2,
+        color3: state.nameColor3,
         secondary: state.nameSecondary,
         ...(state.font !== 'inherit' ? { font: state.font } : {}),
         ...(state.animation && state.animation !== 'none' ? { animation: state.animation } : {}),
@@ -324,6 +356,8 @@ function syncStateFromInputs() {
   state.grad3 = inputs.grad3?.value || state.grad3;
   state.gradAngle = Number(inputs.gradAngle?.value ?? state.gradAngle) || 135;
   state.nameColor = inputs.nameColor?.value || state.nameColor;
+  state.nameColor2 = inputs.nameColor2?.value || state.nameColor2;
+  state.nameColor3 = inputs.nameColor3?.value || state.nameColor3;
   state.nameSecondary = inputs.nameSecondary?.value || state.nameSecondary;
   state.themeAccent = inputs.themeAccent?.value || state.themeAccent;
   state.themeWash = inputs.themeWash?.value || state.themeWash;
@@ -349,6 +383,8 @@ function syncInputsFromState() {
   if (inputs.grad3) inputs.grad3.value = state.grad3;
   if (inputs.gradAngle) inputs.gradAngle.value = String(state.gradAngle);
   if (inputs.nameColor) inputs.nameColor.value = state.nameColor;
+  if (inputs.nameColor2) inputs.nameColor2.value = state.nameColor2;
+  if (inputs.nameColor3) inputs.nameColor3.value = state.nameColor3;
   if (inputs.nameSecondary) inputs.nameSecondary.value = state.nameSecondary;
   if (inputs.themeAccent) inputs.themeAccent.value = state.themeAccent;
   if (inputs.themeWash) inputs.themeWash.value = state.themeWash;
@@ -400,8 +436,8 @@ const TEMPLATES = {
     animation: 'float', pattern: 'waves', border: 'dashed'
   }),
   name: () => ({
-    type: 'name-color', nameColor: '#8b5cf6', nameSecondary: '#39c2d7',
-    animation: 'shine', pattern: 'none', border: 'dotted', font: 'bold'
+    type: 'name-color', nameColor: '#8b5cf6', nameColor2: '#f59e0b', nameColor3: '#ec4899', nameSecondary: '#39c2d7',
+    animation: 'shine', pattern: 'none', border: 'dotted', font: 'handwritten'
   }),
   theme: () => ({
     type: 'theme', themeAccent: '#0284c7', themeWash: '#e0f2fe',
@@ -586,6 +622,9 @@ function stateFromPublishedItem(item) {
   const angle = /linear-gradient\((\d+)deg/.exec(String(payload.background || ''));
   if (angle) next.gradAngle = Number(angle[1]);
   if (payload.color && next.type === 'name-color') next.nameColor = payload.color;
+  // v15.22: triple-stop gradient stops round-trip through published edits.
+  if (/^#[0-9a-f]{6}$/i.test(String(payload.color2 || ''))) next.nameColor2 = payload.color2;
+  if (/^#[0-9a-f]{6}$/i.test(String(payload.color3 || ''))) next.nameColor3 = payload.color3;
   if (payload.secondary) next.nameSecondary = payload.secondary;
   if (payload.accent && next.type === 'theme') next.themeAccent = payload.accent;
   if (payload.wash) next.themeWash = payload.wash;
@@ -644,6 +683,8 @@ function applyPreset(preset) {
   state.accent = preset.accent;
   [state.grad1, state.grad2, state.grad3] = preset.g;
   state.nameColor = preset.nameColor;
+  state.nameColor2 = preset.g[1];
+  state.nameColor3 = preset.g[2];
   state.nameSecondary = preset.accent;
   state.themeAccent = preset.themeAccent;
   state.themeWash = preset.themeWash;
@@ -654,9 +695,9 @@ function applyPreset(preset) {
 function randomize() {
   const preset = PRESETS[Math.floor(Math.random() * PRESETS.length)];
   applyPreset(preset);
-  const animations = ['pulse', 'shine', 'spin', 'float', 'bounce', 'none'];
-  const patterns = ['dots', 'stripes', 'grid', 'sparkle', 'waves', 'none'];
-  const borders = ['none', 'solid', 'double', 'dashed', 'dotted'];
+  const animations = ['pulse', 'shine', 'spin', 'float', 'bounce', 'glow', 'wiggle', 'none'];
+  const patterns = ['dots', 'stripes', 'grid', 'sparkle', 'waves', 'bubbles', 'confetti', 'none'];
+  const borders = ['none', 'solid', 'double', 'dashed', 'dotted', 'ridge', 'groove'];
   state.animation = animations[Math.floor(Math.random() * animations.length)];
   state.pattern = patterns[Math.floor(Math.random() * patterns.length)];
   state.border = borders[Math.floor(Math.random() * borders.length)];
