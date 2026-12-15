@@ -138,10 +138,12 @@ function setStatus(message) {
 }
 
 // v15.22: keep these in sync with src/store-catalog.js vocabularies.
-const ANIMATIONS = new Set(['pulse', 'shine', 'spin', 'float', 'bounce', 'glow', 'wiggle']);
-const PATTERNS = new Set(['dots', 'stripes', 'grid', 'sparkle', 'waves', 'bubbles', 'confetti']);
-const BORDERS = new Set(['solid', 'double', 'dashed', 'dotted', 'ridge', 'groove']);
-const FONTS = new Set(['bold', 'rounded', 'mono', 'serif', 'handwritten']);
+// v15.27 adds sway/twinkle, rays/stars, outset, condensed/spaced + shadows.
+const ANIMATIONS = new Set(['pulse', 'shine', 'spin', 'float', 'bounce', 'glow', 'wiggle', 'sway', 'twinkle']);
+const PATTERNS = new Set(['dots', 'stripes', 'grid', 'sparkle', 'waves', 'bubbles', 'confetti', 'rays', 'stars']);
+const BORDERS = new Set(['solid', 'double', 'dashed', 'dotted', 'ridge', 'groove', 'outset']);
+const FONTS = new Set(['bold', 'rounded', 'mono', 'serif', 'handwritten', 'condensed', 'spaced']);
+const SHADOWS = new Set(['soft', 'hard', 'neon']);
 
 function animClasses(payload) {
   const classes = [];
@@ -149,6 +151,8 @@ function animClasses(payload) {
   if (PATTERNS.has(String(payload?.pattern || ''))) classes.push(`store-pattern-${payload.pattern}`);
   if (BORDERS.has(String(payload?.border || ''))) classes.push(`store-border-${payload.border}`);
   if (FONTS.has(String(payload?.font || ''))) classes.push(`font-${payload.font}`);
+  // v15.27: text-shadow preset on the name preview sample.
+  if (SHADOWS.has(String(payload?.shadow || ''))) classes.push(`store-shadow-${payload.shadow}`);
   return classes.join(' ');
 }
 

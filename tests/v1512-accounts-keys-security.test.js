@@ -489,33 +489,33 @@ test('v15.14.0 regression: download-menu init survives a browser-shaped document
 
 /* ---------------- Version pins ---------------- */
 
-test('v15.12 version pins roll forward to 15.26.0 everywhere', async () => {
+test('v15.12 version pins roll forward to 15.27.0 everywhere', async () => {
   const pkg = await readJson('package.json');
-  assert.equal(pkg.version, '15.26.0');
+  assert.equal(pkg.version, '15.27.0');
   const constants = await read('src/constants.js');
-  assert.match(constants, /HUSH_VERSION = '15\.26\.0'/);
+  assert.match(constants, /HUSH_VERSION = '15\.27\.0'/);
   const changelog = await readJson('public/changelog.json');
-  assert.equal(changelog.version, '15.26.0');
-  assert.match(changelog.entries[0].titleEn, /^v15\.26\.0:/, 'newest entry on top');
+  assert.equal(changelog.version, '15.27.0');
+  assert.match(changelog.entries[0].titleEn, /^v15\.27\.0:/, 'newest entry on top');
   assert.ok(changelog.entries.some((e) => /^v15\.14:/.test(e.titleEn)), 'v15.14 entry retained below');
   assert.equal(changelog.entries[0].pointsEn.length, changelog.entries[0].pointsAr.length);
   assert.ok(changelog.entries.some((e) => /^v15\.12:/.test(e.titleEn)), 'v15.12.0 entry retained below the hotfix');
   assert.ok(changelog.entries.some((e) => /^v15\.11:/.test(e.titleEn)), 'v15.11 entry retained below');
   const libs = await readJson('public/libraries-changelog.json');
-  assert.equal(libs.version, 'libraries-3.22.0');
-  assert.equal(libs.entries[5].library, 'admin', 'admin entry below badges/steam/e2ee/deps');
-  assert.equal(libs.entries[5].version, '1.1.0');
-  assert.equal(libs.entries[6].library, 'responsive', 'responsive 1.4.0 below admin');
-  assert.equal(libs.entries[6].version, '1.4.0');
-  assert.equal(libs.entries[8].library, 'responsive', 'v15.14.1 responsive entry retained below');
-  assert.equal(libs.entries[8].version, '1.3.0');
+  assert.equal(libs.version, 'libraries-3.23.0');
+  assert.equal(libs.entries[6].library, 'admin', 'admin entry below designer/badges/steam/e2ee/deps');
+  assert.equal(libs.entries[6].version, '1.1.0');
+  assert.equal(libs.entries[7].library, 'responsive', 'responsive 1.4.0 below admin');
+  assert.equal(libs.entries[7].version, '1.4.0');
+  assert.equal(libs.entries[9].library, 'responsive', 'v15.14.1 responsive entry retained below');
+  assert.equal(libs.entries[9].version, '1.3.0');
   assert.ok(libs.entries.some((e) => e.library === 'accounts' && e.version === '1.1.0'), 'v15.14 accounts 1.1.0 retained below');
   assert.ok(libs.entries.some((e) => e.library === 'responsive' && e.version === '1.2.0'), 'v15.13 responsive entry retained below');
   assert.ok(libs.entries.some((e) => e.library === 'accounts' && e.version === '1.0.1'), 'accounts 1.0.1 hotfix retained below');
   assert.ok(libs.entries.some((e) => e.library === 'accounts' && e.version === '1.0.0'), 'accounts 1.0.0 retained below');
-  assert.equal(libs.entries[5].pointsEn.length, libs.entries[5].pointsAr.length);
+  assert.equal(libs.entries[6].pointsEn.length, libs.entries[6].pointsAr.length);
   const cargo = await read('desktop/src-tauri/Cargo.toml');
-  assert.match(cargo, /version = "15\.26\.0"/);
+  assert.match(cargo, /version = "15\.27\.0"/);
   const conf = await readJson('desktop/src-tauri/tauri.conf.json');
-  assert.equal(conf.version, '15.26.0');
+  assert.equal(conf.version, '15.27.0');
 });

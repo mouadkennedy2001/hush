@@ -194,30 +194,30 @@ test('v15.19 room + server clients wire the approval-gated hand-off', async () =
 
 /* ---------------- Version pins ---------------- */
 
-test('v15.19 version pins: 15.26.0 everywhere, e2ee 1.1.0 tops the libraries log', async () => {
+test('v15.19 version pins: 15.27.0 everywhere, e2ee 1.1.0 tops the libraries log', async () => {
   const pkg = JSON.parse(await read('package.json'));
-  assert.equal(pkg.version, '15.26.0');
+  assert.equal(pkg.version, '15.27.0');
   const constants = await read('src/constants.js');
-  assert.match(constants, /HUSH_VERSION = '15\.26\.0'/);
+  assert.match(constants, /HUSH_VERSION = '15\.27\.0'/);
   const changelog = JSON.parse(await read('public/changelog.json'));
-  assert.equal(changelog.version, '15.26.0');
-  assert.match(changelog.entries[0].titleEn, /^v15\.26\.0:/, 'newest entry on top');
-  assert.match(changelog.entries[0].titleAr, /^v15\.26\.0:/, 'Arabic title matches');
+  assert.equal(changelog.version, '15.27.0');
+  assert.match(changelog.entries[0].titleEn, /^v15\.27\.0:/, 'newest entry on top');
+  assert.match(changelog.entries[0].titleAr, /^v15\.27\.0:/, 'Arabic title matches');
   assert.equal(changelog.entries[0].pointsEn.length, changelog.entries[0].pointsAr.length);
   assert.ok(changelog.entries[0].pointsEn.length >= 3, 'detailed release notes');
   const libs = JSON.parse(await read('public/libraries-changelog.json'));
-  assert.equal(libs.version, 'libraries-3.22.0');
-  assert.equal(libs.entries[3].library, 'e2ee', 'e2ee entry documents the hand-off (below badges/steam)');
-  assert.equal(libs.entries[3].version, '1.1.0');
-  assert.match(libs.entries[3].titleEn, /requestkey/);
-  assert.equal(libs.entries[3].pointsEn.length, libs.entries[3].pointsAr.length);
-  assert.ok(libs.entries[3].ts > libs.entries[4].ts, 'entries remain newest-first');
+  assert.equal(libs.version, 'libraries-3.23.0');
+  assert.equal(libs.entries[4].library, 'e2ee', 'e2ee entry documents the hand-off (below designer/badges/steam)');
+  assert.equal(libs.entries[4].version, '1.1.0');
+  assert.match(libs.entries[4].titleEn, /requestkey/);
+  assert.equal(libs.entries[4].pointsEn.length, libs.entries[4].pointsAr.length);
+  assert.ok(libs.entries[4].ts > libs.entries[5].ts, 'entries remain newest-first');
   const cargo = await read('desktop/src-tauri/Cargo.toml');
-  assert.match(cargo, /version = "15\.26\.0"/);
+  assert.match(cargo, /version = "15\.27\.0"/);
   const conf = JSON.parse(await read('desktop/src-tauri/tauri.conf.json'));
-  assert.equal(conf.version, '15.26.0');
+  assert.equal(conf.version, '15.27.0');
   const sw = await read('public/sw.js');
-  assert.match(sw, /hush-shell-v29/, 'SW shell bumped');
+  assert.match(sw, /hush-shell-v30/, 'SW shell bumped');
 });
 
 /* ---------------- Integration: relay ---------------- */

@@ -33,7 +33,7 @@ test('v15.18 GET /api/version reports the running release', async (t) => {
   const body = await res.json();
   assert.equal(body.ok, true);
   assert.equal(body.name, 'hush');
-  assert.equal(body.version, '15.26.0');
+  assert.equal(body.version, '15.27.0');
   assert.equal(body.channel, 'stable');
 });
 
@@ -45,11 +45,11 @@ test('v15.18 mediasoup-client is on 3.27.1 with the SFU bundle rebuilt', async (
   const bundle = await stat(path.join(ROOT, 'public/js/vendor/mediasoup-client.js'));
   assert.ok(bundle.size > 100_000, 'SFU bundle rebuilt and substantial');
   const libs = await readJson('public/libraries-changelog.json');
-  assert.equal(libs.version, 'libraries-3.22.0');
-  assert.equal(libs.entries[4].library, 'deps', 'deps entry documents the update (below badges/steam/e2ee)');
-  assert.match(libs.entries[4].titleEn, /3\.27\.1/);
-  assert.equal(libs.entries[4].pointsEn.length, libs.entries[4].pointsAr.length);
-  assert.ok(libs.entries[4].ts > libs.entries[5].ts, 'entries remain newest-first');
+  assert.equal(libs.version, 'libraries-3.23.0');
+  assert.equal(libs.entries[5].library, 'deps', 'deps entry documents the update (below designer/badges/steam/e2ee)');
+  assert.match(libs.entries[5].titleEn, /3\.27\.1/);
+  assert.equal(libs.entries[5].pointsEn.length, libs.entries[5].pointsAr.length);
+  assert.ok(libs.entries[5].ts > libs.entries[6].ts, 'entries remain newest-first');
 });
 
 /* ---------------- Skeleton loading ---------------- */
@@ -123,26 +123,26 @@ test('v15.18 web update check compares /api/version with the GitHub latest relea
   }
 
   const sw = await read('public/sw.js');
-  assert.match(sw, /hush-shell-v29/, 'SW shell bumped');
+  assert.match(sw, /hush-shell-v30/, 'SW shell bumped');
   assert.match(sw, /\/css\/skeleton\.css/, 'skeleton css precached');
 });
 
 /* ---------------- Version pins ---------------- */
 
-test('v15.18 version pins: 15.26.0 everywhere', async () => {
+test('v15.18 version pins: 15.27.0 everywhere', async () => {
   const pkg = await readJson('package.json');
-  assert.equal(pkg.version, '15.26.0');
+  assert.equal(pkg.version, '15.27.0');
   const constants = await read('src/constants.js');
-  assert.match(constants, /HUSH_VERSION = '15\.26\.0'/);
+  assert.match(constants, /HUSH_VERSION = '15\.27\.0'/);
   const changelog = await readJson('public/changelog.json');
-  assert.equal(changelog.version, '15.26.0');
-  assert.match(changelog.entries[0].titleEn, /^v15\.26\.0:/, 'newest entry on top');
-  assert.match(changelog.entries[0].titleAr, /^v15\.26\.0:/, 'Arabic title matches');
+  assert.equal(changelog.version, '15.27.0');
+  assert.match(changelog.entries[0].titleEn, /^v15\.27\.0:/, 'newest entry on top');
+  assert.match(changelog.entries[0].titleAr, /^v15\.27\.0:/, 'Arabic title matches');
   assert.equal(changelog.entries[0].pointsEn.length, changelog.entries[0].pointsAr.length);
   assert.ok(changelog.entries[0].pointsEn.length >= 3 && changelog.entries[0].pointsAr.length >= 3);
   assert.ok(changelog.entries.some((entry) => /^v15\.17\.0:/.test(entry.titleEn)), 'v15.17.0 entry retained below');
   const cargo = await read('desktop/src-tauri/Cargo.toml');
-  assert.match(cargo, /version = "15\.26\.0"/);
+  assert.match(cargo, /version = "15\.27\.0"/);
   const conf = await readJson('desktop/src-tauri/tauri.conf.json');
-  assert.equal(conf.version, '15.26.0');
+  assert.equal(conf.version, '15.27.0');
 });

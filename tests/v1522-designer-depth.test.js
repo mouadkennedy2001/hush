@@ -223,8 +223,8 @@ test('v15.22 client wiring: whitelists, triple-gradient vars, designer controls 
   assert.match(designerJs, /color2: state\.nameColor2/, 'payload carries color2');
   assert.match(designerJs, /payload\.color2/, 'published edits restore color2');
   assert.match(designerJs, /isNearWhiteHex/, 'designer contrast warning present');
-  assert.match(designerJs, /'glow', 'wiggle', 'none'/, 'randomize covers new animations');
-  assert.match(designerJs, /'bubbles', 'confetti', 'none'/, 'randomize covers new patterns');
+  assert.match(designerJs, /'wiggle', 'sway', 'twinkle', 'none'/, 'randomize covers new animations');
+  assert.match(designerJs, /'bubbles', 'confetti', 'rays', 'stars', 'none'/, 'randomize covers new patterns');
   assert.match(designerJs, /'ridge', 'groove'/, 'randomize covers new borders');
 
   const designerHtml = await read('public/designer.html');
@@ -257,24 +257,26 @@ test('v15.22 client wiring: whitelists, triple-gradient vars, designer controls 
 
 /* ---------------- Version pins ---------------- */
 
-test('v15.22 version pins: 15.26.0 everywhere, designer 1.2.0 tops the libraries log', async () => {
+test('v15.22 version pins: 15.27.0 everywhere, designer 1.3.0 tops the libraries log', async () => {
   const pkg = await readJson('package.json');
-  assert.equal(pkg.version, '15.26.0');
-  assert.match(await read('src/constants.js'), /HUSH_VERSION = '15\.26\.0'/);
+  assert.equal(pkg.version, '15.27.0');
+  assert.match(await read('src/constants.js'), /HUSH_VERSION = '15\.27\.0'/);
   const changelog = await readJson('public/changelog.json');
-  assert.equal(changelog.version, '15.26.0');
-  assert.match(changelog.entries[0].titleEn, /^v15\.26\.0:/, 'newest entry on top');
-  assert.match(changelog.entries[0].titleAr, /^v15\.26\.0:/, 'Arabic title matches');
+  assert.equal(changelog.version, '15.27.0');
+  assert.match(changelog.entries[0].titleEn, /^v15\.27\.0:/, 'newest entry on top');
+  assert.match(changelog.entries[0].titleAr, /^v15\.27\.0:/, 'Arabic title matches');
   assert.equal(changelog.entries[0].pointsEn.length, changelog.entries[0].pointsAr.length);
   assert.ok(changelog.entries[0].pointsEn.length >= 3);
   const libs = await readJson('public/libraries-changelog.json');
-  assert.equal(libs.version, 'libraries-3.22.0');
+  assert.equal(libs.version, 'libraries-3.23.0');
   assert.equal(libs.entries[0].library, 'designer', 'newest libraries entry documents the designer depth');
-  assert.equal(libs.entries[0].version, '1.2.0');
-  assert.equal(libs.entries[1].library, 'badges', 'badges entry retained below');
+  assert.equal(libs.entries[0].version, '1.3.0');
+  assert.equal(libs.entries[1].library, 'designer', 'designer 1.2.0 retained below');
+  assert.equal(libs.entries[1].version, '1.2.0');
+  assert.equal(libs.entries[2].library, 'badges', 'badges entry retained below');
   assert.equal(libs.entries[0].pointsEn.length, libs.entries[0].pointsAr.length);
   assert.ok(libs.entries[0].ts > libs.entries[1].ts, 'entries remain newest-first');
-  assert.match(await read('desktop/src-tauri/Cargo.toml'), /version = "15\.26\.0"/);
-  assert.equal((await readJson('desktop/src-tauri/tauri.conf.json')).version, '15.26.0');
-  assert.match(await read('public/sw.js'), /hush-shell-v29/, 'SW shell bumped');
+  assert.match(await read('desktop/src-tauri/Cargo.toml'), /version = "15\.27\.0"/);
+  assert.equal((await readJson('desktop/src-tauri/tauri.conf.json')).version, '15.27.0');
+  assert.match(await read('public/sw.js'), /hush-shell-v30/, 'SW shell bumped');
 });

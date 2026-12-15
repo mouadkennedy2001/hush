@@ -1138,6 +1138,12 @@ body, .message-text, .commands-row-summary, .feedback-cycle { overflow-wrap: any
   .commands-row { min-height: 48px; padding-block: 12px; }
   .command-menu-item { min-height: 44px; padding-block: 10px; }
   .commands-chip { min-height: 40px; padding-inline: 14px; }
+  /* v15.27: the small chrome controls join the 44px touch-target floor. */
+  .btn-sm,
+  .lang-toggle,
+  .theme-toggle,
+  .lang-toggle-sm,
+  .theme-toggle-sm { min-height: 44px; }
 }
 
 @media (max-width: 1100px) and (pointer: coarse) {
