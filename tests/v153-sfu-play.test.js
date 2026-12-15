@@ -91,7 +91,7 @@ test('v15.3 /roll /flip /8ball return structured commandFx data', () => {
 /* ---------------- Autocomplete catalog parity ---------------- */
 
 test('v15.3 client autocomplete catalog matches the server catalog', () => {
-  assert.equal(COMMAND_SUGGESTIONS.length, 41); // 19 (v15.2) + 22 new in v15.4
+  assert.equal(COMMAND_SUGGESTIONS.length, 42); // 19 (v15.2) + 22 new in v15.4 + /requestkey in v15.19
   assert.deepEqual(
     COMMAND_SUGGESTIONS.map((c) => c.name).sort(),
     COMMANDS.map((c) => c.name).sort()
@@ -365,12 +365,12 @@ test('v15.3 pages wire playback, replies, autocomplete, fx and SFU joins', async
   }
 });
 
-test('v15.4 version is 15.18.0 everywhere and the SFU bundle ships', async () => {
+test('v15.4 version is 15.19.0 everywhere and the SFU bundle ships', async () => {
   const pkg = JSON.parse(await readFile(path.resolve('package.json'), 'utf8'));
   const changelog = JSON.parse(await readFile(path.resolve('public/changelog.json'), 'utf8'));
-  assert.equal(pkg.version, '15.18.0');
-  assert.equal(changelog.version, '15.18.0');
-  assert.match(changelog.entries[0].titleEn, /^v15\.18\.0:/);
+  assert.equal(pkg.version, '15.19.0');
+  assert.equal(changelog.version, '15.19.0');
+  assert.match(changelog.entries[0].titleEn, /^v15\.19\.0:/);
   assert.ok(changelog.entries.some((e) => /v15\.17/.test(e.titleEn)), 'v15.17 entry retained below');
   assert.ok(changelog.entries.some((e) => /v15\.8/.test(e.titleEn)), 'v15.8 entry retained');
   assert.ok(changelog.entries.some((e) => /v15\.3/.test(e.titleEn)), 'v15.3 entry still present below v15.7');

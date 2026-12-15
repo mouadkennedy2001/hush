@@ -207,6 +207,20 @@ export const ui = {
   'room.e2eeLocked': ['Encrypted message. Open the room with its key-bearing invite link.', 'رسالة مشفّرة. افتح الغرفة عبر رابط الدعوة الذي يحتوي على المفتاح.'],
   'room.e2eeActive': ['Encrypted', 'مشفّرة'],
   'room.e2eeLockedStatus': ['Locked', 'مقفلة'],
+  'room.keyShareTitle': ['Share the encryption key?', 'مشاركة مفتاح التشفير؟'],
+  'room.keyShareBody': [
+    '{name} is locked out of this encrypted room and asked for its key. Approve to send the key over a direct browser-to-browser channel — the server only relays the handshake and never sees the key.',
+    '{name} مقفل خارج هذه الغرفة المشفّرة وطلب مفتاحها. وافق لإرسال المفتاح عبر قناة مباشرة بين المتصفحين — الخادم ينقل المصافحة فقط ولا يرى المفتاح أبدًا.'
+  ],
+  'room.keyShareApprove': ['Share key', 'شارك المفتاح'],
+  'room.keyShareReject': ['Not now', 'ليس الآن'],
+  'room.keyReceived': ['Encryption key received. This room is unlocked.', 'تم استلام مفتاح التشفير. تم فتح هذه الغرفة.'],
+  'room.keyShared': ['Encryption key sent securely.', 'أُرسل مفتاح التشفير بأمان.'],
+  'room.keyRequestFailed': [
+    'No one shared the key. Ask the host to approve your request, or open the room again with its key invite link.',
+    'لم يشارك أحد المفتاح. اطلب من المضيف الموافقة على طلبك، أو افتح الغرفة مجددًا عبر رابط الدعوة الذي يحتوي على المفتاح.'
+  ],
+  'room.someone': ['Someone', 'شخص ما'],
   'error.invalidReaction': ['That reaction is not available.', 'هذا التفاعل غير متاح.'],
   'error.messageNotFound': ['That message no longer exists.', 'هذه الرسالة لم تعد موجودة.'],
   'error.reactionFailed': ['Could not add that reaction.', 'تعذّر إضافة هذا التفاعل.'],

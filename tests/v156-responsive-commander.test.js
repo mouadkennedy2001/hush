@@ -96,7 +96,7 @@ test('v15.6 /commander alias exists in both catalogs and runs locally', async ()
 });
 
 test('v15.6 suggestions are ranked and forgiving', () => {
-  assert.equal(COMMAND_SUGGESTIONS.length, 41, 'catalog size unchanged');
+  assert.equal(COMMAND_SUGGESTIONS.length, 42, 'catalog grew by /requestkey in v15.19');
   assert.equal(suggestCommands('com')[0].name, 'help', '/com finds commander/commands first');
   assert.ok(suggestCommands('hlp').some((command) => command.name === 'help'), 'fuzzy hlp finds help');
   assert.equal(suggestCommands('')[0].name, 'help', 'empty prefix keeps catalog order');
@@ -105,15 +105,15 @@ test('v15.6 suggestions are ranked and forgiving', () => {
 
 /* ---------------- Version ---------------- */
 
-test('v15.6 version is 15.18.0 in package, constants and changelog', async () => {
+test('v15.6 version is 15.19.0 in package, constants and changelog', async () => {
   const pkg = JSON.parse(await read('package.json'));
-  assert.equal(pkg.version, '15.18.0');
+  assert.equal(pkg.version, '15.19.0');
   const constants = await read('src/constants.js');
-  assert.match(constants, /HUSH_VERSION = '15\.18\.0'/);
+  assert.match(constants, /HUSH_VERSION = '15\.19\.0'/);
   const changelog = JSON.parse(await read('public/changelog.json'));
-  assert.equal(changelog.version, '15.18.0');
-  assert.match(changelog.entries[0].titleEn, /^v15\.18\.0:/, 'newest changelog entry on top');
-  assert.match(changelog.entries[0].titleAr, /^v15\.18\.0:/, 'Arabic title matches');
+  assert.equal(changelog.version, '15.19.0');
+  assert.match(changelog.entries[0].titleEn, /^v15\.19\.0:/, 'newest changelog entry on top');
+  assert.match(changelog.entries[0].titleAr, /^v15\.19\.0:/, 'Arabic title matches');
   assert.ok(changelog.entries.some((e) => /v15\.17/.test(e.titleEn)), 'v15.17 entry retained below');
   assert.ok(changelog.entries.some((e) => /v15\.8/.test(e.titleEn)), 'v15.8 entry retained below');
 });

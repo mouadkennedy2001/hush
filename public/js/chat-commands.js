@@ -16,7 +16,8 @@ const HELP = Object.freeze([
   { name: 'clear', usage: '/clear', en: 'Clear your own chat view only.', ar: 'امسح عرض المحادثة لديك فقط.' },
   { name: 'me', usage: '/me <action>', en: 'Send an action in the third person.', ar: 'أرسل فعلًا بصيغة الغائب.' },
   { name: 'shrug', usage: '/shrug [text]', en: 'Append the classic shrug.', ar: 'أضف تعبير اللامبالاة الشهير.' },
-  { name: 'play', usage: '/play <url>', en: 'Share a safe media link (server-side, unencrypted rooms only).', ar: 'شارك رابط وسائط آمنًا (عبر الخادم، في الغرف غير المشفّرة فقط).' }
+  { name: 'play', usage: '/play <url>', en: 'Share a safe media link (server-side, unencrypted rooms only).', ar: 'شارك رابط وسائط آمنًا (عبر الخادم، في الغرف غير المشفّرة فقط).' },
+  { name: 'requestkey', usage: '/requestkey', en: 'Ask the host or a key holder to share the encryption key with you securely.', ar: 'اطلب من المضيف أو صاحب المفتاح مشاركة مفتاح التشفير معك بأمان.' }
 ]);
 
 export const LOCAL_COMMAND_HELP = HELP;
@@ -67,7 +68,8 @@ export const COMMAND_SUGGESTIONS = Object.freeze([
   { name: 'unpin', aliases: [], usage: '/unpin', en: 'Remove the pinned message.', ar: 'أزل الرسالة المثبتة.' },
   { name: 'search', aliases: ['grep'], usage: '/search <text>', en: 'Search the chat for text.', ar: 'ابحث في المحادثة عن نص.' },
   { name: 'copy', aliases: ['clip'], usage: '/copy (reply to a message, or copies the last one)', en: 'Copy a message to your clipboard.', ar: 'انسخ رسالة إلى الحافظة.' },
-  { name: 'export', aliases: ['download'], usage: '/export', en: 'Download this chat as a text file.', ar: 'نزّل هذه المحادثة كملف نصي.' }
+  { name: 'export', aliases: ['download'], usage: '/export', en: 'Download this chat as a text file.', ar: 'نزّل هذه المحادثة كملف نصي.' },
+  { name: 'requestkey', aliases: ['keyrequest', 'getkey'], usage: '/requestkey', en: 'Ask the host (room) or a key holder (server) to share the encryption key over a secure WebRTC channel.', ar: 'اطلب من المضيف (غرفة) أو صاحب المفتاح (سيرفر) مشاركة مفتاح التشفير عبر قناة WebRTC آمنة.' }
 ]);
 
 function isSubsequenceOf(needle, haystack) {
@@ -222,6 +224,9 @@ export function localCommandHelp(scope = 'room', lang = 'en') {
  * @param {boolean} input.localOnly encrypted chat (server cannot parse commands)
  * @param {function} [input.clear] clears the local view
  * @param {function} [input.notice] shows a local notice
+ * @param {function} [input.onRequestKey] /requestkey handler; returns a
+ *   status code: 'requested' | 'already-unlocked' | 'not-encrypted' |
+ *   'unavailable' (any other value is treated as 'unavailable')
  * @returns {{handled: boolean, text?: string, cleared?: boolean, notice?: string}}
  */
 export function handleLocalCommand({
@@ -231,7 +236,8 @@ export function handleLocalCommand({
   selfName = 'Guest',
   localOnly = false,
   clear = null,
-  notice = null
+  notice = null,
+  onRequestKey = null
 } = {}) {
   const parsed = parseLocalCommand(text);
   if (!parsed) return { handled: false };
@@ -284,6 +290,21 @@ export function handleLocalCommand({
   if (name_ === 'now') {
     const stamp = new Date().toISOString().replace('T', ' ').slice(0, 19);
     return { handled: true, text: pick(lang, `Now (UTC): ${stamp}`, `الآن (UTC): ${stamp}`) };
+  }
+  if (name_ === 'requestkey' || name_ === 'keyrequest' || name_ === 'getkey') {
+    // Runs before the localOnly gate on purpose: the requester is locked
+    // out of encrypted chat precisely because they lack the key, and the
+    // hand-off itself needs no chat command parsing (WebRTC only).
+    let code = 'unavailable';
+    try { code = typeof onRequestKey === 'function' ? onRequestKey() : 'unavailable'; }
+    catch { code = 'unavailable'; }
+    const messages = {
+      requested: pick(lang, 'Key request sent. Waiting for the host to approve…', 'أُرسل طلب المفتاح. بانتظار موافقة المضيف…'),
+      'already-unlocked': pick(lang, 'You already have the encryption key.', 'لديك مفتاح التشفير بالفعل.'),
+      'not-encrypted': pick(lang, 'Encryption is not enabled here — no key needed.', 'التشفير غير مفعّل هنا — لا حاجة لأي مفتاح.'),
+      unavailable: pick(lang, 'No host or key holder is available to share the key right now.', 'لا يوجد مضيف أو صاحب مفتاح متاح لمشاركة المفتاح الآن.')
+    };
+    return show(messages[code] || messages.unavailable);
   }
   if (localOnly) {
     // The server sees ciphertext only. Explain instead of silently sending a

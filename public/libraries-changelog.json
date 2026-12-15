@@ -1,7 +1,26 @@
 {
-  "version": "libraries-3.18.0",
+  "version": "libraries-3.19.0",
   "updated": "2026-12-15",
   "entries": [
+    {
+      "date": "2026-12-15",
+      "ts": 1798150000000,
+      "library": "e2ee",
+      "version": "1.1.0",
+      "kind": "feature",
+      "titleEn": "e2ee 1.1.0 — /requestkey room key hand-off: E2eeKeyExchange generalized (scopeId + room-scoped events + onOfferRequest host-approval gate), host-only relay room:e2ee:need/hello/signal with membership checks and existing rate/size bounds; no new dependencies (WebRTC DataChannel is built into every browser)",
+      "titleAr": "e2ee 1.1.0 — تسليم مفتاح الغرفة عبر /requestkey: تعميم E2eeKeyExchange (scopeId + أحداث خاصة بالغرفة + بوابة موافقة المضيف onOfferRequest)، وترحيل للمضيف فقط عبر room:e2ee:need/hello/signal مع فحص العضوية وحدود المعدل/الحجم الحالية؛ بلا أي تبعيات جديدة (WebRTC DataChannel مدمج في كل متصفح)",
+      "pointsEn": [
+        "public/js/e2ee-channel.js: E2eeKeyExchange accepts scopeId/events/onOfferRequest; servers keep the default server:e2ee:* events with any key holder offering, rooms pass the room code + room:e2ee:* events and a host approval callback that must resolve true before any offer starts. The AES key still travels only over the DTLS DataChannel; the relay sees SDP/ICE only.",
+        "src/realtime.js: room:e2ee:need (host-only delivery via room.hostId, fromName stamped from server-side membership, kid capped at 64 chars), room:e2ee:hello and room:e2ee:signal (same-peer-room validation, offer/answer/ice kinds, E2EE_SDP_MAX_BYTES/E2EE_ICE_MAX_BYTES envelopes) mirror the server E2EE relay bounds exactly.",
+        "No dependency changes in this release: package.json dependencies and the SFU bundle are untouched (mediasoup-client stays 3.27.1; mic_ev2 2.0.1 and PING OP 1.6.0 remain on their verified in-repo releases)."
+      ],
+      "pointsAr": [
+        "public/js/e2ee-channel.js: يقبل E2eeKeyExchange الآن scopeId/events/onOfferRequest؛ والسيرفرات تبقى على أحداث server:e2ee:* الافتراضية مع إمكانية أي صاحب مفتاح للعرض، والغرف تمرّر رمز الغرفة وأحداث room:e2ee:* ورابط موافقة المضيف الذي يجب أن يحل بـtrue قبل بدء أي عرض. وما زال مفتاح AES يسافر فقط عبر قناة بيانات DTLS؛ والخادم يرى SDP/ICE فقط.",
+        "src/realtime.js: حدث room:e2ee:need (تسليم للمضيف فقط عبر room.hostId، مع ختم fromName من عضوية الخادم، وسقف kid‏ 64 حرفًا)، وroom:e2ee:hello وroom:e2ee:signal (تحقق من انتماء الطرفين لنفس الغرفة، وأنواع offer/answer/ice، ومظاريف E2EE_SDP_MAX_BYTES/E2EE_ICE_MAX_BYTES) تطابق حدود ترحيل تشفير السيرفرات تمامًا.",
+        "لا تغييرات في التبعيات بهذا الإصدار: تبعيات package.json وحزمة SFU بلا لمس (mediasoup-client يبقى 3.27.1؛ وmic_ev2 2.0.1 وPING OP 1.6.0 يبقيان على إصداراتهما الداخلية المتحقق منها)."
+      ]
+    },
     {
       "date": "2026-12-15",
       "ts": 1798142800000,

@@ -59,6 +59,7 @@ import { initAppPrompt } from './app-prompt.js';
 import { initDesktopDownload } from './desktop-download.js';
 import { initAppUpdate } from './app-update.js';
 import { showSkeletonMessages, showSkeletonRows, clearSkeleton } from './skeleton.js';
+import { E2eeKeyExchange } from './e2ee-channel.js';
 import { initActivity, getOutgoingActivity, createPlayingChip, createPlayingLine, cleanClientActivity, activityVisibleIn } from './activity.js';
 import { openProfileCard } from './profile-card.js';
 import { initAccounts } from './accounts.js';
@@ -1001,10 +1002,14 @@ function bindEvents() {
     state.audioCtx?.resume?.().catch(() => {});
   });
   window.addEventListener('pagehide', () => {
+    roomKeyExchange?.dispose();
+    roomKeyExchange = null;
     state.mesh?.dispose();
     state.socket?.disconnect();
   });
   window.addEventListener('beforeunload', () => {
+    roomKeyExchange?.dispose();
+    roomKeyExchange = null;
     state.mesh?.dispose();
     state.socket?.disconnect();
   });
@@ -1133,6 +1138,99 @@ function applyRoomEncryption(metadata, candidate) {
     state.roomEncryption.status = enabled ? 'locked' : 'idle';
   }
   updateRoomEncryptionUi();
+}
+
+/* ---------------- Room key hand-off (/requestkey, v15.19) ----------------
+   A member who joined without the room key is locked out of the encrypted
+   history. /requestkey asks the exchange to offer the key; the server relay
+   forwards the request ONLY to the host socket, and this client prompts the
+   host for explicit approval before the key travels over the WebRTC Data
+   Channel (the server only ever relays SDP/ICE — never the key). */
+
+let roomKeyExchange = null;
+
+function ensureRoomKeyExchange() {
+  if (!state.socket) return null;
+  if (roomKeyExchange && !roomKeyExchange.destroyed && roomKeyExchange.socket === state.socket) {
+    return roomKeyExchange;
+  }
+  roomKeyExchange?.dispose?.();
+  roomKeyExchange = new E2eeKeyExchange({
+    socket: state.socket,
+    scopeId: state.code,
+    events: { need: 'room:e2ee:need', hello: 'room:e2ee:hello', signal: 'room:e2ee:signal' },
+    expectedKid: () => state.roomEncryption.kid,
+    getRawKey: () => state.roomEncryption.raw || '',
+    onKey: (rawKey, fingerprint) => { acceptRoomKey(rawKey, fingerprint).catch(() => {}); },
+    onStatus: (status) => {
+      if (status === 'sent') toast(t('room.keyShared'), 'info', 4200);
+      else if (status === 'unavailable' || status === 'timeout') toast(t('room.keyRequestFailed'), 'error', 5200);
+    },
+    onOfferRequest: ({ fromName }) => promptHostKeyShare(fromName)
+  });
+  return roomKeyExchange;
+}
+
+async function acceptRoomKey(rawKey, fingerprint) {
+  if (!state.roomEncryption.enabled) return;
+  if (state.roomEncryption.kid && fingerprint !== state.roomEncryption.kid) return;
+  const key = await importE2eeKey(rawKey);
+  state.roomEncryption.raw = rawKey;
+  state.roomEncryption.key = key;
+  state.roomEncryption.status = 'unlocked';
+  saveServerKey(roomKeyId(), rawKey);
+  updateRoomEncryptionUi();
+  state.messages = await Promise.all((state.messages || []).map(decryptRoomMessage));
+  renderMessages();
+  toast(t('room.keyReceived'), 'info', 5200);
+}
+
+function requestRoomKey() {
+  if (!state.roomEncryption.enabled) return 'not-encrypted';
+  if (state.roomEncryption.status === 'unlocked' && state.roomEncryption.raw) return 'already-unlocked';
+  if (state.isHost) return 'unavailable';
+  const exchange = ensureRoomKeyExchange();
+  if (!exchange) return 'unavailable';
+  return exchange.requestKey() ? 'requested' : 'unavailable';
+}
+
+function promptHostKeyShare(fromName) {
+  if (!state.isHost || !state.roomEncryption.raw) return Promise.resolve(false);
+  return new Promise((resolve) => {
+    const dialog = el('dialog', 'shortcuts-dialog');
+    const inner = el('div', 'shortcuts-inner');
+    inner.append(el('h2', '', t('room.keyShareTitle')));
+    inner.append(el('p', 'muted', t('room.keyShareBody', { name: fromName || t('room.someone') })));
+    const actions = el('div', 'app-prompt-actions');
+    const approve = el('button', 'app-prompt-open', t('room.keyShareApprove'));
+    approve.type = 'button';
+    const reject = el('button', 'app-prompt-stay', t('room.keyShareReject'));
+    reject.type = 'button';
+    let settled = false;
+    const timer = setTimeout(() => finish(false), 45_000);
+    function finish(value) {
+      if (settled) return;
+      settled = true;
+      clearTimeout(timer);
+      try { dialog.close(); } catch { /* already closed */ }
+      dialog.remove();
+      resolve(value);
+    }
+    approve.addEventListener('click', () => finish(true));
+    reject.addEventListener('click', () => finish(false));
+    dialog.addEventListener('cancel', () => finish(false));
+    actions.append(approve, reject);
+    inner.append(actions);
+    dialog.append(inner);
+    document.body.append(dialog);
+    if (typeof dialog.showModal === 'function') {
+      try { dialog.showModal(); } catch { finish(false); return; }
+    } else {
+      finish(false);
+      return;
+    }
+    approve.focus();
+  });
 }
 
 function updateRoomEncryptionUi() {
@@ -3577,7 +3675,8 @@ function roomCommandActionDeps() {
     getCopyText: () => state.replyTo?.text
       || [...state.messages].reverse().find((message) => message.text)?.text
       || '',
-    exportTranscript: () => exportChatTranscript()
+    exportTranscript: () => exportChatTranscript(),
+    requestKey: () => requestRoomKey()
   };
 }
 
@@ -3661,7 +3760,8 @@ async function sendRoomCommand(rawText) {
     selfName: state.selfName || 'Guest',
     localOnly: true,
     clear: clearView,
-    notice: (message) => toast(message, 'info', 5200)
+    notice: (message) => toast(message, 'info', 5200),
+    onRequestKey: () => requestRoomKey()
   });
   if (local.handled) {
     if (local.text) return sendChat({ text: local.text });

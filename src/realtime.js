@@ -474,7 +474,7 @@ export function attachRealtime(io, {
     return {
       id: randomUUID(),
       type: 'text',
-      text: String(text ?? '').slice(0, 1800),
+      text: String(text ?? '').slice(0, 2000),
       authorId: 'hush-guard',
       authorName: 'Hush Guard',
       authorPictureUrl: '',
@@ -490,7 +490,7 @@ export function attachRealtime(io, {
     return {
       id: randomUUID(),
       type: 'text',
-      text: String(text ?? '').slice(0, 1800),
+      text: String(text ?? '').slice(0, 2000),
       attachment: null,
       authorId: 'hush-guard',
       authorDeviceId: 'hush-guard',
@@ -1849,6 +1849,77 @@ export function attachRealtime(io, {
         return safeAck(ack, { ok: false, error: 'invalid-signal' });
       }
       target.emit('server:e2ee:signal', { from: socket.id, kind, data });
+      safeAck(ack, { ok: true });
+    });
+
+    // Room E2EE key hand-off (v15.19, /requestkey): a member who joined
+    // without the room key asks; the relay forwards the request ONLY to the
+    // current host, whose client prompts for explicit approval before the
+    // key travels over a WebRTC Data Channel (never through this server).
+    function validRoomPeer() {
+      if (!membership?.room) return null;
+      if (!membership.room.participants?.has(socket.id)) return null;
+      return membership.room;
+    }
+
+    socket.on('room:e2ee:need', (payload = {}, ack) => {
+      if (!allowRateFor(socket, 'roomE2eeNeedRate', 10)) return safeAck(ack, { ok: false, error: 'rate-limited' });
+      const room = validRoomPeer();
+      if (!room) return safeAck(ack, { ok: false, error: 'not-in-room' });
+      if (!room.e2ee?.enabled) return safeAck(ack, { ok: false, error: 'encryption-not-enabled' });
+      const hostId = room.hostId;
+      const host = hostId ? io.sockets.sockets.get(hostId) : null;
+      if (!host) return safeAck(ack, { ok: false, error: 'host-unavailable' });
+      if (host.id === socket.id) return safeAck(ack, { ok: false, error: 'you-are-host' });
+      const self = room.participants.get(socket.id);
+      host.emit('room:e2ee:need', {
+        from: socket.id,
+        fromName: String(self?.name || '').slice(0, MAX_NAME_LENGTH),
+        kid: String(payload.kid ?? '').slice(0, 64)
+      });
+      safeAck(ack, { ok: true });
+    });
+
+    socket.on('room:e2ee:hello', (payload = {}, ack) => {
+      if (!allowRateFor(socket, 'e2eeSignalRate', E2EE_SIGNAL_RATE_MAX)) return safeAck(ack, { ok: false, error: 'rate-limited' });
+      const room = validRoomPeer();
+      if (!room) return safeAck(ack, { ok: false, error: 'not-in-room' });
+      const to = String(payload.to ?? '');
+      const target = to ? io.sockets.sockets.get(to) : null;
+      if (!target || target.id === socket.id || target.data.roomCode !== room.code) {
+        return safeAck(ack, { ok: false, error: 'peer-not-found' });
+      }
+      target.emit('room:e2ee:hello', {
+        from: socket.id,
+        kid: String(payload.kid ?? '').slice(0, 64)
+      });
+      safeAck(ack, { ok: true });
+    });
+
+    socket.on('room:e2ee:signal', (payload = {}, ack) => {
+      if (!allowRateFor(socket, 'e2eeSignalRate', E2EE_SIGNAL_RATE_MAX)) return safeAck(ack, { ok: false, error: 'rate-limited' });
+      const room = validRoomPeer();
+      if (!room) return safeAck(ack, { ok: false, error: 'not-in-room' });
+      const to = String(payload.to ?? '');
+      const target = to ? io.sockets.sockets.get(to) : null;
+      if (!target || target.id === socket.id || target.data.roomCode !== room.code) {
+        return safeAck(ack, { ok: false, error: 'peer-not-found' });
+      }
+      const kind = String(payload.kind ?? '');
+      if (kind !== 'offer' && kind !== 'answer' && kind !== 'ice') {
+        return safeAck(ack, { ok: false, error: 'invalid-signal' });
+      }
+      const data = payload.data;
+      if (!data || typeof data !== 'object' || Array.isArray(data)) {
+        return safeAck(ack, { ok: false, error: 'invalid-signal' });
+      }
+      const maxBytes = kind === 'ice' ? E2EE_ICE_MAX_BYTES : E2EE_SDP_MAX_BYTES;
+      let encoded;
+      try { encoded = JSON.stringify(data); } catch { encoded = null; }
+      if (!encoded || Buffer.byteLength(encoded) > maxBytes) {
+        return safeAck(ack, { ok: false, error: 'invalid-signal' });
+      }
+      target.emit('room:e2ee:signal', { from: socket.id, kind, data });
       safeAck(ack, { ok: true });
     });
 

@@ -1,10 +1,15 @@
-// WebRTC Data Channel key hand-off for server E2EE.
+// WebRTC Data Channel key hand-off for server E2EE (and rooms, v15.19).
 //
 // The socket server only relays SDP/ICE. The AES key itself travels over the
 // encrypted DTLS Data Channel between two browsers, so the server never sees
 // it. The public `kid` from the server summary is checked before accepting a
 // key, which catches accidental/mismatched keys (not a malicious server that
 // lies about the fingerprint — the invite-link key is the out-of-band anchor).
+//
+// Scope: `serverId` + the default `server:e2ee:*` events serve permanent
+// servers (any key holder may offer). Standalone rooms pass `scopeId` =
+// room code, room-scoped events, and an `onOfferRequest` approval gate so
+// only the room host shares the key, and only after approving the request.
 
 import { keyFingerprint } from './e2ee.js';
 import { getIceServers } from './ice.js';
@@ -15,9 +20,18 @@ const MAX_PEERS = 4;
 const KEY_RE = /^[A-Za-z0-9_-]{43}$/;
 
 export class E2eeKeyExchange {
-  constructor({ socket, serverId, expectedKid, getRawKey, onKey, onStatus }) {
+  constructor({ socket, serverId, scopeId, events, expectedKid, getRawKey, onKey, onStatus, onOfferRequest }) {
     this.socket = socket;
-    this.serverId = serverId;
+    // Wire-protocol binding id: server id for servers, room code for rooms.
+    this.serverId = scopeId || serverId;
+    this.events = events || {
+      need: 'server:e2ee:need',
+      hello: 'server:e2ee:hello',
+      signal: 'server:e2ee:signal'
+    };
+    // Optional explicit approval before offering the key (rooms: the host
+    // approves each request). Receives ({from, fromName, kid}).
+    this.onOfferRequest = typeof onOfferRequest === 'function' ? onOfferRequest : null;
     this.expectedKid = typeof expectedKid === 'function' ? expectedKid : () => expectedKid;
     this.getRawKey = typeof getRawKey === 'function' ? getRawKey : () => '';
     this.onKey = typeof onKey === 'function' ? onKey : () => {};
@@ -30,9 +44,9 @@ export class E2eeKeyExchange {
     this.handleNeed = this.handleNeed.bind(this);
     this.handleHello = this.handleHello.bind(this);
     this.handleSignal = this.handleSignal.bind(this);
-    socket.on('server:e2ee:need', this.handleNeed);
-    socket.on('server:e2ee:hello', this.handleHello);
-    socket.on('server:e2ee:signal', this.handleSignal);
+    socket.on(this.events.need, this.handleNeed);
+    socket.on(this.events.hello, this.handleHello);
+    socket.on(this.events.signal, this.handleSignal);
   }
 
   static available() {
@@ -47,7 +61,7 @@ export class E2eeKeyExchange {
       return false;
     }
     this.onStatus('requesting');
-    this.socket.emit('server:e2ee:need', { kid: this.expectedKid() || '' });
+    this.socket.emit(this.events.need, { kid: this.expectedKid() || '' });
     clearTimeout(this.requestTimer);
     this.requestTimer = setTimeout(() => {
       if (!this.destroyed && !this.getRawKey()) this.onStatus('unavailable');
@@ -55,13 +69,20 @@ export class E2eeKeyExchange {
     return true;
   }
 
-  handleNeed({ from, kid } = {}) {
+  async handleNeed({ from, fromName, kid } = {}) {
     if (this.destroyed || !from || from === this.socket.id) return;
     const rawKey = this.getRawKey();
     if (!rawKey) return;
     const expected = this.expectedKid() || '';
     // Do not offer a key to a peer that is waiting for a different one.
     if (kid && expected && kid !== expected) return;
+    // Explicit approval gate (rooms): the holder decides per request.
+    if (this.onOfferRequest) {
+      let approved = false;
+      try { approved = await this.onOfferRequest({ from, fromName: String(fromName || ''), kid: kid || '' }); }
+      catch { approved = false; }
+      if (!approved || this.destroyed || !this.getRawKey()) return;
+    }
     this.sendHello(from).catch(() => {});
     this.startOffer(from).catch(() => this.closePeer(from, 'failed'));
   }
@@ -73,7 +94,7 @@ export class E2eeKeyExchange {
   }
 
   async sendHello(to) {
-    this.socket.emit('server:e2ee:hello', { to, kid: this.expectedKid() || '' });
+    this.socket.emit(this.events.hello, { to, kid: this.expectedKid() || '' });
   }
 
   async startOffer(peerId) {
@@ -238,7 +259,7 @@ export class E2eeKeyExchange {
 
   emitSignal(to, kind, data) {
     if (this.destroyed) return;
-    this.socket.emit('server:e2ee:signal', { to, kind, data });
+    this.socket.emit(this.events.signal, { to, kind, data });
   }
 
   queueIce(peerId, candidate) {
@@ -278,9 +299,9 @@ export class E2eeKeyExchange {
     if (this.destroyed) return;
     this.destroyed = true;
     clearTimeout(this.requestTimer);
-    this.socket.off('server:e2ee:need', this.handleNeed);
-    this.socket.off('server:e2ee:hello', this.handleHello);
-    this.socket.off('server:e2ee:signal', this.handleSignal);
+    this.socket.off(this.events.need, this.handleNeed);
+    this.socket.off(this.events.hello, this.handleHello);
+    this.socket.off(this.events.signal, this.handleSignal);
     for (const peerId of [...this.peers.keys()]) this.closePeer(peerId, 'disposed');
     this.pendingIce.clear();
   }

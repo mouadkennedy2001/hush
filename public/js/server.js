@@ -1565,6 +1565,20 @@ function ensureKeyExchange() {
   if (!hasServerKey()) state.keyExchange.requestKey();
 }
 
+/** /requestkey: ask an online key holder to offer the server key over the
+ *  WebRTC hand-off (the key itself never travels through this server). */
+function requestServerKey() {
+  if (!isEncryptedServer()) return 'not-encrypted';
+  if (hasServerKey()) return 'already-unlocked';
+  const hadExchange = Boolean(state.keyExchange && !state.keyExchange.destroyed);
+  ensureKeyExchange();
+  if (!state.keyExchange || state.keyExchange.destroyed) return 'unavailable';
+  // ensureKeyExchange() already sent the need request when it (re)created
+  // the exchange; only re-ask explicitly when we reused an existing one.
+  if (!hadExchange) return 'requested';
+  return state.keyExchange.requestKey() ? 'requested' : 'unavailable';
+}
+
 async function acceptExchangedKey(rawKey, fingerprint) {
   if (!isEncryptedServer()) return;
   if (state.e2ee.kid && fingerprint && fingerprint !== state.e2ee.kid) return;
@@ -1747,15 +1761,12 @@ async function enableServerEncryption() {
   }
 }
 
-async function requestServerKey() {
-  if (!isEncryptedServer()) return;
-  if (!E2eeKeyExchange.available() || !state.socket) {
-    toast(t('server.e2eeUnavailable'), 'error', 4200);
-    return;
-  }
-  ensureKeyExchange();
-  state.keyExchange?.requestKey?.();
-  toast(t('server.e2eeRequesting'), 'info', 2600);
+/** Settings-button wrapper around requestServerKey(): same hand-off, but
+ *  narrated with toasts here (the /requestkey command path toasts itself). */
+function requestServerKeyFromUi() {
+  const code = requestServerKey();
+  if (code === 'requested') toast(t('server.e2eeRequesting'), 'info', 2600);
+  else if (code === 'unavailable') toast(t('server.e2eeUnavailable'), 'error', 4200);
   updateEncryptionUi();
 }
 
@@ -1886,7 +1897,7 @@ function openKeyDialog() {
   input.addEventListener('keydown', (event) => {
     if (event.key === 'Enter') { event.preventDefault(); unlockBtn.click(); }
   });
-  requestBtn.addEventListener('click', () => { void requestServerKey(); });
+  requestBtn.addEventListener('click', () => { requestServerKeyFromUi(); });
   copyKey.addEventListener('click', async () => {
     if (!hasServerKey()) return;
     const copied = await copyText(formatKeyCode(state.serverId, state.e2ee.raw));
@@ -2295,6 +2306,7 @@ function serverCommandActionDeps() {
     getCopyText: () => state.replyTo?.text
       || [...(state.messages || [])].reverse().find((message) => message.text)?.text
       || '',
+    requestKey: () => requestServerKey(),
     exportTranscript: () => {
       const lines = (state.messages || []).map((message) => {
         const when = message.createdAt ? new Date(message.createdAt).toISOString() : '';
@@ -2382,7 +2394,8 @@ async function sendFromComposer() {
       lang: locale(),
       selfName: state.selfName || 'Guest',
       localOnly: true,
-      notice: (message) => showLocalChatNotice(message)
+      notice: (message) => showLocalChatNotice(message),
+      onRequestKey: () => requestServerKey()
     });
     if (local.handled) {
       if (!local.text) { els.messageInput.focus(); return; }

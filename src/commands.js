@@ -15,8 +15,10 @@
  *   the audited admin buttons. Chat commands are safe, reversible actions.
  */
 
-export const COMMAND_VERSION = '1.3.0';
-export const MAX_COMMAND_TEXT = 1800;
+export const COMMAND_VERSION = '1.4.0';
+// 2000 matches MAX_MESSAGE_LENGTH: the full catalog /help (42 commands,
+// v15.19) no longer fits in 1800 and was truncated mid-line.
+export const MAX_COMMAND_TEXT = 2000;
 export const MAX_REMIND_MS = 24 * 60 * 60 * 1000;
 export const MIN_REMIND_MS = 10_000;
 
@@ -405,6 +407,12 @@ const CATALOG = Object.freeze([
     usage: '/export',
     summaryEn: 'Download this chat as a text file.',
     summaryAr: 'نزّل هذه المحادثة كملف نصي.'
+  },
+  {
+    name: 'requestkey', aliases: ['keyrequest', 'getkey'], scope: ['room', 'server'],
+    usage: '/requestkey',
+    summaryEn: 'Ask the host or a key holder to share the encryption key over a secure WebRTC channel.',
+    summaryAr: 'اطلب من المضيف أو صاحب المفتاح مشاركة مفتاح التشفير عبر قناة WebRTC آمنة.'
   }
 ]);
 
@@ -988,6 +996,14 @@ export function executeCommand({
       return result('export', pick(lang, 'Chat export started.', 'بدأ تصدير المحادثة.'), {
         action: 'export',
         clientAction: { name: 'export' }
+      });
+    case 'requestkey':
+      // The key itself never travels through chat or this server: the
+      // client action opens the WebRTC Data Channel hand-off, where the
+      // room host (or a server key holder) explicitly approves first.
+      return result('requestkey', pick(lang, 'Requesting the encryption key…', 'جارٍ طلب مفتاح التشفير…'), {
+        action: 'requestkey',
+        clientAction: { name: 'requestkey' }
       });
     default:
       return failure(command.name, 'unknown', pick(lang, 'Unknown command.', 'أمر غير معروف.'));

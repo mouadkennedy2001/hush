@@ -1,6 +1,25 @@
 {
-  "version": "15.18.0",
+  "version": "15.19.0",
   "entries": [
+    {
+      "date": "2026-12-15",
+      "ts": 1798150000000,
+      "kind": "feature",
+      "kindEn": "Feature",
+      "kindAr": "ميزة",
+      "titleEn": "v15.19.0: /requestkey — ask for the encryption key from inside the chat (rooms + servers): a member who joined without the key requests it, the server relay forwards the request only to the room host (or an online key holder in a server), the host explicitly approves in a dialog, and the AES key travels over a WebRTC DataChannel between the two browsers — the server only relays SDP/ICE and never sees the key; works in encrypted chats too because the hand-off is local; command catalog 1.4.0; service-worker shell bumped to hush-shell-v22",
+      "titleAr": "v15.19.0: أمر /requestkey — اطلب مفتاح التشفير من داخل المحادثة (غرف وسيرفرات): العضو الذي دخل بدون المفتاح يطلبه، والخادم يمرّر الطلب فقط إلى مضيف الغرفة (أو صاحب مفتاح أونلاين في السيرفر)، والمضيف يوافق صراحة في نافذة حوار، ويصل مفتاح AES عبر قناة WebRTC DataChannel بين المتصفحين — الخادم ينقل SDP/ICE فقط ولا يرى المفتاح أبدًا؛ ويعمل في المحادثات المشفّرة أيضًا لأن التسليم محلي؛ إصدار كتالوج الأوامر 1.4.0؛ كاش واجهة الخدمة hush-shell-v22",
+      "pointsEn": [
+        "ROOM HAND-OFF (src/realtime.js room:e2ee:need/hello/signal, public/js/e2ee-channel.js, public/js/room.js): E2eeKeyExchange is generalized with scopeId + room-scoped events + an onOfferRequest approval gate; the relay forwards a need request ONLY to the current host socket (room.hostId), validates room membership for need/hello/signal, and applies the same rate and SDP/ICE size bounds as server E2EE. The host approves in a bilingual dialog (45s timeout, default-deny on cancel) before the key is offered over the encrypted DataChannel — the server never sees the key.",
+        "COMMAND + SERVER PARITY (src/commands.js COMMAND_VERSION 1.4.0, public/js/chat-commands.js, public/js/command-actions.js, public/js/server.js): /requestkey (aliases /keyrequest, /getkey) joins the catalog for rooms and servers; the server executor returns only a clientAction (no key material ever enters chat), the client action calls requestKey deps in both pages, and the local encrypted-chat path runs /requestkey before the localOnly gate so a locked-out member can still ask. Servers reuse requestServerKey() for the command, the local fallback and the settings button.",
+        "SAFETY + TESTS: the kid fingerprint is still verified before accepting a key (wrong-kid offers ignored), the host asking itself is refused (you-are-host), plaintext rooms refuse (encryption-not-enabled), and outsiders or cross-room signaling are refused (not-in-room / peer-not-found). New tests/v1519-requestkey.test.js covers the catalog/executor, every client status message, static wiring, and live socket relay behavior (host-only delivery with fromName, both-direction signaling, outsider/cross-room/plaintext rejections)."
+      ],
+      "pointsAr": [
+        "تسليم مفتاح الغرفة (src/realtime.js بأحداث room:e2ee:need/hello/signal، public/js/e2ee-channel.js، public/js/room.js): تم تعميم E2eeKeyExchange عبر scopeId وأحداث خاصة بالغرفة وبوابة موافقة onOfferRequest؛ والخادم يمرّر طلب المفتاح فقط إلى مقبس المضيف الحالي (room.hostId)، ويتحقق من عضوية الغرفة لأحداث need/hello/signal، ويطبّق نفس حدود المعدل وحجم SDP/ICE الخاصة بتشفير السيرفرات. والمضيف يوافق في نافذة حوار ثنائية اللغة (مهلة 45 ثانية، والرفض هو الافتراضي عند الإلغاء) قبل عرض المفتاح عبر قناة البيانات المشفّرة — الخادم لا يرى المفتاح أبدًا.",
+        "الأمر وتكافؤ السيرفرات (src/commands.js بإصدار COMMAND_VERSION 1.4.0، public/js/chat-commands.js، public/js/command-actions.js، public/js/server.js): انضم /requestkey (وبديلاه /keyrequest و/getkey) إلى الكتالوج للغرف والسيرفرات؛ ومنفّذ الخادم يرجع clientAction فقط (لا يدخل أي محتوى مفتاح في المحادثة)، وأكشن العميل يستدعي requestKey في الصفحتين، ومسار المحادثة المشفّرة المحلي يشغّل /requestkey قبل حاجز localOnly ليتمكن العضو المقفل من الطلب. والسيرفرات تعيد استخدام requestServerKey() للأمر والمسار المحلي وزر الإعدادات.",
+        "السلامة والاختبارات: ما زال يُتحقق من بصمة kid قبل قبول المفتاح (تُتجاهل عروض المفتاح الخاطئ)، ويُرفض طلب المضيف لنفسه (you-are-host)، وتُرفض الغرف غير المشفّرة (encryption-not-enabled)، ويُرفض الغرباء والإشارات عبر الغرف (not-in-room / peer-not-found). وملف الاختبارات الجديد tests/v1519-requestkey.test.js يغطي الكتالوج والمنفّذ وكل رسائل حالة العميل والربط الثابت وسلوك الترحيل الحي عبر المقابس (تسليم للمضيف فقط مع fromName، وإشارات بالاتجاهين، ورفض الغرباء وعبر الغرف وغير المشفّرة)."
+      ]
+    },
     {
       "date": "2026-12-15",
       "ts": 1798142800000,

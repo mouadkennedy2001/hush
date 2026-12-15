@@ -24,9 +24,9 @@ const NEW_COMMANDS = [
   'pin', 'unpin', 'search', 'copy', 'export'
 ];
 
-test('v15.4 catalog adds 22 bilingual commands (41 total)', () => {
-  assert.equal(COMMAND_VERSION, '1.3.0');
-  assert.equal(COMMANDS.length, 41);
+test('v15.4 catalog adds 22 bilingual commands (42 total since v15.19 /requestkey)', () => {
+  assert.equal(COMMAND_VERSION, '1.4.0');
+  assert.equal(COMMANDS.length, 42);
   for (const name of NEW_COMMANDS) {
     const command = findCommand(name);
     assert.ok(command, `${name} exists`);

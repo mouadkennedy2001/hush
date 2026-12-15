@@ -31,13 +31,15 @@ const ACTION_ALIASES = Object.freeze({
   language: 'lang',
   grep: 'search',
   clip: 'copy',
-  download: 'export'
+  download: 'export',
+  keyrequest: 'requestkey',
+  getkey: 'requestkey'
 });
 
 export const CLIENT_ACTION_NAMES = Object.freeze(new Set([
   'mic', 'cam', 'screen', 'hand', 'deafen', 'focus',
   'night', 'day', 'large', 'small', 'lang',
-  'pin', 'unpin', 'search', 'copy', 'export'
+  'pin', 'unpin', 'search', 'copy', 'export', 'requestkey'
 ]));
 
 function pick(en, ar) {
@@ -69,6 +71,7 @@ function buildAction(name, argument) {
     case 'search': return { name: 'search', query: String(argument || '').trim().slice(0, 120) };
     case 'copy': return { name: 'copy', text: '' };
     case 'export': return { name: 'export' };
+    case 'requestkey': return { name: 'requestkey' };
     default: return null;
   }
 }
@@ -224,6 +227,17 @@ export async function applyClientCommandAction(action, deps = {}) {
         if (!deps.exportTranscript) return unavailable('export');
         await deps.exportTranscript();
         return { ok: true, message: pick('Chat exported as a text file.', 'صُدّرت المحادثة كملف نصي.') };
+      case 'requestkey': {
+        if (!deps.requestKey) return unavailable('requestkey');
+        const code = await deps.requestKey();
+        const messages = {
+          requested: pick('Key request sent. Waiting for approval…', 'أُرسل طلب المفتاح. بانتظار الموافقة…'),
+          'already-unlocked': pick('You already have the encryption key.', 'لديك مفتاح التشفير بالفعل.'),
+          'not-encrypted': pick('Encryption is not enabled here — no key needed.', 'التشفير غير مفعّل هنا — لا حاجة لأي مفتاح.'),
+          unavailable: pick('No host or key holder is available right now.', 'لا يوجد مضيف أو صاحب مفتاح متاح الآن.')
+        };
+        return { ok: code === 'requested' || code === 'already-unlocked', message: messages[code] || messages.unavailable };
+      }
       default:
         return unavailable(String(action.name || 'command'));
     }
