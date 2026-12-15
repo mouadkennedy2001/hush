@@ -21,7 +21,7 @@ import { createPingServer } from '../PING OP/src/server.js';
 import { FeedbackStore, DEFAULT_CYCLE_DAYS, DEFAULT_GRACE_DAYS, DEFAULT_MAX_CHECKED, cleanVoterId } from './feedback.js';
 import { isGiphyConfigured, searchGifs, trendingGifs, randomGif, getGifById } from './giphy.js';
 import { buildIceServers, describeTurn } from './ice.js';
-import { createAccountService } from './accounts.js';
+import { createAccountService, cleanAccountDeviceId } from './accounts.js';
 import { RoomKeyManager, cleanKeyScopeId, cleanKeyFingerprint, cleanWrappedKey } from './room-keys.js';
 import { AnonymizedMetrics } from './metrics.js';
 import {
@@ -578,11 +578,45 @@ export async function createHushServer({
     const code = error?.code || 'account-failed';
     const status = {
       'invalid-email': 400, 'weak-password': 400, 'invalid-device-key': 400, 'invalid-token': 400,
+      'invalid-device-id': 400,
       'email-in-use': 409, 'invalid-credentials': 401, 'email-not-confirmed': 403,
-      'device-not-found': 404, 'account-not-found': 404, 'auth-upstream': 502, 'auth-rate-limited': 429
+      'device-not-found': 404, 'account-not-found': 404, 'auth-upstream': 502, 'auth-rate-limited': 429,
+      'device-key-conflict': 409, 'device-signing-key-required': 409, 'device-revoked': 403,
+      'invalid-device-proof': 401
     }[code] || 400;
     metrics.recordError(code);
     return res.status(status).json({ error: code });
+  };
+
+  // Signed device proofs (v15.26): deviceId-keyed write routes (Store,
+  // profile picture) historically trusted the bare deviceId in the URL.
+  // Once a device enrolls a signing key, those routes additionally
+  // require either a short-lived proof token (X-Hush-Device-Proof,
+  // minted by POST /api/device-proofs/verify) or a valid account
+  // session bound to the same device. Devices that never enroll keep
+  // the legacy path, so adoption is incremental and never a lockout.
+  const requireDeviceProofIfRegistered = async (req, res, next) => {
+    try {
+      const deviceId = cleanAccountDeviceId(
+        req.params?.deviceId || req.params?.id || req.body?.deviceId || req.query?.deviceId || ''
+      );
+      if (!deviceId || typeof accounts.deviceRequiresProof !== 'function' || !accounts.deviceRequiresProof(deviceId)) {
+        return next();
+      }
+      const proofToken = req.get('X-Hush-Device-Proof') || req.body?.deviceProof || '';
+      if (typeof accounts.validateDeviceProof === 'function'
+        && accounts.validateDeviceProof(proofToken, { deviceId })) {
+        return next();
+      }
+      const token = bearerToken(req);
+      if (token && typeof accounts.validateSession === 'function') {
+        const session = await accounts.validateSession(token, { deviceId });
+        if (session?.sessionDeviceId === deviceId) return next();
+      }
+      return res.status(403).json({ error: 'device-proof-required' });
+    } catch (error) {
+      return next(error);
+    }
   };
 
   app.post('/api/accounts/register', accountAuthLimit, async (req, res, next) => {
@@ -590,7 +624,8 @@ export async function createHushServer({
       const body = req.body || {};
       const result = await accounts.register({
         email: body.email, password: body.password, deviceId: body.deviceId,
-        fingerprint: body.fingerprint, publicKey: body.publicKey, deviceLabel: body.deviceLabel || body.label,
+        fingerprint: body.fingerprint, publicKey: body.publicKey, signingPublicKey: body.signingPublicKey,
+        deviceLabel: body.deviceLabel || body.label,
         baseUrl: accountBaseUrl(req)
       });
       res.status(201).json({ ok: true, token: result.token, account: result.account, device: result.device });
@@ -602,7 +637,8 @@ export async function createHushServer({
       const body = req.body || {};
       const result = await accounts.login({
         email: body.email, password: body.password, deviceId: body.deviceId,
-        fingerprint: body.fingerprint, publicKey: body.publicKey, deviceLabel: body.deviceLabel || body.label
+        fingerprint: body.fingerprint, publicKey: body.publicKey, signingPublicKey: body.signingPublicKey,
+        deviceLabel: body.deviceLabel || body.label
       });
       res.json({ ok: true, token: result.token, account: result.account, device: result.device });
     } catch (error) { accountRouteError(res, error); }
@@ -689,14 +725,60 @@ export async function createHushServer({
 
   // Device public keys: guests may register too (no account needed), so
   // room-key wrapping works before sign-up. Public keys are public.
+  // v15.26: with a valid account bearer token the same call links the
+  // keys (incl. the signing key) to that account instead of taking the
+  // unauthenticated guest path — that is how an already-signed-in
+  // device enrolls its signing key without a fresh password sign-in.
   app.post('/api/device-keys', accountWriteLimit, async (req, res, next) => {
     try {
       const body = req.body || {};
-      const device = await accounts.registerGuestDeviceKey({
-        deviceId: body.deviceId, fingerprint: body.fingerprint,
-        publicKey: body.publicKey, label: body.label || body.deviceLabel
-      });
+      const token = bearerToken(req);
+      let device = null;
+      if (token && typeof accounts.validateSession === 'function'
+        && typeof accounts.registerAccountDeviceKey === 'function') {
+        const session = await accounts.validateSession(token, { deviceId: body.deviceId });
+        if (session?.account) {
+          device = await accounts.registerAccountDeviceKey({
+            accountId: session.account.id,
+            deviceId: body.deviceId, fingerprint: body.fingerprint,
+            publicKey: body.publicKey, signingPublicKey: body.signingPublicKey,
+            label: body.label || body.deviceLabel
+          });
+        }
+      }
+      if (!device) {
+        device = await accounts.registerGuestDeviceKey({
+          deviceId: body.deviceId, fingerprint: body.fingerprint,
+          publicKey: body.publicKey, signingPublicKey: body.signingPublicKey,
+          label: body.label || body.deviceLabel
+        });
+      }
       res.status(201).json({ ok: true, device });
+    } catch (error) { accountRouteError(res, error); }
+  });
+
+  // Signed device proofs (v15.26): challenge → client signs the
+  // canonical message with its non-exportable ECDSA key → verify
+  // mints a 10-minute proof token bound to the deviceId. Neither the
+  // nonce nor the proof token is ever stored raw server-side.
+  const deviceProofLimit = rateLimiter({ windowMs: 60_000, max: 60 });
+  app.post('/api/device-proofs/challenge', deviceProofLimit, async (req, res, next) => {
+    try {
+      const body = req.body || {};
+      const result = await accounts.createDeviceProofChallenge({
+        deviceId: body.deviceId, purpose: body.purpose
+      });
+      res.json({ ok: true, ...result });
+    } catch (error) { accountRouteError(res, error); }
+  });
+
+  app.post('/api/device-proofs/verify', deviceProofLimit, async (req, res, next) => {
+    try {
+      const body = req.body || {};
+      const result = await accounts.verifyDeviceProof({
+        deviceId: body.deviceId, nonce: body.nonce, signature: body.signature
+      });
+      res.json({ ok: true, ...result });
     } catch (error) { accountRouteError(res, error); }
   });
 
@@ -956,7 +1038,7 @@ export async function createHushServer({
     storage: multer.memoryStorage(),
     limits: { fileSize: 2 * 1024 * 1024, files: 1 }
   }).single('file');
-  app.post('/api/profiles/:id/picture', profileUploadLimit, profileUpload, async (req, res, next) => {
+  app.post('/api/profiles/:id/picture', profileUploadLimit, requireDeviceProofIfRegistered, profileUpload, async (req, res, next) => {
     try {
       if (!req.file) return res.status(400).json({ error: 'missing-file' });
       const guardFailure = hushGuardHttpFailure(await hushGuard.inspectBuffer(req.file.buffer, { route: 'profile-picture' }));
@@ -1050,7 +1132,7 @@ export async function createHushServer({
     }
   });
 
-  app.post('/api/store/:deviceId/claim', storeWriteLimit, async (req, res, next) => {
+  app.post('/api/store/:deviceId/claim', storeWriteLimit, requireDeviceProofIfRegistered, async (req, res, next) => {
     try {
       const itemId = req.body?.itemId ?? req.body?.item_id ?? '';
       const profile = await withProfilePicture(await store.claim(req.params.deviceId, itemId));
@@ -1061,7 +1143,7 @@ export async function createHushServer({
     }
   });
 
-  app.post('/api/store/:deviceId/equip', storeWriteLimit, async (req, res, next) => {
+  app.post('/api/store/:deviceId/equip', storeWriteLimit, requireDeviceProofIfRegistered, async (req, res, next) => {
     try {
       const profile = await withProfilePicture(await store.equip(req.params.deviceId, {
         itemId: req.body?.itemId ?? req.body?.item_id ?? '',
@@ -1073,7 +1155,7 @@ export async function createHushServer({
     }
   });
 
-  app.post('/api/store/:deviceId/profile', storeWriteLimit, async (req, res, next) => {
+  app.post('/api/store/:deviceId/profile', storeWriteLimit, requireDeviceProofIfRegistered, async (req, res, next) => {
     try {
       const displayName = req.body?.displayName ?? req.body?.name ?? '';
       const profile = await withProfilePicture(await store.setDisplayName(req.params.deviceId, displayName));
@@ -1086,7 +1168,7 @@ export async function createHushServer({
   // Hush Coins + Designer (v15.9): publish a design (free or coin-priced),
   // read the wallet, claim a once/twice-daily ad coin, and grant one-off
   // achievement coins. Purchases ride the claim endpoint above.
-  app.post('/api/store/:deviceId/publish', storeWriteLimit, async (req, res, next) => {
+  app.post('/api/store/:deviceId/publish', storeWriteLimit, requireDeviceProofIfRegistered, async (req, res, next) => {
     try {
       const published = await store.publish(req.params.deviceId, req.body || {});
       const profile = await withProfilePicture(published.profile);
@@ -1105,7 +1187,7 @@ export async function createHushServer({
     }
   });
 
-  app.post('/api/store/:deviceId/coins/ad', storeWriteLimit, async (req, res, next) => {
+  app.post('/api/store/:deviceId/coins/ad', storeWriteLimit, requireDeviceProofIfRegistered, async (req, res, next) => {
     try {
       const wallet = await store.claimAdReward(req.params.deviceId);
       res.status(201).json({ ok: true, wallet });
@@ -1114,7 +1196,7 @@ export async function createHushServer({
     }
   });
 
-  app.post('/api/store/:deviceId/coins/achievement', storeWriteLimit, async (req, res, next) => {
+  app.post('/api/store/:deviceId/coins/achievement', storeWriteLimit, requireDeviceProofIfRegistered, async (req, res, next) => {
     try {
       const result = await store.grantAchievement(req.params.deviceId, req.body?.key ?? req.body?.achievement ?? '');
       res.json({ ok: true, ...result });
@@ -1135,7 +1217,7 @@ export async function createHushServer({
     }
   });
 
-  app.post('/api/store/:deviceId/refund', storeWriteLimit, async (req, res, next) => {
+  app.post('/api/store/:deviceId/refund', storeWriteLimit, requireDeviceProofIfRegistered, async (req, res, next) => {
     try {
       const itemId = req.body?.itemId ?? req.body?.item_id ?? '';
       const result = await store.refund(req.params.deviceId, itemId);
@@ -1148,7 +1230,7 @@ export async function createHushServer({
 
   // v15.21: sell a badge back to the store exactly once (50% of the price
   // paid); the same badge can never be claimed by this device again.
-  app.post('/api/store/:deviceId/badge/sell', storeWriteLimit, async (req, res, next) => {
+  app.post('/api/store/:deviceId/badge/sell', storeWriteLimit, requireDeviceProofIfRegistered, async (req, res, next) => {
     try {
       const itemId = req.body?.itemId ?? req.body?.item_id ?? '';
       const result = await store.sellBadge(req.params.deviceId, itemId);
@@ -1168,7 +1250,7 @@ export async function createHushServer({
     }
   });
 
-  app.post('/api/store/:deviceId/designer/update', storeWriteLimit, async (req, res, next) => {
+  app.post('/api/store/:deviceId/designer/update', storeWriteLimit, requireDeviceProofIfRegistered, async (req, res, next) => {
     try {
       const itemId = req.body?.itemId ?? req.body?.item_id ?? req.body?.id ?? '';
       const updated = await store.updateDesignerItem(req.params.deviceId, itemId, req.body || {});

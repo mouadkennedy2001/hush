@@ -164,6 +164,10 @@ export class SupabaseAccountStore {
       [PROFILES_TABLE, 'user_id'],
       [SESSIONS_TABLE, 'token_hash'],
       [DEVICES_TABLE, 'device_id'],
+      // v15.26: probe the signing-key column too — a deployment that has
+      // not applied the migration falls back to the local file (with the
+      // factory warning) instead of silently failing every device save.
+      [DEVICES_TABLE, 'signing_public_key'],
       [TOKENS_TABLE, 'token_hash']
     ]) {
       const { error } = await this.client.from(table).select(column).limit(1);
@@ -213,6 +217,7 @@ export class SupabaseAccountStore {
         accountId: row.user_id ? String(row.user_id) : null,
         fingerprint: String(row.fingerprint || ''),
         publicKey: String(row.public_key || ''),
+        signingPublicKey: String(row.signing_public_key || ''),
         label: String(row.label || ''),
         revokedAt: toMs(row.revoked_at),
         firstSeenAt: toMs(row.first_seen_at),
@@ -226,6 +231,7 @@ export class SupabaseAccountStore {
           deviceId,
           fingerprint: device.fingerprint,
           publicKey: device.publicKey,
+          signingPublicKey: device.signingPublicKey || '',
           label: device.label || 'Hush device',
           updatedAt: device.lastSeenAt || Date.now()
         };
@@ -295,6 +301,7 @@ export class SupabaseAccountStore {
         user_id: uuidOrNull(device.accountId),
         fingerprint: String(device.fingerprint || ''),
         public_key: String(device.publicKey || ''),
+        signing_public_key: String(device.signingPublicKey || ''),
         label: String(device.label || ''),
         first_seen_at: toIso(device.firstSeenAt),
         last_seen_at: toIso(device.lastSeenAt),

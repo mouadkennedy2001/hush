@@ -1,6 +1,8 @@
 import { initI18n, onLanguageChange, t, getLanguage } from './i18n.js';
 import { initTheme } from './theme.js';
 import { getDeviceId } from './servers.js';
+import { getAccountToken } from './accounts.js';
+import { ensureDeviceProofToken } from './device-keys.js';
 import { emojiUrl } from './emoji.js';
 import { renderProfileAvatar } from './profile-store.js';
 import { applyStoreCosmetics } from './store-applied.js';
@@ -173,12 +175,23 @@ async function refreshWallet() {
   } catch { /* balance chip keeps its last value */ }
 }
 
+// v15.26: store writes carry a signed device proof once this device
+// has a signing key enrolled (the server only requires it then).
+async function storeProofHeaders() {
+  try {
+    const token = await ensureDeviceProofToken({ accountToken: getAccountToken() });
+    return token ? { 'X-Hush-Device-Proof': token } : {};
+  } catch {
+    return {};
+  }
+}
+
 // One-off achievement coins (idempotent on the server).
 async function grantAchievement(key) {
   try {
     const response = await fetch(`/api/store/${encodeURIComponent(getDeviceId())}/coins/achievement`, {
       method: 'POST',
-      headers: { 'Content-Type': 'application/json' },
+      headers: { 'Content-Type': 'application/json', ...(await storeProofHeaders()) },
       body: JSON.stringify({ key })
     });
     if (!response.ok) return;
@@ -188,11 +201,16 @@ async function grantAchievement(key) {
 }
 
 async function requestJson(url, options = {}) {
+  const { headers: optionHeaders, ...rest } = options;
+  const headers = { 'Content-Type': 'application/json', ...(optionHeaders || {}) };
+  if (String(rest.method || 'GET').toUpperCase() === 'POST' && String(url).startsWith('/api/store/')) {
+    Object.assign(headers, await storeProofHeaders());
+  }
   const response = await fetch(url, {
     cache: 'no-store',
     credentials: 'same-origin',
-    headers: { 'Content-Type': 'application/json', ...(options.headers || {}) },
-    ...options
+    ...rest,
+    headers
   });
   const data = await response.json().catch(() => ({}));
   if (!response.ok) {

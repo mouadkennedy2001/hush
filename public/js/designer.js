@@ -1,6 +1,8 @@
 import { initI18n, onLanguageChange, t, getLanguage } from './i18n.js';
 import { initTheme } from './theme.js';
 import { getDeviceId } from './servers.js';
+import { getAccountToken } from './accounts.js';
+import { ensureDeviceProofToken } from './device-keys.js';
 import { emojiUrl } from './emoji.js';
 import { applyStoreCosmetics } from './store-applied.js';
 
@@ -143,11 +145,21 @@ function slugify(value) {
 }
 
 async function requestJson(url, options = {}) {
+  const { headers: optionHeaders, ...rest } = options;
+  const headers = { 'Content-Type': 'application/json', ...(optionHeaders || {}) };
+  // v15.26: designer writes are store writes — carry the device proof
+  // when this device has a signing key enrolled.
+  if (String(rest.method || 'GET').toUpperCase() === 'POST' && String(url).startsWith('/api/store/')) {
+    try {
+      const token = await ensureDeviceProofToken({ accountToken: getAccountToken() });
+      if (token) headers['X-Hush-Device-Proof'] = token;
+    } catch { /* header is best-effort for not-yet-enrolled devices */ }
+  }
   const response = await fetch(url, {
     cache: 'no-store',
     credentials: 'same-origin',
-    headers: { 'Content-Type': 'application/json', ...(options.headers || {}) },
-    ...options
+    ...rest,
+    headers
   });
   const data = await response.json().catch(() => ({}));
   if (!response.ok) {

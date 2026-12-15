@@ -36,7 +36,10 @@
  *   other session, so a lost device cannot keep reading old grants.
  */
 
-import { randomBytes, randomUUID, scrypt, createHash, timingSafeEqual } from 'node:crypto';
+import {
+  randomBytes, randomUUID, scrypt, createHash, timingSafeEqual,
+  createPublicKey, verify as cryptoVerify
+} from 'node:crypto';
 import { promisify } from 'node:util';
 import { promises as fs } from 'node:fs';
 import path from 'node:path';
@@ -50,6 +53,13 @@ const scryptAsync = promisify(scrypt);
 export const SESSION_TTL_MS = 30 * 24 * 60 * 60 * 1000;
 export const VERIFY_TOKEN_TTL_MS = 24 * 60 * 60 * 1000;
 export const RESET_TOKEN_TTL_MS = 60 * 60 * 1000;
+// Signed device proofs (v15.26): short-lived, single-use challenges and
+// proof tokens. These are deliberately kept in process memory only — a
+// challenge is worthless after two minutes and a proof after ten, so
+// persisting them would only widen the replay surface.
+export const DEVICE_PROOF_CHALLENGE_TTL_MS = 2 * 60 * 1000;
+export const DEVICE_PROOF_TOKEN_TTL_MS = 10 * 60 * 1000;
+export const DEVICE_PROOF_PROTOCOL = 'hush-device-proof:v1';
 const DEVICE_ID_RE = /^[a-zA-Z0-9-]{8,64}$/;
 const FINGERPRINT_RE = /^[a-f0-9]{32,128}$/i;
 const PUBLIC_KEY_RE = /^[A-Za-z0-9_-]{40,512}$/;
@@ -74,6 +84,46 @@ export function cleanFingerprint(value) {
 export function cleanPublicKey(value) {
   const key = String(value ?? '').trim();
   return PUBLIC_KEY_RE.test(key) ? key : '';
+}
+
+/** Import a raw uncompressed P-256 public key (65 bytes, 0x04 || X || Y). */
+export function signingPublicKeyObject(value) {
+  const raw = Buffer.from(String(value ?? '').trim(), 'base64url');
+  if (raw.length !== 65 || raw[0] !== 0x04) return null;
+  const x = raw.subarray(1, 33).toString('base64url');
+  const y = raw.subarray(33, 65).toString('base64url');
+  return createPublicKey({ key: { kty: 'EC', crv: 'P-256', x, y }, format: 'jwk' });
+}
+
+/**
+ * Validate a device signing public key: canonical base64url of the
+ * 65-byte uncompressed P-256 point, and the point must import cleanly
+ * (i.e. lie on the curve) so a registered key can never be junk that
+ * silently disables proof verification later.
+ */
+export function cleanSigningPublicKey(value) {
+  const key = String(value ?? '').trim().replace(/=+$/g, '');
+  if (!/^[A-Za-z0-9_-]{86,88}$/.test(key)) return '';
+  try {
+    const raw = Buffer.from(key, 'base64url');
+    if (raw.length !== 65 || raw[0] !== 0x04) return '';
+    // Reject non-canonical trailing-bit encodings of the same point.
+    if (raw.toString('base64url') !== key) return '';
+    if (!signingPublicKeyObject(key)) return '';
+    return key;
+  } catch {
+    return '';
+  }
+}
+
+/** Canonical text a device signs to answer a proof challenge. */
+export function deviceProofMessage({ deviceId = '', purpose = 'device-actions', nonce = '' } = {}) {
+  return `${DEVICE_PROOF_PROTOCOL}\n${deviceId}\n${purpose}\n${nonce}`;
+}
+
+function cleanProofPurpose(value) {
+  const purpose = String(value || 'device-actions').trim().toLowerCase();
+  return /^[a-z0-9-]{1,48}$/.test(purpose) ? purpose : 'device-actions';
 }
 
 function cleanLabel(value) {
@@ -276,6 +326,27 @@ export function createAccountService({
   const state = emptyAccountState();
   const store = createAccountStore({ dataDir, env, client: accountStoreClient, log, state });
   if (!state.emailTokens || typeof state.emailTokens !== 'object') state.emailTokens = {};
+  // Signed device proofs (v15.26): ephemeral challenge/proof maps keyed
+  // by SHA-256 hash — the raw nonce/proof values exist only in the
+  // response that carries them, never at rest even in memory longer
+  // than their TTL.
+  const proofChallenges = new Map();
+  const deviceProofTokens = new Map();
+  function pruneDeviceProofState(now = Date.now()) {
+    for (const [hash, entry] of proofChallenges) {
+      if (!entry || entry.expiresAt <= now) proofChallenges.delete(hash);
+    }
+    for (const [hash, entry] of deviceProofTokens) {
+      if (!entry || entry.expiresAt <= now) deviceProofTokens.delete(hash);
+    }
+    while (proofChallenges.size > 10000) proofChallenges.delete(proofChallenges.keys().next().value);
+    while (deviceProofTokens.size > 10000) deviceProofTokens.delete(deviceProofTokens.keys().next().value);
+  }
+  function forgetDeviceProofs(deviceId) {
+    for (const [hash, entry] of deviceProofTokens) {
+      if (entry?.deviceId === deviceId) deviceProofTokens.delete(hash);
+    }
+  }
 
   function record(event, fields = {}) {
     try { metrics?.record?.(event, fields); } catch { /* metrics must never break auth */ }
@@ -297,6 +368,8 @@ export function createAccountService({
       deviceId: device.deviceId,
       fingerprint: device.fingerprint || '',
       publicKey: device.publicKey || '',
+      signingPublicKey: device.signingPublicKey || '',
+      signingReady: Boolean(device.signingPublicKey),
       label: device.label || '',
       accountId: device.accountId || null,
       guest: !device.accountId,
@@ -306,7 +379,7 @@ export function createAccountService({
     };
   }
 
-  function upsertDevice({ accountId, deviceId, fingerprint, publicKey, label }) {
+  function upsertDevice({ accountId, deviceId, fingerprint, publicKey, signingPublicKey, label }) {
     if (!deviceId) return null;
     const existing = state.devices[deviceId] || {};
     // v15.24 review: deviceId is client-chosen on the register/login paths,
@@ -317,6 +390,14 @@ export function createAccountService({
     // lastSeenAt moves. Same-account re-login keeps the old behavior
     // (key rotation + un-revoke via a real sign-in).
     const conflict = Boolean(existing.accountId && accountId && existing.accountId !== accountId);
+    const cleanedSigningKey = cleanSigningPublicKey(signingPublicKey);
+    // A signing-key change (same-account sign-in rotating it, never a
+    // cross-account conflict) kills every outstanding proof token, so a
+    // rotated-out key cannot keep authorizing actions until TTL.
+    const signingKeyChanged = Boolean(
+      !conflict && cleanedSigningKey && existing.signingPublicKey
+      && existing.signingPublicKey !== cleanedSigningKey
+    );
     const device = {
       ...existing,
       deviceId,
@@ -325,12 +406,16 @@ export function createAccountService({
       // A re-registered key replaces the old one — that is the manual
       // rotation path for a single device (same-account sign-in only).
       publicKey: conflict ? (existing.publicKey || '') : (publicKey || existing.publicKey || ''),
+      signingPublicKey: conflict
+        ? (existing.signingPublicKey || '')
+        : (cleanedSigningKey || existing.signingPublicKey || ''),
       label: conflict ? (existing.label || 'Hush device') : (label || existing.label || 'Hush device'),
       revokedAt: conflict ? (existing.revokedAt || null) : null,
       firstSeenAt: existing.firstSeenAt || Date.now(),
       lastSeenAt: Date.now()
     };
     state.devices[deviceId] = device;
+    if (signingKeyChanged) forgetDeviceProofs(deviceId);
     return device;
   }
 
@@ -415,7 +500,7 @@ export function createAccountService({
     }
   }
 
-  async function register({ email: rawEmail, password, deviceId: rawDeviceId, fingerprint, publicKey, deviceLabel, baseUrl } = {}) {
+  async function register({ email: rawEmail, password, deviceId: rawDeviceId, fingerprint, publicKey, signingPublicKey, deviceLabel, baseUrl } = {}) {
     const email = cleanAccountEmail(rawEmail);
     if (!email) throw accountError('invalid-email', 'Enter a valid email address.');
     const cleanPassword = validatePassword(password);
@@ -456,6 +541,7 @@ export function createAccountService({
       deviceId,
       fingerprint: cleanFingerprint(fingerprint),
       publicKey: cleanPublicKey(publicKey),
+      signingPublicKey: cleanSigningPublicKey(signingPublicKey),
       label: cleanLabel(deviceLabel)
     });
     if (!useSupabase) {
@@ -469,7 +555,7 @@ export function createAccountService({
     return { token, account: publicAccount(account), device: publicDevice(device) };
   }
 
-  async function login({ email: rawEmail, password, deviceId: rawDeviceId, fingerprint, publicKey, deviceLabel } = {}) {
+  async function login({ email: rawEmail, password, deviceId: rawDeviceId, fingerprint, publicKey, signingPublicKey, deviceLabel } = {}) {
     const email = cleanAccountEmail(rawEmail);
     const cleanPassword = String(password ?? '');
     const account = email ? findAccountByEmail(email) : null;
@@ -501,6 +587,7 @@ export function createAccountService({
           deviceId: cleanAccountDeviceId(rawDeviceId),
           fingerprint: cleanFingerprint(fingerprint),
           publicKey: cleanPublicKey(publicKey),
+          signingPublicKey: cleanSigningPublicKey(signingPublicKey),
           label: cleanLabel(deviceLabel)
         });
         const token = await issueSession(profile, device);
@@ -532,6 +619,7 @@ export function createAccountService({
       deviceId: cleanAccountDeviceId(rawDeviceId),
       fingerprint: cleanFingerprint(fingerprint),
       publicKey: cleanPublicKey(publicKey),
+      signingPublicKey: cleanSigningPublicKey(signingPublicKey),
       label: cleanLabel(deviceLabel)
     });
     if (deviceIdWasRevoked(device)) { /* upsert cleared it; re-login re-registers */ }
@@ -676,6 +764,7 @@ export function createAccountService({
     }
     const now = Date.now();
     device.revokedAt = now;
+    forgetDeviceProofs(deviceId);
     for (const session of Object.values(state.sessions)) {
       if (session.deviceId === deviceId && !session.revokedAt) session.revokedAt = now;
     }
@@ -703,10 +792,11 @@ export function createAccountService({
     return { keyEpoch: account.keyEpoch, fingerprints };
   }
 
-  async function registerGuestDeviceKey({ deviceId: rawDeviceId, fingerprint, publicKey, label } = {}) {
+  async function registerGuestDeviceKey({ deviceId: rawDeviceId, fingerprint, publicKey, signingPublicKey, label } = {}) {
     const deviceId = cleanAccountDeviceId(rawDeviceId);
     const fp = cleanFingerprint(fingerprint);
     const key = cleanPublicKey(publicKey);
+    const signingKey = cleanSigningPublicKey(signingPublicKey);
     if (!deviceId || !fp || !key) {
       throw accountError('invalid-device-key', 'A device id, fingerprint and public key are required.');
     }
@@ -717,6 +807,13 @@ export function createAccountService({
     const existingDevice = state.devices[deviceId];
     if (existingDevice && (existingDevice.accountId || existingDevice.revokedAt)) {
       throw accountError('device-key-conflict', 'This device is already registered. Sign in to update its key.');
+    }
+    // v15.26: once a signing key is enrolled it is the device's proof
+    // identity — the unauthenticated guest path may ADD one (upgrade)
+    // or repeat the same one, but never swap in a different one. That
+    // rotation belongs to a real sign-in on the same account.
+    if (existingDevice?.signingPublicKey && signingKey && existingDevice.signingPublicKey !== signingKey) {
+      throw accountError('device-key-conflict', 'This device signing key is already registered to another device identity.');
     }
     // v15.24 review: the fingerprint is the lookup key for guest keys and
     // getDeviceKey() prefers guestKeys — registering a victim's fingerprint
@@ -733,14 +830,156 @@ export function createAccountService({
       deviceId,
       fingerprint: fp,
       publicKey: key,
+      signingPublicKey: signingKey || existingDevice?.signingPublicKey || '',
       label: cleanLabel(label) || 'Hush device',
       updatedAt: Date.now()
     };
     state.guestKeys[fp] = recordEntry;
-    const device = upsertDevice({ deviceId, fingerprint: fp, publicKey: key, label: recordEntry.label });
+    const device = upsertDevice({
+      deviceId, fingerprint: fp, publicKey: key, signingPublicKey: signingKey, label: recordEntry.label
+    });
     await store.save();
     record('devicekey.registered', { guest: true });
     return publicDevice(device);
+  }
+
+  /**
+   * Authenticated device-key registration (v15.26): a valid account
+   * session may link/refresh THIS account's device keys — including
+   * enrolling a signing key after the fact — without a fresh password
+   * sign-in. Cross-account device ids and replacing a guest-enrolled
+   * signing key from a different account are conflicts, never silent
+   * takeovers.
+   */
+  async function registerAccountDeviceKey({
+    accountId, deviceId: rawDeviceId, fingerprint, publicKey, signingPublicKey, label
+  } = {}) {
+    const deviceId = cleanAccountDeviceId(rawDeviceId);
+    const fp = cleanFingerprint(fingerprint);
+    const key = cleanPublicKey(publicKey);
+    const signingKey = cleanSigningPublicKey(signingPublicKey);
+    if (!accountId || !deviceId || !fp || !key) {
+      throw accountError('invalid-device-key', 'A device id, fingerprint and public key are required.');
+    }
+    const existing = state.devices[deviceId];
+    if (existing?.accountId && existing.accountId !== accountId) {
+      throw accountError('device-key-conflict', 'This device is already registered to another account.');
+    }
+    if (existing?.signingPublicKey && signingKey && existing.signingPublicKey !== signingKey
+      && existing.accountId !== accountId) {
+      throw accountError('device-key-conflict', 'This device signing key is already registered to another device identity.');
+    }
+    const device = upsertDevice({
+      accountId,
+      deviceId,
+      fingerprint: fp,
+      publicKey: key,
+      signingPublicKey: signingKey,
+      label: cleanLabel(label)
+    });
+    await store.save();
+    record('devicekey.registered', { guest: false });
+    return publicDevice(device);
+  }
+
+  /* -------- Signed device proofs (v15.26) --------
+   * A device with an enrolled signing key proves possession of the
+   * matching private key here instead of merely presenting its (often
+   * public) deviceId. Flow: challenge (single-use nonce) → the client
+   * signs deviceProofMessage() with its non-exportable ECDSA key →
+   * verify returns a short-lived proof token bound to that deviceId,
+   * which sensitive deviceId-keyed routes can require via
+   * validateDeviceProof(). Challenges are consumed on ANY verify
+   * attempt, right or wrong, so a nonce gets exactly one guess. */
+
+  async function createDeviceProofChallenge({ deviceId: rawDeviceId, purpose: rawPurpose } = {}) {
+    const deviceId = cleanAccountDeviceId(rawDeviceId);
+    if (!deviceId) throw accountError('invalid-device-id', 'A valid device id is required.');
+    const device = state.devices[deviceId];
+    if (!device) throw accountError('device-not-found', 'That device is not registered.');
+    if (device.revokedAt) throw accountError('device-revoked', 'That device has been revoked.');
+    if (!cleanSigningPublicKey(device.signingPublicKey)) {
+      throw accountError('device-signing-key-required', 'That device has no signing key enrolled.');
+    }
+    const purpose = cleanProofPurpose(rawPurpose);
+    pruneDeviceProofState();
+    const nonce = randomBytes(32).toString('base64url');
+    const expiresAt = Date.now() + DEVICE_PROOF_CHALLENGE_TTL_MS;
+    proofChallenges.set(tokenHash(nonce), { deviceId, purpose, expiresAt });
+    record('deviceproof.challenge', {});
+    return {
+      deviceId,
+      nonce,
+      purpose,
+      message: deviceProofMessage({ deviceId, purpose, nonce }),
+      expiresAt,
+      algorithm: 'ES256'
+    };
+  }
+
+  async function verifyDeviceProof({ deviceId: rawDeviceId, nonce, signature } = {}) {
+    const deviceId = cleanAccountDeviceId(rawDeviceId);
+    const rawNonce = String(nonce ?? '').trim();
+    let challenge = null;
+    if (deviceId && rawNonce && rawNonce.length <= 512) {
+      const hash = tokenHash(rawNonce);
+      challenge = proofChallenges.get(hash) || null;
+      proofChallenges.delete(hash); // single-use: consumed even on failure
+    }
+    const fail = () => {
+      record('deviceproof.verify', { code: 'invalid' });
+      throw accountError('invalid-device-proof', 'That device proof is invalid or has expired.');
+    };
+    if (!deviceId || !challenge || challenge.deviceId !== deviceId || challenge.expiresAt <= Date.now()) fail();
+    const device = state.devices[deviceId];
+    if (!device || device.revokedAt) fail();
+    const signingKey = cleanSigningPublicKey(device.signingPublicKey);
+    if (!signingKey) fail();
+    let signatureBytes;
+    try {
+      signatureBytes = Buffer.from(String(signature ?? '').trim(), 'base64url');
+    } catch {
+      fail();
+    }
+    if (signatureBytes.length !== 64) fail();
+    let valid = false;
+    try {
+      const message = deviceProofMessage({
+        deviceId: challenge.deviceId, purpose: challenge.purpose, nonce: rawNonce
+      });
+      valid = cryptoVerify(
+        'sha256',
+        Buffer.from(message, 'utf8'),
+        { key: signingPublicKeyObject(signingKey), dsaEncoding: 'ieee-p1363' },
+        signatureBytes
+      );
+    } catch {
+      valid = false;
+    }
+    if (!valid) fail();
+    pruneDeviceProofState();
+    const proofToken = randomBytes(32).toString('base64url');
+    const expiresAt = Date.now() + DEVICE_PROOF_TOKEN_TTL_MS;
+    deviceProofTokens.set(tokenHash(proofToken), { deviceId, expiresAt });
+    record('deviceproof.verify', { code: 'ok' });
+    return { deviceId, proofToken, expiresAt, algorithm: 'ES256' };
+  }
+
+  function validateDeviceProof(token, { deviceId } = {}) {
+    const raw = String(token ?? '').trim();
+    const wanted = cleanAccountDeviceId(deviceId);
+    if (!raw || !wanted || raw.length > 512) return false;
+    pruneDeviceProofState();
+    const recordEntry = deviceProofTokens.get(tokenHash(raw));
+    if (!recordEntry || recordEntry.deviceId !== wanted) return false;
+    const device = state.devices[wanted];
+    return Boolean(device && !device.revokedAt && cleanSigningPublicKey(device.signingPublicKey));
+  }
+
+  function deviceRequiresProof(rawDeviceId) {
+    const deviceId = cleanAccountDeviceId(rawDeviceId);
+    const device = deviceId ? state.devices[deviceId] : null;
+    return Boolean(device && !device.revokedAt && cleanSigningPublicKey(device.signingPublicKey));
   }
 
   async function getDeviceKey(rawFingerprint) {
@@ -924,6 +1163,7 @@ export function createAccountService({
     if (!device) throw accountError('device-not-found', 'Device not found.');
     const now = Date.now();
     device.revokedAt = now;
+    forgetDeviceProofs(deviceId);
     for (const session of Object.values(state.sessions)) {
       if (session.deviceId === deviceId && !session.revokedAt) session.revokedAt = now;
     }
@@ -952,6 +1192,11 @@ export function createAccountService({
     revokeDevice,
     rotateAccountKeys,
     registerGuestDeviceKey,
+    registerAccountDeviceKey,
+    createDeviceProofChallenge,
+    verifyDeviceProof,
+    validateDeviceProof,
+    deviceRequiresProof,
     getDeviceKey,
     adminListAccounts,
     adminSetAccountDisabled,
