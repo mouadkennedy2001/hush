@@ -868,6 +868,18 @@ export function createAdminRouter({
       const ban = await servers.ban(id, server.ownerDeviceId, deviceId, req.body?.name || '', minutes);
       if (!ban) return res.status(409).json({ error: 'ban-rejected' });
       record(req, 'admin.server.ban', `${id} ${servers.memberIdFor?.(deviceId) || ''}`.trim());
+      // v15.24 review: evict the banned device's live sockets from this
+      // server now (the room-close route already did this for rooms);
+      // otherwise the ban only bites on the next join attempt.
+      try {
+        const sockets = req.app?.locals?.io?.sockets?.sockets;
+        for (const socket of sockets?.values?.() || []) {
+          if (socket.data?.serverId === id && socket.data?.serverDeviceId === deviceId) {
+            socket.emit?.('server:error', { error: 'banned' });
+            socket.disconnect?.(true);
+          }
+        }
+      } catch { /* eviction is best-effort; joins stay blocked regardless */ }
       return res.json({ ok: true, ban: { deviceId: ban.deviceId, until: ban.until } });
     } catch (error) { return next(error); }
   });

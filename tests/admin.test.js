@@ -115,7 +115,7 @@ test('v15.15 admin page is hidden, noindex, and carries no key material', async 
 
 test('v15.15 service worker never caches /admin and shell cache rolled', async () => {
   const sw = await read('public/sw.js');
-  assert.match(sw, /hush-shell-v26/, 'shell cache bumped for v15.15 and rolled since');
+  assert.match(sw, /hush-shell-v27/, 'shell cache bumped for v15.15 and rolled since');
   assert.match(sw, /url\.pathname === '\/admin'/, '/admin excluded from cache');
 });
 
@@ -348,15 +348,15 @@ test('v15.15 HTTP: admin actions land in the audit log', async (t) => {
 
 /* ---------------- Version pins ---------------- */
 
-test('v15.15 version pins: 15.23.0 everywhere with admin 1.0.0 + responsive 1.3.0 on top', async () => {
+test('v15.15 version pins: 15.24.0 everywhere with admin 1.0.0 + responsive 1.3.0 on top', async () => {
   const pkg = await readJson('package.json');
-  assert.equal(pkg.version, '15.23.0');
+  assert.equal(pkg.version, '15.24.0');
   const constants = await read('src/constants.js');
-  assert.match(constants, /HUSH_VERSION = '15\.23\.0'/);
+  assert.match(constants, /HUSH_VERSION = '15\.24\.0'/);
   const changelog = await readJson('public/changelog.json');
-  assert.equal(changelog.version, '15.23.0');
-  assert.match(changelog.entries[0].titleEn, /^v15\.23\.0:/, 'v15.16.0 entry on top');
-  assert.match(changelog.entries[0].titleAr, /^v15\.23\.0:/, 'Arabic title matches');
+  assert.equal(changelog.version, '15.24.0');
+  assert.match(changelog.entries[0].titleEn, /^v15\.24\.0:/, 'v15.16.0 entry on top');
+  assert.match(changelog.entries[0].titleAr, /^v15\.24\.0:/, 'Arabic title matches');
   assert.equal(changelog.entries[0].pointsEn.length, changelog.entries[0].pointsAr.length);
   assert.ok(changelog.entries.some((e) => /^v15\.14\.1:/.test(e.titleEn)), 'v15.14.1 entry retained below');
   const libs = await readJson('public/libraries-changelog.json');
@@ -370,8 +370,8 @@ test('v15.15 version pins: 15.23.0 everywhere with admin 1.0.0 + responsive 1.3.
   assert.equal(libs.entries[5].pointsEn.length, libs.entries[5].pointsAr.length);
   assert.equal(libs.entries[6].pointsEn.length, libs.entries[6].pointsAr.length);
   const cargo = await read('desktop/src-tauri/Cargo.toml');
-  assert.match(cargo, /version = "15\.23\.0"/);
+  assert.match(cargo, /version = "15\.24\.0"/);
   const conf = await readJson('desktop/src-tauri/tauri.conf.json');
-  assert.equal(conf.version, '15.23.0');
+  assert.equal(conf.version, '15.24.0');
 });
 

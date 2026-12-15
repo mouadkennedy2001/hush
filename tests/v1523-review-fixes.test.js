@@ -389,7 +389,7 @@ test('v15.23 HTTP: /api/version has no node field; /api/health hides the audit f
   const url = `http://127.0.0.1:${address.port}`;
 
   const version = await (await fetch(`${url}/api/version`)).json();
-  assert.equal(version.version, '15.23.0');
+  assert.equal(version.version, '15.24.0');
   assert.equal('node' in version, false, 'no node fingerprint');
 
   const health = await (await fetch(`${url}/api/health`)).json();
@@ -399,7 +399,7 @@ test('v15.23 HTTP: /api/version has no node field; /api/health hides the audit f
   const changelogRes = await fetch(`${url}/api/changelog`);
   assert.equal(changelogRes.status, 200);
   const changelog = await changelogRes.json();
-  assert.equal(changelog.version, '15.23.0');
+  assert.equal(changelog.version, '15.24.0');
 });
 
 /* ---------------- client units ---------------- */
@@ -465,8 +465,10 @@ test('v15.23 wiring: e2ee peer cap re-checked after async ICE, gif generation to
   assert.equal((e2ee.match(/getIceServers\(\)[\s\S]{0,120}this\._evictIfFull\(\);/g) || []).length, 2, 'cap re-checked after ICE fetch in startOffer + handleOffer');
 
   const gif = await read('public/js/gif-panel.js');
-  assert.match(gif, /loadSeq/, 'gif loads carry a generation token');
-  assert.match(gif, /seq !== loadSeq/, 'stale gif responses dropped');
+  // v15.24: the per-container generation helper replaced the loader-local
+  // loadSeq counter so renderMine shares the same invalidation.
+  assert.match(gif, /nextContainerGeneration/, 'gif loads carry a generation token');
+  assert.match(gif, /isCurrentContainerGeneration\(results, seq\)/, 'stale gif responses dropped');
 
   const mobile = await read('public/js/mobile.js');
   assert.match(mobile, /wakeLockRequest/, 'wake lock acquisition is single-flight');
@@ -517,22 +519,22 @@ test('v15.23 css: no NUL bytes in room.css', async () => {
 
 /* ---------------- version pins ---------------- */
 
-test('v15.23 version pins: 15.23.0 everywhere, shell v26, libraries log untouched', async () => {
+test('v15.23 version pins: 15.24.0 everywhere, shell v26, libraries log untouched', async () => {
   const pkg = await readJson('package.json');
-  assert.equal(pkg.version, '15.23.0');
-  assert.match(await read('src/constants.js'), /HUSH_VERSION = '15\.23\.0'/);
+  assert.equal(pkg.version, '15.24.0');
+  assert.match(await read('src/constants.js'), /HUSH_VERSION = '15\.24\.0'/);
   const changelog = await readJson('public/changelog.json');
-  assert.equal(changelog.version, '15.23.0');
-  assert.match(changelog.entries[0].titleEn, /^v15\.23\.0:/, 'newest entry on top');
-  assert.match(changelog.entries[0].titleAr, /^v15\.23\.0:/, 'Arabic title matches');
+  assert.equal(changelog.version, '15.24.0');
+  assert.match(changelog.entries[0].titleEn, /^v15\.24\.0:/, 'newest entry on top');
+  assert.match(changelog.entries[0].titleAr, /^v15\.24\.0:/, 'Arabic title matches');
   assert.equal(changelog.entries[0].kind, 'feature');
   assert.equal(changelog.entries[0].pointsEn.length, changelog.entries[0].pointsAr.length);
   assert.ok(changelog.entries[0].pointsEn.length >= 3);
-  assert.match(changelog.entries[1].titleEn, /^v15\.22\.0:/, 'previous entry retained below');
+  assert.match(changelog.entries[1].titleEn, /^v15\.23\.0:/, 'previous entry retained below');
   const libs = await readJson('public/libraries-changelog.json');
   assert.equal(libs.version, 'libraries-3.22.0', 'no library changes this batch');
   assert.equal(libs.entries[0].library, 'designer');
-  assert.match(await read('desktop/src-tauri/Cargo.toml'), /version = "15\.23\.0"/);
-  assert.equal((await readJson('desktop/src-tauri/tauri.conf.json')).version, '15.23.0');
-  assert.match(await read('public/sw.js'), /hush-shell-v26/, 'SW shell bumped');
+  assert.match(await read('desktop/src-tauri/Cargo.toml'), /version = "15\.24\.0"/);
+  assert.equal((await readJson('desktop/src-tauri/tauri.conf.json')).version, '15.24.0');
+  assert.match(await read('public/sw.js'), /hush-shell-v27/, 'SW shell bumped');
 });

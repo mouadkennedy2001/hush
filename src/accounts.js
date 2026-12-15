@@ -309,16 +309,24 @@ export function createAccountService({
   function upsertDevice({ accountId, deviceId, fingerprint, publicKey, label }) {
     if (!deviceId) return null;
     const existing = state.devices[deviceId] || {};
+    // v15.24 review: deviceId is client-chosen on the register/login paths,
+    // so a caller must never rebind ANOTHER account's device record (or
+    // resurrect a revoked one, or replace its key) just by presenting the
+    // deviceId with their own credentials. When the stored account differs
+    // from the caller's, the stored binding, key and revocation win; only
+    // lastSeenAt moves. Same-account re-login keeps the old behavior
+    // (key rotation + un-revoke via a real sign-in).
+    const conflict = Boolean(existing.accountId && accountId && existing.accountId !== accountId);
     const device = {
       ...existing,
       deviceId,
-      accountId: accountId || existing.accountId || null,
-      fingerprint: fingerprint || existing.fingerprint || '',
+      accountId: conflict ? existing.accountId : (accountId || existing.accountId || null),
+      fingerprint: conflict ? (existing.fingerprint || '') : (fingerprint || existing.fingerprint || ''),
       // A re-registered key replaces the old one — that is the manual
-      // rotation path for a single device.
-      publicKey: publicKey || existing.publicKey || '',
-      label: label || existing.label || 'Hush device',
-      revokedAt: null,
+      // rotation path for a single device (same-account sign-in only).
+      publicKey: conflict ? (existing.publicKey || '') : (publicKey || existing.publicKey || ''),
+      label: conflict ? (existing.label || 'Hush device') : (label || existing.label || 'Hush device'),
+      revokedAt: conflict ? (existing.revokedAt || null) : null,
       firstSeenAt: existing.firstSeenAt || Date.now(),
       lastSeenAt: Date.now()
     };
@@ -709,6 +717,17 @@ export function createAccountService({
     const existingDevice = state.devices[deviceId];
     if (existingDevice && (existingDevice.accountId || existingDevice.revokedAt)) {
       throw accountError('device-key-conflict', 'This device is already registered. Sign in to update its key.');
+    }
+    // v15.24 review: the fingerprint is the lookup key for guest keys and
+    // getDeviceKey() prefers guestKeys — registering a victim's fingerprint
+    // under an attacker's deviceId silently hijacked their key slot.
+    const fpOwner = state.guestKeys[fp];
+    if (fpOwner && fpOwner.deviceId !== deviceId) {
+      throw accountError('device-key-conflict', 'This device key is already registered to another device.');
+    }
+    const fpDevice = Object.values(state.devices).find((entry) => entry.fingerprint === fp);
+    if (fpDevice && fpDevice.deviceId !== deviceId && (fpDevice.accountId || fpDevice.revokedAt)) {
+      throw accountError('device-key-conflict', 'This device key is already registered to another device.');
     }
     const recordEntry = {
       deviceId,

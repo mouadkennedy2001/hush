@@ -66,9 +66,16 @@ function applyPageMeta() {
   if (description) description.setAttribute('content', t('meta.landingDescription'));
 }
 
+// v15.24 review: poll guards — overlapping ticks on a hung connection used
+// to pile up unbounded in-flight fetches. One at a time + a hard timeout.
+let statsInFlight = false;
 async function refreshStats() {
+  if (statsInFlight) return;
+  statsInFlight = true;
   try {
-    const response = await fetch('/api/health', { cache: 'no-store' });
+    const signal = typeof AbortSignal !== 'undefined' && typeof AbortSignal.timeout === 'function'
+      ? AbortSignal.timeout(8000) : undefined;
+    const response = await fetch('/api/health', { cache: 'no-store', signal });
     if (!response.ok) return;
     const data = await response.json();
     const rooms = document.querySelector('[data-rooms-online]');
@@ -82,6 +89,8 @@ async function refreshStats() {
     }
   } catch {
     // Stats are decorative; ignore failures.
+  } finally {
+    statsInFlight = false;
   }
 }
 
@@ -186,11 +195,18 @@ function renderServers(servers, query = '') {
   }
 }
 
+let serversInFlight = false;
 async function refreshServers() {
+  if (serversInFlight) return;
+  serversInFlight = true;
   try {
-    renderServers(await fetchServers(), $('#server-search-input')?.value ?? '');
+    const signal = typeof AbortSignal !== 'undefined' && typeof AbortSignal.timeout === 'function'
+      ? AbortSignal.timeout(10000) : undefined;
+    renderServers(await fetchServers(signal), $('#server-search-input')?.value ?? '');
   } catch {
     if (serverEmpty) serverEmpty.textContent = t('server.empty');
+  } finally {
+    serversInFlight = false;
   }
 }
 

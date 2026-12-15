@@ -63,7 +63,7 @@ import { E2eeKeyExchange } from './e2ee-channel.js';
 import { initActivity, getOutgoingActivity, createPlayingChip, createPlayingLine, cleanClientActivity, activityVisibleIn } from './activity.js';
 import { openProfileCard } from './profile-card.js';
 import { initAccounts } from './accounts.js';
-import { MediaPlaybackController } from './media-play.js';
+import { MediaPlaybackController, safeMediaUrl } from './media-play.js';
 
 const $ = (selector, root = document) => root.querySelector(selector);
 const $$ = (selector, root = document) => [...root.querySelectorAll(selector)];
@@ -176,14 +176,27 @@ function deviceBadge(type, className = 'device-badge') {
 
 // Remembered room password — entering it once must survive a page refresh
 // on this device (per room). Stored raw client-side, verified server-side.
+// v15.24 review: sessionStorage instead of localStorage — a room password
+// should not outlive the browser session on a shared machine. A value left
+// by older versions in localStorage is migrated once and then removed.
 function roomPassKey() { return `hush:roompass:${state.code || 'room'}`; }
 function getStoredRoomPassword() {
-  try { return localStorage.getItem(roomPassKey()) || ''; } catch { return ''; }
+  try {
+    const current = sessionStorage.getItem(roomPassKey());
+    if (current) return current;
+    const legacy = localStorage.getItem(roomPassKey()) || '';
+    if (legacy) {
+      try { sessionStorage.setItem(roomPassKey(), legacy); } catch { /* ignore */ }
+      try { localStorage.removeItem(roomPassKey()); } catch { /* ignore */ }
+    }
+    return legacy;
+  } catch { return ''; }
 }
 function saveRoomPassword(password) {
   try {
-    if (password) localStorage.setItem(roomPassKey(), password);
-    else localStorage.removeItem(roomPassKey());
+    if (password) sessionStorage.setItem(roomPassKey(), password);
+    else sessionStorage.removeItem(roomPassKey());
+    try { localStorage.removeItem(roomPassKey()); } catch { /* ignore legacy slot */ }
   } catch { /* storage may be blocked; joining still works */ }
 }
 function forgetRoomPassword() { saveRoomPassword(''); }
@@ -2469,9 +2482,13 @@ function initials(name) {
 }
 
 function toneFor(id) {
+  // v15.24 review: tolerate missing ids like server.js (String() guard) —
+  // a relayed message without author fields used to throw here and abort
+  // the whole render loop.
+  const value = String(id ?? '');
   let hash = 0;
-  for (let index = 0; index < id.length; index += 1) {
-    hash = (hash * 31 + id.charCodeAt(index)) >>> 0;
+  for (let index = 0; index < value.length; index += 1) {
+    hash = (hash * 31 + value.charCodeAt(index)) >>> 0;
   }
   return (hash % 4) + 1;
 }
@@ -5541,10 +5558,16 @@ function renderSoundboardGrid() {
       const button = el('button', 'soundboard-sound is-custom');
       button.type = 'button';
       button.dataset.sound = sound.id;
-      if (sound.imageUrl) {
+      // v15.24 review: scheme-check custom-sound thumbnails like media
+      // sources (no javascript:/data:/http: from relayed state) and stop
+      // leaking the room URL as Referer to thumbnail hosts.
+      const thumbUrl = sound.imageUrl ? safeMediaUrl(sound.imageUrl) : '';
+      if (thumbUrl) {
         const img = document.createElement('img');
         img.className = 'soundboard-thumb';
-        img.src = sound.imageUrl;
+        img.src = thumbUrl;
+        img.referrerPolicy = 'no-referrer';
+        img.loading = 'lazy';
         img.alt = '';
         button.append(img);
       } else {

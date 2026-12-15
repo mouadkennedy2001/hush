@@ -169,22 +169,32 @@
     }
   }
 
+  // v15.24 review: boot, form submit and deep-link events can all call
+  // navigate() — overlapping runs probed the same list twice and raced
+  // location.assign. One run at a time.
+  var navigating = false;
   async function navigate() {
-    var candidates = candidateServers();
-    input.value = savedServer() || candidates[0] || OFFICIAL_SERVERS[0];
-    statusEl.textContent = STR.connecting;
-    form.hidden = true;
-    for (var i = 0; i < candidates.length; i += 1) {
-      if (i > 0) statusEl.textContent = STR.switching;
-      // Sequential failover: a healthy server short-circuits the list.
-      // eslint-disable-next-line no-await-in-loop
-      var reachable = await oneShot(probe(candidates[i]), 6000);
-      if (reachable) {
-        window.location.assign(targetUrl(candidates[i], pendingPath || '/'));
-        return;
+    if (navigating) return;
+    navigating = true;
+    try {
+      var candidates = candidateServers();
+      input.value = savedServer() || candidates[0] || OFFICIAL_SERVERS[0];
+      statusEl.textContent = STR.connecting;
+      form.hidden = true;
+      for (var i = 0; i < candidates.length; i += 1) {
+        if (i > 0) statusEl.textContent = STR.switching;
+        // Sequential failover: a healthy server short-circuits the list.
+        // eslint-disable-next-line no-await-in-loop
+        var reachable = await oneShot(probe(candidates[i]), 6000);
+        if (reachable) {
+          window.location.assign(targetUrl(candidates[i], pendingPath || '/'));
+          return;
+        }
       }
+      showSetupForm(candidates);
+    } finally {
+      navigating = false;
     }
-    showSetupForm(candidates);
   }
 
   form.addEventListener('submit', function (event) {
@@ -235,7 +245,9 @@
           if (info && info.version) {
             pendingUpdate = info;
             if (updateNowBtn) updateNowBtn.hidden = false;
-            setUpdateStatus(STR.updateFound.replace('%v', info.version) + ' (' + info.version + ')');
+            // v15.24: updateFound has no %v placeholder — the version is
+            // appended directly instead of a dead replace.
+            setUpdateStatus(STR.updateFound + ' (' + info.version + ')');
           } else {
             pendingUpdate = null;
             if (updateNowBtn) updateNowBtn.hidden = true;

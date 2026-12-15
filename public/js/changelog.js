@@ -110,19 +110,28 @@ function renderTabs(dialog) {
   }
 }
 
+// v15.24 review: the changelog is static per deploy — fetch once and reuse
+// (every keystroke/filter click used to refetch), and a generation token
+// stops a slow earlier render from overwriting a newer one.
+let entriesCache = null;
 async function loadEntries() {
+  if (entriesCache) return entriesCache;
   try {
     const res = await fetch('/api/changelog', { cache: 'no-store' });
     if (!res.ok) return [];
     const data = await res.json();
-    return Array.isArray(data.entries) ? data.entries : [];
+    entriesCache = Array.isArray(data.entries) ? data.entries : [];
+    return entriesCache;
   } catch { return []; }
 }
 
+let renderSeq = 0;
 async function renderEntries(dialog) {
+  const seq = ++renderSeq;
   const list = dialog.querySelector('.changelog-list');
   const count = dialog.querySelector('.changelog-count');
   const entries = await loadEntries();
+  if (seq !== renderSeq) return;
   const q = searchQuery.trim().toLowerCase();
   const langSuffix = getLanguage() === 'ar' ? 'Ar' : 'En';
   const filtered = entries.filter((entry) => {

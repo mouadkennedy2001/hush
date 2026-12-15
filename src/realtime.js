@@ -29,7 +29,7 @@ import {
 import { hashValue, cleanDeviceId, stripInvisible, spamScore, activeBans } from './security.js';
 import { isValidServerId, isValidChannelId, cleanProfilePicture } from './servers.js';
 import { cleanAttachmentCrypto, cleanE2eeEnvelope } from './e2ee.js';
-import { executeCommand, MAX_REMIND_MS, cleanPlayAttachment } from './commands.js';
+import { executeCommand, MAX_REMIND_MS, MIN_REMIND_MS, cleanPlayAttachment } from './commands.js';
 import { createSfuManager } from './sfu.js';
 import { cleanActivity, publicActivity } from './activity.js';
 import {
@@ -548,7 +548,11 @@ export function attachRealtime(io, {
    * disappeared before the deadline the timer simply does nothing.
    */
   function scheduleReminder({ roomCode = null, serverId = null, channelId = null, dueAt, text, by = '' }) {
-    const delay = Math.max(0, Math.min(MAX_REMIND_MS, Number(dueAt) - Date.now() || 0));
+    // v15.24 review: floor at MIN_REMIND_MS (defense in depth beside the
+    // parseDuration clamp) and cap live timers so /remind spam cannot grow
+    // the timer set without bound.
+    if (reminderTimers.size >= 1000) return null;
+    const delay = Math.max(MIN_REMIND_MS, Math.min(MAX_REMIND_MS, Number(dueAt) - Date.now() || 0));
     const timer = setTimeout(() => {
       reminderTimers.delete(timer);
       const line = `⏰ ${by ? `${by}, ` : ''}${String(text || '').slice(0, 300)}`;
@@ -1619,7 +1623,16 @@ export function attachRealtime(io, {
         io.to(channelFor(membership.room.code)).emit('peer:updated', publicParticipant(membership.participant));
       }
 
-      if (serverMembership) {
+      // v15.24 review: fresh membership before fan-out — a kicked/banned
+      // member's stale closure must not keep broadcasting activity. The
+      // server branch is best-effort presence, so a stale membership just
+      // skips it silently (the room branch above may still have applied).
+      const freshServer = serverMembership ? servers?.get(serverMembership.server.id) : null;
+      const serverFresh = Boolean(serverMembership && freshServer
+        && servers.isMember(freshServer, serverMembership.deviceId)
+        && !servers.isBanned(freshServer, serverMembership.deviceId));
+      if (serverFresh) {
+        serverMembership.server = freshServer;
         const { server, participant } = serverMembership;
         participant.activity = activity;
         // Keep every presence copy in sync: the server-wide online list and
@@ -1650,7 +1663,7 @@ export function attachRealtime(io, {
       if (!raw || typeof raw !== 'object') return null;
       const url = String(raw.url ?? '');
       const prefix = `/uploads/server-${serverId}/${channelId}/`;
-      if (!url.startsWith(prefix) || url.includes('..') || url.includes('\\')) return null;
+      if (!url.startsWith(prefix) || hasPathTraversal(url)) return null;
       const name = String(raw.name ?? 'File').replace(/[\u0000-\u001f\u007f]/g, '').trim().slice(0, 120) || 'File';
       const size = Number(raw.size);
       const e2ee = cleanAttachmentCrypto(raw.e2ee);
@@ -2422,6 +2435,9 @@ export function attachRealtime(io, {
         const fresh = servers.get(serverMembership.server.id);
         if (!fresh) return safeAck(ack, { ok: false, error: 'server-not-found' });
         serverMembership.server = fresh;
+        // v15.24 review: a removed member kept a stale closure and could
+        // still delete temp rooms they created before being kicked.
+        if (!servers.isMember(fresh, serverMembership.deviceId) || servers.isBanned(fresh, serverMembership.deviceId)) return safeAck(ack, { ok: false, error: 'not-member' });
         const roomId = String(payload.roomId || '');
         const serverId = fresh.id;
         const room = tempRooms.get(serverId)?.get(roomId);
@@ -2558,6 +2574,9 @@ export function attachRealtime(io, {
       if (!allowRateFor(socket, 'boardRate', SOUNDBOARD_MAX_PER_5S)) return safeAck(ack, { ok: false, error: 'rate-limited' });
       const fresh = servers.get(serverMembership.server.id);
       if (!fresh) return safeAck(ack, { ok: false, error: 'server-not-found' });
+      // v15.24 review: same stale-closure gap — a removed member could
+      // still delete sounds they had added (addedById path bypassed admin).
+      if (!servers.isMember(fresh, serverMembership.deviceId) || servers.isBanned(fresh, serverMembership.deviceId)) return safeAck(ack, { ok: false, error: 'not-member' });
       const target = fresh.customSounds?.find((s) => s.id === String(payload?.id ?? ''));
       if (!target) return safeAck(ack, { ok: false, error: 'invalid-sound' });
       const canManageBoard = servers.hasPermission(fresh, serverMembership.deviceId, 'manage_settings');

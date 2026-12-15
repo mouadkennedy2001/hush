@@ -95,18 +95,18 @@ test('v15.7 404 viewport matches the other pages', async () => {
 
 /* ---------------- Version ---------------- */
 
-test('v15.7 version is 15.23.0 in package, constants, changelog and desktop config', async () => {
+test('v15.7 version is 15.24.0 in package, constants, changelog and desktop config', async () => {
   const pkg = await readJson('package.json');
-  assert.equal(pkg.version, '15.23.0');
+  assert.equal(pkg.version, '15.24.0');
   const constants = await read('src/constants.js');
-  assert.match(constants, /HUSH_VERSION = '15\.23\.0'/);
+  assert.match(constants, /HUSH_VERSION = '15\.24\.0'/);
   const changelog = await readJson('public/changelog.json');
-  assert.equal(changelog.version, '15.23.0');
-  assert.match(changelog.entries[0].titleEn, /^v15\.23\.0:/, 'newest entry on top');
+  assert.equal(changelog.version, '15.24.0');
+  assert.match(changelog.entries[0].titleEn, /^v15\.24\.0:/, 'newest entry on top');
   assert.ok(changelog.entries.some((e) => /^v15\.14:/.test(e.titleEn)), 'v15.14 entry retained below');
   assert.ok(changelog.entries.some((e) => /^v15\.7:/.test(e.titleEn)), 'v15.7 entry retained below');
   const cargo = await read('desktop/src-tauri/Cargo.toml');
-  assert.match(cargo, /version = "15\.23\.0"/);
+  assert.match(cargo, /version = "15\.24\.0"/);
   const conf = await readJson('desktop/src-tauri/tauri.conf.json');
-  assert.equal(conf.version, '15.23.0');
+  assert.equal(conf.version, '15.24.0');
 });

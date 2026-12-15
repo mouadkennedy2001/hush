@@ -1,7 +1,7 @@
 export const MAX_MESSAGE_LENGTH = 2000;
 export const MAX_NAME_LENGTH = 32;
 // Product version shown by /version, /api/health and the changelog header.
-export const HUSH_VERSION = '15.23.0';
+export const HUSH_VERSION = '15.24.0';
 // Chat attachments: images/text/archives stay at 8 MB; videos get 100 MB.
 export const MAX_UPLOAD_BYTES = 8 * 1024 * 1024;
 export const MAX_VIDEO_UPLOAD_BYTES = 100 * 1024 * 1024;
@@ -164,4 +164,15 @@ export function isVideoUpload({ mime = '', name = '' } = {}) {
 /** Size limit for an attachment (videos 100 MB, everything else 8 MB). */
 export function maxUploadBytesForAttachment({ mime = '', name = '' } = {}) {
   return isVideoUpload({ mime, name }) ? MAX_VIDEO_UPLOAD_BYTES : MAX_UPLOAD_BYTES;
+}
+
+/** True when a URL path escapes its prefix once %-decoded (v15.23 review:
+ *  "/uploads/CODE/%2e%2e/board/x" must not slip past the ".." check).
+ *  Shared by rooms/servers/realtime validators (v15.24 review). */
+export function hasPathTraversal(url) {
+  const raw = String(url ?? '');
+  if (raw.includes('\\')) return true;
+  let decoded = raw;
+  try { decoded = decodeURIComponent(raw); } catch { return true; }
+  return decoded.includes('..') || decoded.includes('\\');
 }

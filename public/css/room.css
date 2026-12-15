@@ -3358,7 +3358,3 @@ html[dir="rtl"] .gate-code code {
   word-break: break-word;
   tab-size: 4;
 }
-
-/* Hush Guard badge */
-.msg.is-guard .msg__author::after, .message.is-guard .message__author::after { content: " ???\; }
-[data-guard=" true\] .name::before { content: \??? \; }

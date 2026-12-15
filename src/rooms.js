@@ -13,7 +13,9 @@ import {
   CUSTOM_EMOJI_SET,
   MAX_CUSTOM_SOUNDS_PER_ROOM,
   MAX_BOARD_AUDIO_BYTES,
-  MAX_BOARD_IMAGE_BYTES
+  MAX_BOARD_IMAGE_BYTES,
+  hasPathTraversal,
+  maxUploadBytesForAttachment
 } from './constants.js';
 import { DEFAULT_UPLOAD_TTL_MS, collectUploadRefs, sweepUploadDir } from './upload-cleanup.js';
 
@@ -103,15 +105,9 @@ function buffersEqual(a, b) {
   return timingSafeEqual(left, right);
 }
 
-/** True when a URL path escapes its prefix once %-decoded (v15.23 review:
- *  "/uploads/CODE/%2e%2e/board/x" must not slip past the ".." check). */
-export function hasPathTraversal(url) {
-  const raw = String(url ?? '');
-  if (raw.includes('\\')) return true;
-  let decoded = raw;
-  try { decoded = decodeURIComponent(raw); } catch { return true; }
-  return decoded.includes('..') || decoded.includes('\\');
-}
+// v15.24 review: hasPathTraversal now lives in constants.js (shared with
+// servers.js/realtime.js); re-exported here for existing importers.
+export { hasPathTraversal } from './constants.js';
 
 export function cleanMessageText(value) {
   const text = String(value ?? '')
@@ -159,7 +155,7 @@ export function normalizeCustomSound(raw, code) {
   };
 }
 
-function normalizeStoredMessage(raw, code) {
+export function normalizeStoredMessage(raw, code) {
   if (!raw || typeof raw !== 'object' || typeof raw.id !== 'string') return null;
   const e2ee = cleanE2eeEnvelope(raw.e2ee);
   const reactions = {};
@@ -177,13 +173,14 @@ function normalizeStoredMessage(raw, code) {
     const url = String(raw.attachment.url ?? '');
     const prefix = `/uploads/${code}/`;
     const size = Number(raw.attachment.size);
-    if (url.startsWith(prefix) && !hasPathTraversal(url) && Number.isFinite(size) && size >= 0 && size <= 8 * 1024 * 1024) {
-      attachment = {
-        url,
-        name: String(raw.attachment.name ?? 'File').replace(/[\u0000-\u001f\u007f]/g, '').slice(0, 120) || 'File',
-        size,
-        mime: String(raw.attachment.mime ?? 'application/octet-stream').slice(0, 100)
-      };
+    const attName = String(raw.attachment.name ?? 'File').replace(/[\u0000-\u001f\u007f]/g, '').slice(0, 120) || 'File';
+    const attMime = String(raw.attachment.mime ?? 'application/octet-stream').slice(0, 100);
+    // v15.24 review: stored attachments use the same per-type budget as a
+    // live send — the old flat 8 MB cap silently dropped stored videos
+    // (allowed up to 100 MB live) on reload.
+    if (url.startsWith(prefix) && !hasPathTraversal(url) && Number.isFinite(size) && size >= 0
+      && size <= maxUploadBytesForAttachment({ mime: attMime, name: attName })) {
+      attachment = { url, name: attName, size, mime: attMime };
     }
   } else if (raw.attachment && typeof raw.attachment.url === 'string' && !code) {
     attachment = raw.attachment;

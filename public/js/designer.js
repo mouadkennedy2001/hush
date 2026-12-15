@@ -558,6 +558,70 @@ els.exportBtn?.addEventListener('click', () => {
   setStatus(t('designer.exported'));
 });
 els.importBtn?.addEventListener('click', () => els.importFile?.click());
+
+// v15.24 review: an imported design file is untrusted input — its fields
+// flow straight into style sinks (backgrounds, outlines, class names) in
+// renderPreview. Validate every field against the designer's own
+// vocabularies before use: hex colors only (no url()/expression), known
+// enum values, bounded numbers and id lists. Anything off-spec falls back
+// to the default instead of reaching the DOM CSSOM.
+const DESIGNER_TYPES = new Set(['avatar-frame', 'banner', 'name-color', 'theme', 'emoji-pack', 'sound-pack']);
+const DESIGNER_ANIMATIONS = new Set(['none', 'pulse', 'shine', 'spin', 'float', 'bounce', 'glow', 'wiggle']);
+const DESIGNER_PATTERNS = new Set(['none', 'dots', 'stripes', 'grid', 'sparkle', 'waves', 'bubbles', 'confetti']);
+const DESIGNER_BORDERS = new Set(['none', 'solid', 'double', 'dashed', 'dotted', 'ridge', 'groove']);
+const DESIGNER_FONTS = new Set(['inherit', 'bold', 'rounded', 'mono', 'serif', 'handwritten']);
+function cleanHexColor(value, fallback) {
+  return /^#[0-9a-f]{6}$/i.test(String(value ?? '')) ? String(value) : fallback;
+}
+function cleanEnumValue(value, allowed, fallback) {
+  return allowed.has(value) ? value : fallback;
+}
+function cleanIdList(value, maxItems, fallback) {
+  if (!Array.isArray(value)) return [...fallback];
+  return value
+    .filter((entry) => typeof entry === 'string' && /^[a-z0-9][a-z0-9-]{0,31}$/i.test(entry))
+    .slice(0, maxItems);
+}
+function cleanDesignerText(value, maxLength) {
+  return String(value ?? '').replace(/[\u0000-\u001f\u007f\u200b-\u200f\u202a-\u202e]/g, ' ').trim().slice(0, maxLength);
+}
+function sanitizeImportedState(raw) {
+  const base = defaultState();
+  if (!raw || typeof raw !== 'object') return base;
+  const angle = Number(raw.gradAngle);
+  const priceCoins = Math.trunc(Number(raw.priceCoins));
+  return {
+    ...base,
+    type: cleanEnumValue(raw.type, DESIGNER_TYPES, base.type),
+    color: cleanHexColor(raw.color, base.color),
+    accent: cleanHexColor(raw.accent, base.accent),
+    glow: raw.glow === true,
+    grad1: cleanHexColor(raw.grad1, base.grad1),
+    grad2: cleanHexColor(raw.grad2, base.grad2),
+    grad3: cleanHexColor(raw.grad3, base.grad3),
+    gradAngle: Number.isFinite(angle) ? Math.min(360, Math.max(0, angle)) : base.gradAngle,
+    nameColor: cleanHexColor(raw.nameColor, base.nameColor),
+    nameColor2: cleanHexColor(raw.nameColor2, base.nameColor2),
+    nameColor3: cleanHexColor(raw.nameColor3, base.nameColor3),
+    nameSecondary: cleanHexColor(raw.nameSecondary, base.nameSecondary),
+    themeAccent: cleanHexColor(raw.themeAccent, base.themeAccent),
+    themeWash: cleanHexColor(raw.themeWash, base.themeWash),
+    animation: cleanEnumValue(raw.animation, DESIGNER_ANIMATIONS, base.animation),
+    pattern: cleanEnumValue(raw.pattern, DESIGNER_PATTERNS, base.pattern),
+    border: cleanEnumValue(raw.border, DESIGNER_BORDERS, base.border),
+    font: cleanEnumValue(raw.font, DESIGNER_FONTS, base.font),
+    emojiIds: cleanIdList(raw.emojiIds, 24, base.emojiIds),
+    soundIds: cleanIdList(raw.soundIds, 12, base.soundIds),
+    priceMode: raw.priceMode === 'coins' ? 'coins' : 'free',
+    priceCoins: Number.isFinite(priceCoins) ? Math.min(100000, Math.max(0, priceCoins)) : base.priceCoins,
+    id: slugify(raw.id),
+    nameEn: cleanDesignerText(raw.nameEn, 60),
+    nameAr: cleanDesignerText(raw.nameAr, 60),
+    descEn: cleanDesignerText(raw.descEn, 300),
+    descAr: cleanDesignerText(raw.descAr, 300)
+  };
+}
+
 els.importFile?.addEventListener('change', async () => {
   const file = els.importFile.files?.[0];
   if (!file) return;
@@ -567,7 +631,7 @@ els.importFile?.addEventListener('change', async () => {
       ? parsed.state
       : (parsed?.design?.state && typeof parsed.design.state === 'object' ? parsed.design.state : null);
     if (sourceState) {
-      state = { ...defaultState(), ...sourceState };
+      state = sanitizeImportedState(sourceState);
     } else {
       const design = parsed?.design && typeof parsed.design === 'object' ? parsed.design : parsed;
       if (!design || typeof design !== 'object' || !design.type) throw new Error('bad-import');

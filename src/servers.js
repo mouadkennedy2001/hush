@@ -1,7 +1,10 @@
 import { randomUUID, randomBytes, timingSafeEqual, createHash } from 'node:crypto';
 import { promises as fs } from 'node:fs';
 import path from 'node:path';
-import { CUSTOM_EMOJI_SET, MAX_CUSTOM_SOUNDS_PER_SERVER, MAX_BOARD_AUDIO_BYTES } from './constants.js';
+import {
+  CUSTOM_EMOJI_SET, MAX_CUSTOM_SOUNDS_PER_SERVER, MAX_BOARD_AUDIO_BYTES,
+  MAX_VIDEO_UPLOAD_BYTES, hasPathTraversal, maxUploadBytesForAttachment
+} from './constants.js';
 import { cleanAttachmentCrypto, cleanE2eeEnvelope } from './e2ee.js';
 import { DEFAULT_UPLOAD_TTL_MS, collectUploadRefs, sweepUploadDir } from './upload-cleanup.js';
 import { ownerBadgesFor } from './owner-identity.js';
@@ -70,20 +73,20 @@ export function cleanIconUrl(value, serverId = '') {
   if (!url) return '';
   // Only our own uploaded icon path is valid — never arbitrary URLs.
   const prefix = serverId ? `/uploads/server-${serverId}/icon` : '/uploads/server-';
-  if (!url.startsWith(prefix) || url.includes('..') || url.includes('\\')) return '';
+  if (!url.startsWith(prefix) || hasPathTraversal(url)) return '';
   return /\.(png|jpe?g|webp|gif|avif)$/i.test(url) ? url : '';
 }
 export function cleanImageUrl(value, prefix) {
   const url = String(value ?? '').trim();
   if (!url) return '';
-  if (!url.startsWith(prefix) || url.includes('..') || url.includes('\\')) return '';
+  if (!url.startsWith(prefix) || hasPathTraversal(url)) return '';
   return /\.(png|jpe?g|webp|gif|avif)$/i.test(url) ? url : '';
 }
 export function normalizeServerCustomSound(raw, serverId) {
   if (!raw || typeof raw !== 'object' || typeof raw.id !== 'string') return null;
   const url = String(raw.url ?? '');
   const prefix = `/uploads/server-${serverId}/board/`;
-  if (!url.startsWith(prefix) || url.includes('..') || url.includes('\\')) return null;
+  if (!url.startsWith(prefix) || hasPathTraversal(url)) return null;
   const size = Number(raw.size);
   if (!Number.isFinite(size) || size < 0 || size > MAX_BOARD_AUDIO_BYTES) return null;
   return {
@@ -290,6 +293,16 @@ export class ServerManager {
   #messageChains = new Map(); // per-channel write queue
   #messageLoads = new Map(); // single-flight load promises (C3) — one load per key at a time
   #channelTombstones = new Set(); // deleted keys: pending writes must not resurrect dirs (H5)
+
+  /** Record a deleted channel key. Bounded (v15.24 review): pending writes
+   *  drain in seconds, so the oldest tombstones can be pruned once the set
+   *  passes the cap instead of growing for the life of the process. */
+  #tombstone(key) {
+    const set = this.#channelTombstones;
+    if (!set) return;
+    set.add(key);
+    while (set.size > 5000) set.delete(set.values().next().value);
+  }
 
   constructor({
     dataDir,
@@ -956,7 +969,7 @@ export class ServerManager {
     // A10/H5: drain any pending channel writes BEFORE removing dirs, and
     // install a tombstone so in-flight addMessage cannot resurrect them.
     const key = `${id}/${channelId}`;
-    this.#channelTombstones?.add(key);
+    this.#tombstone(key);
     const pending = this.#messageChains.get(key);
     if (pending) { try { await pending; } catch { /* ignore */ } }
     await this.#deleteChannelData(id, channelId);
@@ -969,7 +982,7 @@ export class ServerManager {
     this.#servers.delete(id);
     // A10/H5: drain pending writes for all channels first, then remove data.
     const keys = [...this.#messageChains.keys()].filter((k) => k.startsWith(`${id}/`));
-    for (const k of keys) this.#channelTombstones?.add(k);
+    for (const k of keys) this.#tombstone(k);
     for (const k of keys) { const p = this.#messageChains.get(k); if (p) { try { await p; } catch { /* ignore */ } } }
     // Drop cached channel history so it never leaks across a re-created id.
     for (const key of [...this.#messages.keys()]) {
@@ -1168,10 +1181,15 @@ export class ServerManager {
     if (!att || typeof att !== 'object') return null;
     const url = String(att.url ?? '');
     const prefix = `/uploads/server-${serverId}/${channelId}/`;
-    if (!url.startsWith(prefix) || url.includes('..') || url.includes('\\')) return null;
+    if (!url.startsWith(prefix) || hasPathTraversal(url)) return null;
     const size = Number(att.size);
-    if (!Number.isFinite(size) || size < 0 || size > 8 * 1024 * 1024) return null;
     const e2ee = cleanAttachmentCrypto(att.e2ee);
+    // v15.24 review: mirror the live-send budget (video 100 MB, encrypted
+    // ciphertext +1 KB) — the flat 8 MB cap dropped stored videos on reload.
+    const attName = String(att.name ?? 'File').replace(/[\u0000-\u001f\u007f]/g, '').slice(0, 120) || 'File';
+    const attMime = String(att.mime ?? 'application/octet-stream').slice(0, 100);
+    const limit = e2ee ? MAX_VIDEO_UPLOAD_BYTES + 1024 : maxUploadBytesForAttachment({ mime: attMime, name: attName });
+    if (!Number.isFinite(size) || size < 0 || size > limit) return null;
     return {
       url,
       name: String(att.name ?? 'File').replace(/[\u0000-\u001f\u007f]/g, '').slice(0, 120) || 'File',

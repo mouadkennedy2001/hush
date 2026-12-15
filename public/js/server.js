@@ -60,7 +60,7 @@ import { initAppUpdate } from './app-update.js';
 import { initActivity, getOutgoingActivity, createPlayingChip, createPlayingLine, cleanClientActivity, activityVisibleIn } from './activity.js';
 import { openProfileCard } from './profile-card.js';
 import { initAccounts } from './accounts.js';
-import { MediaPlaybackController } from './media-play.js';
+import { MediaPlaybackController, safeMediaUrl } from './media-play.js';
 
 const $ = (s, r = document) => r.querySelector(s);
 const $$ = (s, r = document) => [...r.querySelectorAll(s)];
@@ -3024,13 +3024,24 @@ function handleDraftInput() {
   autosize();
   const hasText = els.messageInput.value.trim().length > 0;
   if (!state.socket?.connected || !state.joined) return;
+  // v15.24 review: mirror room.js — emit typing:true ONCE per burst (this
+  // used to broadcast on every keystroke) and typing:false on stop.
   if (hasText) {
-    state.socket.emit('server:typing', { typing: true });
+    if (!state.typingActive) {
+      state.typingActive = true;
+      state.socket.emit('server:typing', { typing: true });
+    }
     clearTimeout(state.typingTimer);
     state.typingTimer = setTimeout(stopTyping, 2600);
   } else stopTyping();
 }
-function stopTyping() { clearTimeout(state.typingTimer); state.socket?.emit('server:typing', { typing: false }); }
+function stopTyping() {
+  clearTimeout(state.typingTimer);
+  state.typingTimer = null;
+  if (!state.typingActive) return;
+  state.typingActive = false;
+  state.socket?.emit('server:typing', { typing: false });
+}
 function autosize() {
   els.messageInput.style.height = 'auto';
   els.messageInput.style.height = `${Math.min(els.messageInput.scrollHeight, 120)}px`;
@@ -3889,10 +3900,16 @@ function renderSoundboardGrid() {
       const button = el('button', 'soundboard-sound is-custom');
       button.type = 'button';
       button.title = sound.name || '';
-      if (sound.imageUrl) {
+      // v15.24 review: scheme-check custom-sound thumbnails like media
+      // sources (no javascript:/data:/http: from relayed state) and stop
+      // leaking the server URL as Referer to thumbnail hosts.
+      const thumbUrl = sound.imageUrl ? safeMediaUrl(sound.imageUrl) : '';
+      if (thumbUrl) {
         const img = document.createElement('img');
         img.className = 'soundboard-thumb';
-        img.src = sound.imageUrl;
+        img.src = thumbUrl;
+        img.referrerPolicy = 'no-referrer';
+        img.loading = 'lazy';
         img.alt = '';
         button.append(img);
       } else {

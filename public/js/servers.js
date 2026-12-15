@@ -19,9 +19,12 @@ export function getDeviceId() {
   }
 }
 
-export async function fetchServers() {
+export async function fetchServers(signal) {
   const deviceId = getDeviceId();
-  const res = await fetch(`/api/servers?deviceId=${encodeURIComponent(deviceId)}`, { cache: 'no-store' });
+  const res = await fetch(`/api/servers?deviceId=${encodeURIComponent(deviceId)}`, {
+    cache: 'no-store',
+    ...(signal ? { signal } : {})
+  });
   if (!res.ok) return [];
   const data = await res.json().catch(() => ({}));
   return Array.isArray(data.servers) ? data.servers : [];

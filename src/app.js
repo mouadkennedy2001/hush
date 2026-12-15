@@ -821,8 +821,11 @@ export async function createHushServer({
   const feedbackCreateLimit = rateLimiter({ windowMs: 10 * 60_000, max: 12 });
   const feedbackVoteLimit = rateLimiter({ windowMs: 60_000, max: 90 });
   const feedbackAdminLimit = rateLimiter({ windowMs: 60_000, max: 30 });
+  // v15.24 review: the public list was the only feedback route without a
+  // limiter; it rebuilds projections on every call.
+  const feedbackReadLimit = rateLimiter({ windowMs: 60_000, max: 180 });
 
-  app.get('/api/feedback', (req, res) => {
+  app.get('/api/feedback', feedbackReadLimit, (req, res) => {
     res.setHeader('Cache-Control', 'no-store');
     res.json({
       ok: true,
@@ -859,7 +862,17 @@ export async function createHushServer({
     try {
       const body = feedbackBody(req);
       const token = req.get('X-Feedback-Token') || body.token || '';
-      const result = await feedback.admin({ ...body, token });
+      // v15.24 review: build a FRESH object — spreading the client body
+      // forwarded a client-supplied `trusted: true`, which made
+      // FeedbackStore.admin() skip the token check entirely (full admin
+      // bypass). Only allowlisted fields cross this boundary.
+      const result = await feedback.admin({
+        token,
+        action: String(body.action || ''),
+        id: String(body.id || ''),
+        textEn: typeof body.textEn === 'string' ? body.textEn : '',
+        textAr: typeof body.textAr === 'string' ? body.textAr : ''
+      });
       if (result.error) return res.status(result.status || 400).json({ error: result.error });
       res.json({ ok: true, ...result });
     } catch (error) { next(error); }
@@ -1712,6 +1725,12 @@ export async function createHushServer({
       if (guardFailure) { await cleanup(); return res.status(guardFailure.status).json({ error: guardFailure.error }); }
       try {
         await persistServerUpload(serverId, `${channelId}/${req.file.filename}`, req.file);
+        // v15.24 review: invalidate quota cache so back-to-back uploads
+        // cannot overshoot the budget inside the 5s cache window.
+        const quotaRoot = path.join(uploadsDir, `server-${serverId}`);
+        for (const key of [...quotaCache.keys()]) {
+          if (key === quotaRoot || key.startsWith(quotaRoot + path.sep)) quotaCache.delete(key);
+        }
       } catch (error) {
         await cleanup();
         return next(error);

@@ -587,7 +587,10 @@ function parseDuration(value) {
   const amount = Number(match[1]);
   const unit = match[2].toLowerCase();
   const multiplier = unit === 's' ? 1000 : unit === 'm' ? 60_000 : unit === 'h' ? 3_600_000 : 86_400_000;
-  return Math.min(MAX_REMIND_MS, Math.max(0, amount * multiplier));
+  // v15.24 review: enforce MIN_REMIND_MS — `/remind 0s` (or 1s) fired
+  // instantly, and MIN_REMIND_MS was defined but never applied.
+  const ms = amount * multiplier;
+  return Math.min(MAX_REMIND_MS, Math.max(ms > 0 ? MIN_REMIND_MS : 0, ms));
 }
 
 function result(name, text, extra = {}) {

@@ -211,11 +211,17 @@ export class MediaPlaybackController {
 
   _showYouTube(state) {
     if (!this.bodyEl) return;
-    const id = state.youtubeId || parseYouTubeId(state.url);
+    // v15.24 review: a relayed state must not smuggle an arbitrary
+    // youtubeId — validate the id shape (same rule parseYouTubeId uses)
+    // and sandbox the embed to the minimum YouTube playback needs.
+    const candidate = /^[\w-]{6,20}$/.test(String(state.youtubeId || '')) ? state.youtubeId : parseYouTubeId(state.url);
+    if (!candidate) return;
+    const id = candidate;
     const iframe = document.createElement('iframe');
     iframe.className = 'media-stage-frame';
     iframe.title = state.name || 'YouTube';
     iframe.allow = 'accelerometer; autoplay; encrypted-media; picture-in-picture; fullscreen';
+    iframe.sandbox = 'allow-scripts allow-same-origin allow-presentation allow-popups';
     iframe.allowFullscreen = true;
     iframe.referrerPolicy = 'strict-origin-when-cross-origin';
     const start = Math.floor(offsetSeconds(state));

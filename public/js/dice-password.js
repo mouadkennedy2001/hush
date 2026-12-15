@@ -34,16 +34,17 @@ const DICE_WORDS = [
 const ROLL_MS = 560;
 
 /** Uniform int in [0, max) from a CSPRNG (v15.23 review: room passwords
- *  must not come from Math.random). Rejection sampling avoids modulo bias. */
+ *  must not come from Math.random). Rejection sampling avoids modulo bias.
+ *  v15.24 review: fail CLOSED when no CSPRNG exists — the old Math.random
+ *  fallback silently produced predictable room passwords on weird runtimes. */
 function randomIntBelow(max) {
+  if (typeof crypto === 'undefined' || typeof crypto.getRandomValues !== 'function') {
+    throw new Error('secure-random-unavailable');
+  }
   const limit = Math.floor(0xffffffff / max) * max;
   const buf = new Uint32Array(1);
   for (;;) {
-    if (typeof crypto !== 'undefined' && typeof crypto.getRandomValues === 'function') {
-      crypto.getRandomValues(buf);
-    } else {
-      buf[0] = Math.floor(Math.random() * 0xffffffff);
-    }
+    crypto.getRandomValues(buf);
     if (buf[0] < limit) return buf[0] % max;
   }
 }
@@ -66,12 +67,18 @@ function pickDistinctWords(count) {
 
 /**
  * Generate a strong, human-friendly room password.
- * @returns {string} e.g. "amber-comet-42-lotus"
+ * @returns {string} e.g. "amber-comet-42-lotus" ('' when no CSPRNG exists —
+ * the caller must treat that as "generation unavailable", never fall back
+ * to a predictable password).
  */
 export function generateRoomPassword() {
-  const words = pickDistinctWords(3);
-  const digits = String(randomIntBelow(90) + 10);
-  return [...words.slice(0, 2), digits, words[2]].join('-');
+  try {
+    const words = pickDistinctWords(3);
+    const digits = String(randomIntBelow(90) + 10);
+    return [...words.slice(0, 2), digits, words[2]].join('-');
+  } catch {
+    return '';
+  }
 }
 
 export function isValidRoomPassword(password, { min = 4, max = 128 } = {}) {
@@ -99,12 +106,18 @@ export function animateDiceRoll(button, input) {
     const elapsed = performance.now() - start;
     if (elapsed >= ROLL_MS) {
       button.classList.remove('is-rolling');
-      input.value = generateRoomPassword();
-      input.dispatchEvent(new Event('input', { bubbles: true }));
+      // v15.24: '' means no CSPRNG — leave the field untouched rather than
+      // planting an empty/predictable value.
+      const final = generateRoomPassword();
+      if (final) {
+        input.value = final;
+        input.dispatchEvent(new Event('input', { bubbles: true }));
+      }
       return;
     }
     // Shuffle random candidates while the dice spins.
-    input.value = generateRoomPassword();
+    const candidate = generateRoomPassword();
+    if (candidate) input.value = candidate;
     requestAnimationFrame(tick);
   };
   requestAnimationFrame(tick);

@@ -93,6 +93,10 @@ export class LocalAccountStore {
     this.log = log;
     this.state = state || emptyAccountState();
     this.backend = 'local';
+    // v15.24 review: serialized save chain. Two overlapping saves could
+    // rename out of order, letting a stale snapshot overwrite a newer one
+    // (resurrecting deleted sessions/tokens on disk).
+    this._saveChain = Promise.resolve();
   }
 
   async init() {
@@ -114,7 +118,13 @@ export class LocalAccountStore {
     return this;
   }
 
-  async save() {
+  save() {
+    const run = this._saveChain.then(() => this._saveOnce());
+    this._saveChain = run.catch(() => {});
+    return run;
+  }
+
+  async _saveOnce() {
     if (!this.file) return;
     try {
       await fs.mkdir(path.dirname(this.file), { recursive: true });
@@ -141,6 +151,9 @@ export class SupabaseAccountStore {
     // in-memory state since (v15.23 review: upsert-only sync resurrected
     // deleted sessions/devices after every restart).
     this._knownKeys = null;
+    // v15.24 review: serialized saves — overlapping snapshots could
+    // re-upsert a row after _syncDeletions removed it.
+    this._saveChain = Promise.resolve();
   }
 
   async init() {
@@ -307,7 +320,13 @@ export class SupabaseAccountStore {
     return { profiles, sessions, devices, tokens };
   }
 
-  async save() {
+  save() {
+    const run = this._saveChain.then(() => this._saveOnce());
+    this._saveChain = run.catch(() => {});
+    return run;
+  }
+
+  async _saveOnce() {
     // Upsert the full snapshot, then delete rows that disappeared from
     // the in-memory state since init() (v15.23 review: upsert-only sync
     // resurrected deleted sessions/devices on every restart). Revocation
@@ -386,7 +405,13 @@ export function createAccountStore({ dataDir, env = process.env, client, log = c
   const shared = state || emptyAccountState();
   const url = String(env?.SUPABASE_URL || '').trim();
   const secretKey = String(env?.SUPABASE_SECRET_KEY || '').trim();
-  const local = () => new LocalAccountStore({ dataDir, log, state: shared });
+  // v15.24 review: ONE local instance — a fresh store per call dropped the
+  // save chain, so overlapping saves raced exactly like the unchained code.
+  let localInstance = null;
+  const local = () => {
+    if (!localInstance) localInstance = new LocalAccountStore({ dataDir, log, state: shared });
+    return localInstance;
+  };
 
   if (!client && (!url || !secretKey)) {
     return {

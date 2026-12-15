@@ -121,18 +121,26 @@ function renderTabs(dialog) {
   }
 }
 
+// v15.24 review: fetch once and reuse (static per deploy), plus a
+// generation token so a slow earlier render cannot overwrite a newer one.
+let entriesCache = null;
 async function loadEntries() {
+  if (entriesCache) return entriesCache;
   try {
     const res = await fetch('/api/libraries-changelog', { cache: 'no-store' });
     if (!res.ok) return [];
     const data = await res.json();
-    return Array.isArray(data.entries) ? data.entries : [];
+    entriesCache = Array.isArray(data.entries) ? data.entries : [];
+    return entriesCache;
   } catch { return []; }
 }
 
+let renderSeq = 0;
 async function renderEntries(dialog) {
+  const seq = ++renderSeq;
   const list = dialog.querySelector('.changelog-list');
   const entries = await loadEntries();
+  if (seq !== renderSeq) return;
   const q = searchQuery.trim().toLowerCase();
   const filtered = entries.filter((e) => {
     if (activeFilter !== 'all' && e.library !== activeFilter) return false;

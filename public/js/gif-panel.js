@@ -29,6 +29,20 @@ function el(tag, cls, text) {
 
 function pickText(t, key) { try { return t(key); } catch { return key; } }
 
+// v15.24 review: per-container render generations shared by the GIF loader
+// and renderMine() — starting either one invalidates the other's in-flight
+// render, so a slow "mine" list can never append over fresh search results
+// (and vice versa) when the user switches tabs quickly.
+const containerGenerations = new WeakMap();
+function nextContainerGeneration(container) {
+  const next = (containerGenerations.get(container) || 0) + 1;
+  containerGenerations.set(container, next);
+  return next;
+}
+function isCurrentContainerGeneration(container, generation) {
+  return containerGenerations.get(container) === generation;
+}
+
 export function buildGifPanel(grid, { query = '', t, toast, onInsert, onSendCustomSticker, onOpenStickerCreator } = {}) {
   grid.replaceChildren();
   // v12.1: the panel must NOT be a grid item of the 6-column emoji grid
@@ -69,18 +83,18 @@ export function buildGifPanel(grid, { query = '', t, toast, onInsert, onSendCust
   panel.append(results);
 
   let controller = null;
-  let loadSeq = 0;
   async function load(loader) {
     // v15.23 review: generation token — a slow earlier response must not
     // overwrite a newer load's results (abort alone races when a fetch
-    // already resolved).
-    const seq = ++loadSeq;
+    // already resolved). v15.24: the token is per-container so renderMine
+    // participates in the same invalidation.
+    const seq = nextContainerGeneration(results);
     controller?.abort();
     controller = typeof AbortController !== 'undefined' ? new AbortController() : null;
     results.replaceChildren(el('p', 'emoji-empty', pickText(t, 'gif.loading')));
     try {
       const data = await loader(controller?.signal);
-      if (seq !== loadSeq) return;
+      if (!isCurrentContainerGeneration(results, seq)) return;
       results.replaceChildren();
       const gifs = Array.isArray(data?.gifs) ? data.gifs : (data?.gif ? [data.gif] : []);
       if (!gifs.length) { results.append(el('p', 'emoji-empty', pickText(t, 'gif.empty'))); return; }
@@ -95,7 +109,7 @@ export function buildGifPanel(grid, { query = '', t, toast, onInsert, onSendCust
         results.append(button);
       }
     } catch (error) {
-      if (seq !== loadSeq || error?.name === 'AbortError') return;
+      if (!isCurrentContainerGeneration(results, seq) || error?.name === 'AbortError') return;
       results.replaceChildren(el('p', 'emoji-empty', pickText(t, 'gif.failed')));
     }
   }
@@ -210,6 +224,10 @@ let stickerMenuDeps = null;
 export function setStickerMenuDeps(deps) { stickerMenuDeps = deps; }
 
 export async function renderMine(container, { t, toast, onSendCustomSticker } = {}) {
+  // v15.24 review: generation token (shared with the GIF loader) — the
+  // per-sticker URL awaits below used to append into whatever the container
+  // showed by then, mixing stale "mine" items into newer results.
+  const seq = nextContainerGeneration(container);
   container.replaceChildren(el('p', 'emoji-empty', pickText(t, 'sticker.mineLoading')));
   let mine = [];
   try {
@@ -217,6 +235,7 @@ export async function renderMine(container, { t, toast, onSendCustomSticker } = 
     await pruneCustomStickers();
     mine = await listCustomStickers();
   } catch { mine = []; }
+  if (!isCurrentContainerGeneration(container, seq)) return;
   container.replaceChildren();
   if (!mine.length) {
     container.append(el('p', 'emoji-empty', pickText(t, 'sticker.mineEmpty')));
@@ -229,6 +248,7 @@ export async function renderMine(container, { t, toast, onSendCustomSticker } = 
     button.setAttribute('aria-label', record.name);
     button.title = record.name;
     const url = await getCustomStickerUrl(record.id);
+    if (!isCurrentContainerGeneration(container, seq)) return;
     button.append(customStickerImg(record, url));
     button.addEventListener('click', async () => {
       try {
@@ -333,6 +353,14 @@ export function openStickerCreator({ t, toast, onCreated } = {}) {
   });
   close.addEventListener('click', () => dialog.close());
   dialog.addEventListener('click', (e) => { if (e.target === dialog) dialog.close(); });
+  // v15.24 review: the dialog element is cached in the DOM and reused, so
+  // release the preview blob URL whenever it closes instead of leaking one
+  // object URL per picked file for the life of the page.
+  dialog.addEventListener('close', () => {
+    if (previewUrl) { try { URL.revokeObjectURL(previewUrl); } catch { /* ignore */ } previewUrl = ''; }
+    previewImg.removeAttribute('src');
+    chosenBlob = null;
+  });
   dialog.showModal?.();
   return dialog;
 }
