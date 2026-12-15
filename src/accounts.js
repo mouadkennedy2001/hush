@@ -38,6 +38,8 @@
 
 import { randomBytes, randomUUID, scrypt, createHash, timingSafeEqual } from 'node:crypto';
 import { promisify } from 'node:util';
+import { promises as fs } from 'node:fs';
+import path from 'node:path';
 import { createAccountStore, emptyAccountState } from './account-store.js';
 import { createEmailService } from './email.js';
 
@@ -214,17 +216,34 @@ export class SupabaseAuthVerifier {
    * sent once over TLS to Supabase and never stored or logged here.
    */
   async adminUpdatePassword(userId, password) {
+    await this.#adminCall('PUT', userId, { password });
+    return true;
+  }
+
+  /** Admin-API email change (secret key required). */
+  async adminUpdateEmail(userId, email) {
+    await this.#adminCall('PUT', userId, { email, email_confirm: true });
+    return true;
+  }
+
+  /** Admin-API permanent user deletion (secret key required). */
+  async adminDeleteUser(userId) {
+    await this.#adminCall('DELETE', userId, null);
+    return true;
+  }
+
+  async #adminCall(method, userId, body) {
     if (!this.baseUrl || !this.secretKey || !userId) {
       throw accountError('auth-upstream', 'Authentication service is unavailable. Try again shortly.');
     }
     const res = await this.fetchImpl(`${this.baseUrl}/auth/v1/admin/users/${encodeURIComponent(userId)}`, {
-      method: 'PUT',
+      method,
       headers: {
         apikey: this.secretKey,
         Authorization: `Bearer ${this.secretKey}`,
         'Content-Type': 'application/json'
       },
-      body: JSON.stringify({ password })
+      body: body ? JSON.stringify(body) : undefined
     });
     if (!res.ok) {
       if (res.status === 429) {
@@ -446,6 +465,10 @@ export function createAccountService({
     if (useSupabase) {
       // Supabase is the authority; a local profile row may not exist yet
       // on this instance (ephemeral storage), so create it on the fly.
+      if (account?.disabledAt) {
+        record('account.login', { code: 'account-disabled', backend: 'supabase' });
+        throw accountError('account-disabled', 'This account has been disabled by the site administrator.');
+      }
       try {
         const { userId } = await verifier.signIn(email, cleanPassword);
         const profile = account || {
@@ -487,6 +510,10 @@ export function createAccountService({
     if (!ok) {
       record('account.login', { code: 'invalid-credentials', backend: 'local' });
       throw accountError('invalid-credentials', 'Email or password is incorrect.');
+    }
+    if (account.disabledAt) {
+      record('account.login', { code: 'account-disabled', backend: 'local' });
+      throw accountError('account-disabled', 'This account has been disabled by the site administrator.');
     }
     const device = upsertDevice({
       accountId: account.id,
@@ -603,7 +630,7 @@ export function createAccountService({
     const session = state.sessions[tokenHash(token)];
     if (!session || session.revokedAt || session.expiresAt <= Date.now()) return null;
     const account = state.accounts[session.accountId];
-    if (!account) return null;
+    if (!account || account.disabledAt) return null;
     const wanted = cleanAccountDeviceId(deviceId);
     // A revoked device kills its sessions even if the token row somehow
     // survived (defense in depth — revokeDevice also stamps sessions).
@@ -693,6 +720,190 @@ export function createAccountService({
     return device ? publicDevice(device) : null;
   }
 
+  /* -------- Site-admin operations (v15.16, src/admin.js) --------
+   *-reachable ONLY through the key-encrypted admin panel (local session or
+   * server-to-server peer key). Never from public account routes. */
+
+  function requireAdminAccount(accountId) {
+    const account = state.accounts[String(accountId || '')];
+    if (!account) throw accountError('account-not-found', 'Account not found.');
+    return account;
+  }
+
+  function revokeAllAccountSessions(accountId) {
+    const now = Date.now();
+    let revoked = 0;
+    for (const session of Object.values(state.sessions)) {
+      if (session.accountId === accountId && !session.revokedAt) {
+        session.revokedAt = now;
+        revoked += 1;
+      }
+    }
+    return revoked;
+  }
+
+  function adminAccountView(account) {
+    const devices = Object.values(state.devices)
+      .filter((d) => d.accountId === account.id)
+      .sort((a, b) => (b.lastSeenAt || 0) - (a.lastSeenAt || 0));
+    const activeSessions = Object.values(state.sessions)
+      .filter((s) => s.accountId === account.id && !s.revokedAt && s.expiresAt > Date.now()).length;
+    return {
+      ...publicAccount(account),
+      external: account.external || (useSupabase ? 'supabase' : 'local'),
+      emailVerifiedAt: account.emailVerifiedAt || null,
+      disabled: Boolean(account.disabledAt),
+      disabledAt: account.disabledAt || null,
+      deviceCount: devices.length,
+      devices: devices.map(publicDevice),
+      activeSessions,
+      lastSeenAt: devices.reduce((max, d) => Math.max(max, d.lastSeenAt || 0), 0) || null
+    };
+  }
+
+  async function adminListAccounts({ query = '', limit = 500 } = {}) {
+    const needle = String(query || '').trim().toLowerCase();
+    const cap = Math.min(1000, Math.max(1, Math.trunc(Number(limit) || 500)));
+    return Object.values(state.accounts)
+      .filter((a) => !needle || String(a.email || '').includes(needle) || String(a.id || '').includes(needle))
+      .sort((a, b) => (b.createdAt || 0) - (a.createdAt || 0))
+      .slice(0, cap)
+      .map(adminAccountView);
+  }
+
+  async function adminSetAccountDisabled(accountId, disabled) {
+    const account = requireAdminAccount(accountId);
+    account.disabledAt = disabled ? Date.now() : null;
+    let revoked = 0;
+    if (disabled) revoked = revokeAllAccountSessions(account.id);
+    await store.save();
+    record('account.admin.disabled', { disabled: Boolean(disabled), revoked });
+    return { account: adminAccountView(account), revokedSessions: revoked };
+  }
+
+  async function adminRevokeAccountSessions(accountId) {
+    const account = requireAdminAccount(accountId);
+    const revoked = revokeAllAccountSessions(account.id);
+    await store.save();
+    record('account.admin.sessions-revoked', { revoked });
+    return { account: adminAccountView(account), revokedSessions: revoked };
+  }
+
+  async function adminSetAccountVerified(accountId, verified) {
+    const account = requireAdminAccount(accountId);
+    account.emailVerifiedAt = verified ? (account.emailVerifiedAt || Date.now()) : null;
+    await store.save();
+    record('account.admin.verified', { verified: Boolean(verified) });
+    return { account: adminAccountView(account) };
+  }
+
+  async function adminResetAccountPassword(accountId, password) {
+    const account = requireAdminAccount(accountId);
+    const cleanPassword = validatePassword(password);
+    if (useSupabase) {
+      if (!verifier.secretKey) {
+        throw accountError('admin-secret-required', 'Setting SUPABASE_SECRET_KEY is required to reset passwords in Supabase mode.');
+      }
+      await verifier.adminUpdatePassword(account.id, cleanPassword);
+    } else {
+      account.passwordHash = await hashPassword(cleanPassword);
+    }
+    dropAccountTokens(account.id);
+    const revoked = revokeAllAccountSessions(account.id);
+    await store.save();
+    record('account.admin.password-reset', { revoked });
+    return { account: adminAccountView(account), revokedSessions: revoked };
+  }
+
+  async function adminChangeAccountEmail(accountId, rawEmail) {
+    const account = requireAdminAccount(accountId);
+    const email = cleanAccountEmail(rawEmail);
+    if (!email) throw accountError('invalid-email', 'Enter a valid email address.');
+    const existing = findAccountByEmail(email);
+    if (existing && existing.id !== account.id) {
+      throw accountError('email-in-use', 'An account with this email already exists.');
+    }
+    if (useSupabase) {
+      if (!verifier.secretKey) {
+        throw accountError('admin-secret-required', 'Setting SUPABASE_SECRET_KEY is required to change emails in Supabase mode.');
+      }
+      await verifier.adminUpdateEmail(account.id, email);
+    }
+    delete state.accountsByEmail[account.email];
+    account.email = email;
+    state.accountsByEmail[email] = account.id;
+    for (const entry of Object.values(state.emailTokens)) {
+      if (entry.accountId === account.id) entry.email = email;
+    }
+    await store.save();
+    record('account.admin.email-changed', {});
+    return { account: adminAccountView(account) };
+  }
+
+  const PROFILE_PICTURE_EXTENSIONS = ['.png', '.jpg', '.jpeg', '.webp', '.gif'];
+
+  async function adminDeleteAccount(accountId, { uploadsDir } = {}) {
+    const account = requireAdminAccount(accountId);
+    const deviceIds = Object.values(state.devices)
+      .filter((d) => d.accountId === account.id)
+      .map((d) => d.deviceId)
+      .filter(Boolean);
+    if (useSupabase) {
+      if (!verifier.secretKey) {
+        throw accountError('admin-secret-required', 'Setting SUPABASE_SECRET_KEY is required to permanently delete a Supabase account.');
+      }
+      await verifier.adminDeleteUser(account.id);
+    }
+    // Profile pictures are per-device files — remove them with the account.
+    if (uploadsDir && deviceIds.length) {
+      for (const deviceId of deviceIds) {
+        for (const ext of PROFILE_PICTURE_EXTENSIONS) {
+          try { await fs.unlink(path.join(uploadsDir, 'profiles', `${deviceId}${ext}`)); } catch { /* already gone */ }
+        }
+      }
+    }
+    const deviceSet = new Set(deviceIds);
+    for (const [hash, session] of Object.entries(state.sessions)) {
+      if (session.accountId === account.id) delete state.sessions[hash];
+    }
+    for (const deviceId of deviceIds) delete state.devices[deviceId];
+    for (const [fp, entry] of Object.entries(state.guestKeys)) {
+      if (entry?.deviceId && deviceSet.has(entry.deviceId)) delete state.guestKeys[fp];
+    }
+    for (const [hash, entry] of Object.entries(state.emailTokens)) {
+      if (entry.accountId === account.id) delete state.emailTokens[hash];
+    }
+    delete state.accountsByEmail[account.email];
+    delete state.accounts[account.id];
+    await store.save();
+    record('account.admin.deleted', { devices: deviceIds.length });
+    return { ok: true, id: account.id, email: account.email, removedDevices: deviceIds.length };
+  }
+
+  async function adminListDevices() {
+    return Object.values(state.devices)
+      .sort((a, b) => (b.lastSeenAt || 0) - (a.lastSeenAt || 0))
+      .slice(0, 1000)
+      .map(publicDevice);
+  }
+
+  async function adminRevokeDeviceAny(rawDeviceId) {
+    const deviceId = cleanAccountDeviceId(rawDeviceId);
+    const device = deviceId ? state.devices[deviceId] : null;
+    if (!device) throw accountError('device-not-found', 'Device not found.');
+    const now = Date.now();
+    device.revokedAt = now;
+    for (const session of Object.values(state.sessions)) {
+      if (session.deviceId === deviceId && !session.revokedAt) session.revokedAt = now;
+    }
+    for (const [fp, entry] of Object.entries(state.guestKeys)) {
+      if (entry?.deviceId === deviceId) delete state.guestKeys[fp];
+    }
+    await store.save();
+    record('account.admin.device-revoked', {});
+    return publicDevice(device);
+  }
+
   return {
     backend: useSupabase ? 'supabase' : 'local',
     get persistence() { return store.backend || 'local'; },
@@ -711,6 +922,15 @@ export function createAccountService({
     rotateAccountKeys,
     registerGuestDeviceKey,
     getDeviceKey,
+    adminListAccounts,
+    adminSetAccountDisabled,
+    adminRevokeAccountSessions,
+    adminSetAccountVerified,
+    adminResetAccountPassword,
+    adminChangeAccountEmail,
+    adminDeleteAccount,
+    adminListDevices,
+    adminRevokeDeviceAny,
     // Test/ops introspection only — never exposed over HTTP.
     _state: state
   };

@@ -1,7 +1,43 @@
 {
-  "version": "libraries-3.15.0",
+  "version": "libraries-3.16.0",
   "updated": "2026-12-14",
   "entries": [
+    {
+      "date": "2026-12-14",
+      "ts": 1797970000000,
+      "library": "admin",
+      "version": "1.1.0",
+      "kind": "feature",
+      "titleEn": "admin 1.1.0 — full management console (registered accounts with enforced disable, session revocation, email verify/change, password reset and typed-confirm permanent delete incl. Supabase Admin API + per-device profile pictures; all devices incl. guests; uploaded files with per-owner usage and confined delete; server-to-server peer endpoints /remote-accounts + /remote-files proxied by ?site= with X-Hush-Admin-Key; /stats 14-day series) with search/filter everywhere, DOM-built SVG charts and instant site-health alerts in the panel UI",
+      "titleAr": "admin 1.1.0 — منصة إدارة كاملة (حسابات مسجّلة بتعطيل مفروض وإلغاء جلسات وتوثيق/تغيير بريد وإعادة تعيين كلمة مرور وحذف نهائي بتأكيد كتابي يشمل واجهة Supabase الإدارية والصور الشخصية لكل جهاز؛ وكل الأجهزة بمن فيها الضيوف؛ وملفات مرفوعة باستهلاك كل مالك وحذف محصور بالجذر؛ ونقاط أقران خادم-لخادم ‎/remote-accounts و‎/remote-files تُوكَّل عبر ‎?site= بمفتاح ‎X-Hush-Admin-Key؛ وسلاسل ‎/stats ل14 يومًا) مع بحث وفلترة في كل قائمة، ورسوم SVG مبنية بالـDOM، وتنبيهات صحة فورية للمواقع في واجهة اللوحة",
+      "pointsEn": [
+        "src/accounts.js: adminListAccounts/adminSetAccountDisabled (disabledAt enforced in login + validateSession, revokes sessions)/adminRevokeAccountSessions/adminSetAccountVerified/adminResetAccountPassword/adminChangeAccountEmail/adminDeleteAccount (sessions, devices, guestKeys, emailTokens, profile pictures under uploads/profiles/, Supabase user via Admin API)/adminListDevices/adminRevokeDeviceAny; SupabaseAuthVerifier gains #adminCall with adminUpdateEmail + adminDeleteUser.",
+        "src/admin.js: executeAccountAction dispatch shared by local POST /accounts/action, proxied ?site= calls and peer POST /remote-accounts/action (peer auth = panel token OR X-Hush-Admin-Key); GET /accounts|/files with ?site=current|render|vercel proxying (503 peer-key-not-configured without HUSH_ADMIN_KEY); collectFilesData bounded walk (depth 3, 5000 files) mapping rooms/servers/profiles + Supabase getServerFileBytes totals; deleteLocalFile with resolved-path confinement; GET /stats returns 14-day accounts/audit series + totals. All mutations audit-logged (admin.account.*, admin.file.*).",
+        "Client: public/admin.html gains health-alerts banner, stats section (two SVG charts + totals), accounts section (site tabs, search, per-account actions, typed-action <dialog> for password/email/delete, guest devices) and files section (site tabs, search, type filter, usage list, delete); public/js/admin.js renders everything via textContent/createElementNS (no markup injection), diffs site health between 30s polls into alertSiteDown/alertSlowSite/alertSiteBack alerts, and filters rooms/servers/feedback/audit lists client-side."
+      ],
+      "pointsAr": [
+        "‏src/accounts.js: دوال إدارية جديدة — قائمة حسابات، وتعطيل ‎disabledAt مفروض في الدخول والجلسات مع إلغاء الجلسات، وإلغاء جلسات، وتوثيق بريد، وإعادة تعيين كلمة مرور، وتغيير بريد، وحذف نهائي (جلسات وأجهزة ومفاتيح ضيوف ورموز بريد وصور شخصية تحت ‎uploads/profiles/ ومستخدم Supabase عبر الواجهة الإدارية)، وقائمة أجهزة وإلغاء أي جهاز؛ و‎SupabaseAuthVerifier يكسب ‎#adminCall مع ‎adminUpdateEmail و‎adminDeleteUser.",
+        "‏src/admin.js: موزّع إجراءات موحّد ‎executeAccountAction يخدم المحلي والمُوكَّل عبر ‎?site= والأقران ‎POST /remote-accounts/action (مصادقة القرين: رمز لوحة أو مفتاح ‎X-Hush-Admin-Key)؛ و‎GET /accounts و‎/files مع توكيل ‎current|render|vercel (و‎503 peer-key-not-configured بلا مفتاح)؛ ومسح ملفات محدود (عمق 3، 5000 ملف) يرسم الغرف والسيرفرات والصور الشخصية مع مجاميع ‎getServerFileBytes؛ وحذف محصور بتحقق المسار المحلول؛ و‎/stats بسلسلتي حسابات/تدقيق ل14 يومًا ومجاميع. وكل تعديل في سجل التدقيق.",
+        "العميل: ‏public/admin.html يكسب شريط تنبيهات الصحة، وقسم إحصائيات (رسما SVG ومجاميع)، وقسم حسابات (تبويبات مواقع وبحث وإجراءات لكل حساب وحوار إجراءات كتابية لكلمة المرور والبريد والحذف وأجهزة الضيوف)، وقسم ملفات (تبويبات وبحث وفلتر نوع واستهلاك وحذف)؛ و‏public/js/admin.js يرسم كل شيء عبر ‎textContent و‎createElementNS بلا حقن، ويقارن صحة المواقع بين تحديثات 30 ثانية إلى تنبيهات سقوط/بطء/عودة، ويفلتر قوائم الغرف والسيرفرات والملاحظات والتدقيق محليًا."
+      ]
+    },
+    {
+      "date": "2026-12-14",
+      "ts": 1797965000000,
+      "library": "responsive",
+      "version": "1.4.0",
+      "kind": "feature",
+      "titleEn": "responsive 1.4.0 — v15.16 layer in mobile.css (loaded last): dialog centering restored (the v15.15 margin-inline override that docked modal dialogs to one edge is replaced with margin-inline:auto + safe-area-aware max-width, browser-verified centered at 320/1440/2560px in RTL), room top-bar anti-squeeze (.session-timer/.ping-badge/.ping-op-badge flex:none + nowrap so boot-count digits no longer wrap into a vertical pill at >=1024px; .room-bar/.room-bar-actions wrap at <=1100px so no action is clipped off-screen at 390px), and .password-wrap pinned direction:ltr so eye/dice buttons align with the input's reserved padding instead of covering the placeholder in RTL",
+      "titleAr": "responsive 1.4.0 — طبقة v15.16 في mobile.css (تُحمّل أخيرًا): تمركز الحوارات أُعيد (تجاوز ‎margin-inline في v15.15 الذي ألصق الحوارات بحافة واحدة استُبدل بـ‎margin-inline:auto مع عرض أقصى واعٍ بالمناطق الآمنة، وتُحقق بالمتصفح من التمركز عند 320/1440/2560px في RTL)، ومنع عصر شريط الغرفة العلوي (‎.session-timer و‎.ping-badge و‎.ping-op-badge بصيغة ‎flex:none و‎nowrap فلا تنهار أرقام المؤقّت في عمود عمودي عند ≥1024px؛ والتفاف الشريط وأزراره عند ≤1100px فلا يُقصى أي زر عن الشاشة عند 390px)، وتثبيت ‎.password-wrap باتجاه ltr فتتوافق أزرار العين والنرد مع الحشوة المحجوزة بدل تغطية التلميح في RTL",
+      "pointsEn": [
+        "public/css/mobile.css (v15.16 layer appended last): dialog { margin-inline: auto; max-width: calc(100vw - safe-areas - 16px) } with .ctx-menu/.more-sheet alone keeping safe-area inline margins and .toast-region padding — modal dialogs centre again at every width. .session-timer, .session-timer span, .ping-badge, .ping-op-badge { flex: none; white-space: nowrap }; .room-bar .room-status { flex: none }; .room-bar code { white-space: nowrap }; .room-bar-actions { min-width: 0 }; @media (max-width: 1100px) .room-bar/.room-bar-actions { flex-wrap: wrap; row-gap: 6px }.",
+        "Live browser audit behind the layer (RTL room page): session-timer measured 42x95px with a 7px-wide digit span at 1440px before the fix; .room-bar-actions measured left:-54px (leave button fully off-screen) at 390px before the fix; home page showed no horizontal overflow at 320/360/768/1024/1440/2560px — so the layer stays surgical instead of a blanket reset."
+      ],
+      "pointsAr": [
+        "‏public/css/mobile.css (طبقة v15.16 ملحقة أخيرًا): ‎dialog { margin-inline: auto; max-width: calc(100vw - مناطق آمنة - 16px) } مع بقاء هوامش المناطق الآمنة لـ‎.ctx-menu و‎.more-sheet وحشوة ‎.toast-region وحدهما — فتتمركز الحوارات مجددًا في كل عرض. و‎.session-timer وذريته و‎.ping-badge و‎.ping-op-badge بصيغة ‎flex:none و‎nowrap؛ و‎.room-status ثابت؛ وأكواد الشريط بلا التفاف؛ و‎.room-bar-actions بحد أدنى صفري؛ وعند ≤1100px يلتف الشريط وأزراره مع فجوة صفية 6px.",
+        "تدقيق متصفح حي خلف الطبقة (صفحة غرفة RTL): قِيس مؤقّت الجلسة 42×95px بذريّة أرقام بعرض 7px عند 1440px قبل الإصلاح؛ وقِيس ‎.room-bar-actions بيسار ‎-54px (زر المغادرة خارج الشاشة كاملًا) عند 390px قبل الإصلاح؛ والصفحة الرئيسية بلا فيض أفقي عند 320/360/768/1024/1440/2560px — فبقيت الطبقة جراحية بدل إعادة ضبط شاملة."
+      ]
+    },
     {
       "date": "2026-12-14",
       "ts": 1797960000000,

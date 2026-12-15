@@ -69,15 +69,19 @@ export class AdminAuth {
   constructor({ env = process.env, now = Date.now, ttlMs = ADMIN_SESSION_TTL_MS, builtInHash = BUILT_IN_ADMIN_KEY_HASH } = {}) {
     this.now = now;
     this.ttlMs = ttlMs;
-    this.peerKey = '';
     let stored = '';
     const envHash = String(env.HUSH_ADMIN_KEY_HASH || '').trim();
     const envKey = String(env.HUSH_ADMIN_KEY || '');
+    // The plain key (when env-set) is always kept for server-to-server
+    // peer calls, even when an explicit hash takes priority for unlock:
+    // the receiving deployment verifies it against its own stored hash,
+    // so a mismatched pair simply fails there. Without this, setting
+    // both HASH and KEY silently disabled cross-site management.
+    this.peerKey = envKey;
     if (envHash && parseScryptHash(envHash)) {
       stored = envHash;
     } else if (envKey) {
       stored = hashAdminKeySync(envKey);
-      this.peerKey = envKey;
     } else {
       stored = builtInHash;
     }

@@ -365,12 +365,12 @@ test('v15.3 pages wire playback, replies, autocomplete, fx and SFU joins', async
   }
 });
 
-test('v15.4 version is 15.15.0 everywhere and the SFU bundle ships', async () => {
+test('v15.4 version is 15.16.0 everywhere and the SFU bundle ships', async () => {
   const pkg = JSON.parse(await readFile(path.resolve('package.json'), 'utf8'));
   const changelog = JSON.parse(await readFile(path.resolve('public/changelog.json'), 'utf8'));
-  assert.equal(pkg.version, '15.15.0');
-  assert.equal(changelog.version, '15.15.0');
-  assert.match(changelog.entries[0].titleEn, /v15\.15/);
+  assert.equal(pkg.version, '15.16.0');
+  assert.equal(changelog.version, '15.16.0');
+  assert.match(changelog.entries[0].titleEn, /v15\.16/);
   assert.ok(changelog.entries.some((e) => /v15\.8/.test(e.titleEn)), 'v15.8 entry retained');
   assert.ok(changelog.entries.some((e) => /v15\.3/.test(e.titleEn)), 'v15.3 entry still present below v15.7');
   assert.match(pkg.scripts['build:sfu-client'], /esbuild/);

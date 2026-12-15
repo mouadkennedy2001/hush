@@ -108,12 +108,78 @@
 
       <section class="kpi-grid" id="kpis" aria-live="polite"></section>
 
+      <section class="admin-alerts" id="health-alerts" role="alert" hidden></section>
+
       <section class="admin-section" aria-labelledby="sites-title">
         <div class="admin-section-head">
           <h2 id="sites-title" data-t="sites">Every site</h2>
           <span class="muted admin-small" id="sites-updated"></span>
         </div>
         <div class="sites-grid" id="sites-grid"></div>
+      </section>
+
+      <section class="admin-section" aria-labelledby="stats-title">
+        <div class="admin-section-head">
+          <h2 id="stats-title" data-t="stats">Activity — last 14 days</h2>
+          <span class="muted admin-small" id="stats-updated"></span>
+        </div>
+        <div class="stats-grid">
+          <figure class="stat-chart">
+            <figcaption data-t="chartAccounts">New accounts per day</figcaption>
+            <div id="chart-accounts"></div>
+          </figure>
+          <figure class="stat-chart">
+            <figcaption data-t="chartAudit">Admin actions per day</figcaption>
+            <div id="chart-audit"></div>
+          </figure>
+        </div>
+        <div class="site-meta" id="stats-totals"></div>
+      </section>
+
+      <section class="admin-section" aria-labelledby="accounts-title">
+        <div class="admin-section-head">
+          <h2 id="accounts-title" data-t="accounts">Registered accounts</h2>
+          <span class="muted admin-small" id="accounts-count"></span>
+        </div>
+        <div class="admin-toolbar">
+          <div class="admin-tabs" id="accounts-sites" role="tablist" aria-label="Site"></div>
+          <label class="admin-search">
+            <span data-t="search">Search</span>
+            <input id="accounts-search" class="admin-input admin-search-input" type="search" autocomplete="off" data-t-ph="searchAccountsPh" placeholder="Email or id…" />
+          </label>
+        </div>
+        <p class="admin-error" id="accounts-error" role="alert" hidden></p>
+        <div class="list-stack" id="accounts-list"></div>
+        <h3 class="admin-subhead" data-t="guestDevices">Guest devices</h3>
+        <div class="list-stack" id="guest-devices-list"></div>
+      </section>
+
+      <section class="admin-section" aria-labelledby="files-title">
+        <div class="admin-section-head">
+          <h2 id="files-title" data-t="files">Uploaded files</h2>
+          <span class="muted admin-small" id="files-total"></span>
+        </div>
+        <div class="admin-toolbar">
+          <div class="admin-tabs" id="files-sites" role="tablist" aria-label="Site"></div>
+          <label class="admin-search">
+            <span data-t="search">Search</span>
+            <input id="files-search" class="admin-input admin-search-input" type="search" autocomplete="off" data-t-ph="searchFilesPh" placeholder="File, room, server…" />
+          </label>
+          <label class="admin-search">
+            <span data-t="fileTypeFilter">Type</span>
+            <select id="files-type" class="admin-input admin-search-input">
+              <option value="" data-t="allTypes">All</option>
+              <option value="room" data-t="typeRoom">Rooms</option>
+              <option value="server" data-t="typeServer">Servers</option>
+              <option value="profile" data-t="typeProfile">Profiles</option>
+            </select>
+          </label>
+        </div>
+        <p class="admin-error" id="files-error" role="alert" hidden></p>
+        <h3 class="admin-subhead" data-t="usageByOwner">Storage by owner</h3>
+        <div class="list-stack" id="files-usage"></div>
+        <h3 class="admin-subhead" data-t="recentFiles">Files</h3>
+        <div class="list-stack" id="files-list"></div>
       </section>
 
       <section class="admin-section" aria-labelledby="settings-title">
@@ -144,6 +210,7 @@
         <section class="admin-section" aria-labelledby="rooms-title">
           <div class="admin-section-head">
             <h2 id="rooms-title" data-t="rooms">Rooms now</h2>
+            <label class="admin-search"><span data-t="search">Search</span><input id="rooms-search" class="admin-input admin-search-input" type="search" autocomplete="off" data-t-ph="searchRoomsPh" placeholder="Name or code…" /></label>
             <span class="muted admin-small" id="rooms-count"></span>
           </div>
           <div class="list-stack" id="rooms-list"></div>
@@ -152,6 +219,7 @@
         <section class="admin-section" aria-labelledby="servers-title">
           <div class="admin-section-head">
             <h2 id="servers-title" data-t="servers">Servers</h2>
+            <label class="admin-search"><span data-t="search">Search</span><input id="servers-search" class="admin-input admin-search-input" type="search" autocomplete="off" data-t-ph="searchServersPh" placeholder="Name, owner…" /></label>
             <span class="muted admin-small" id="servers-count"></span>
           </div>
           <div class="list-stack" id="servers-list"></div>
@@ -161,6 +229,7 @@
       <section class="admin-section" aria-labelledby="feedback-title">
         <div class="admin-section-head">
           <h2 id="feedback-title" data-t="feedback">Feedback moderation</h2>
+          <label class="admin-search"><span data-t="search">Search</span><input id="feedback-search" class="admin-input admin-search-input" type="search" autocomplete="off" data-t-ph="searchFeedbackPh" placeholder="Title, details, author…" /></label>
           <button class="btn btn-quiet btn-sm" type="button" id="feedback-maintain" data-t="runMaintenance">Run review cycle</button>
         </div>
         <div class="admin-tabs" role="tablist">
@@ -173,6 +242,7 @@
       <section class="admin-section" aria-labelledby="audit-title">
         <div class="admin-section-head">
           <h2 id="audit-title" data-t="audit">Audit log</h2>
+          <label class="admin-search"><span data-t="search">Search</span><input id="audit-search" class="admin-input admin-search-input" type="search" autocomplete="off" data-t-ph="searchAuditPh" placeholder="Type or detail…" /></label>
         </div>
         <div class="list-stack" id="audit-list"></div>
       </section>
@@ -180,6 +250,23 @@
       <p class="muted admin-small admin-foot-note" data-t="footNote">Actions here are reversible (close / reopen, ban / unban, fix / reopen). Nothing is permanently deleted from this panel, and every action is audit-logged.</p>
     </main>
   </div>
+
+  <!-- Generic typed-action dialog (password reset / email change / permanent delete). -->
+  <dialog class="admin-action-dialog" id="action-dialog" aria-labelledby="action-dialog-title">
+    <form id="action-dialog-form">
+      <h2 id="action-dialog-title"></h2>
+      <p class="muted" id="action-dialog-message"></p>
+      <label class="admin-field" id="action-dialog-field-wrap">
+        <span id="action-dialog-label"></span>
+        <input id="action-dialog-input" class="admin-input" type="text" dir="auto" autocomplete="off" />
+      </label>
+      <p class="admin-error" id="action-dialog-error" role="alert" hidden></p>
+      <div class="admin-actions-row">
+        <button class="btn btn-quiet" type="button" id="action-dialog-cancel" data-t="cancel">Cancel</button>
+        <button class="btn btn-primary" type="submit" id="action-dialog-confirm"></button>
+      </div>
+    </form>
+  </dialog>
 
   <script type="module" src="/js/admin.js"></script>
 </body>

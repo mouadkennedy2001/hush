@@ -10,11 +10,17 @@
  * Cross-site view: the panel server probes each configured site's public
  * /api/health server-side (no CORS, no key in the browser), and — when this
  * deployment carries HUSH_ADMIN_KEY in its env — additionally asks peers
- * for their counts-only /api/admin/remote-summary. Moderation is reversible
- * by design: rooms close/reopen (history kept), members ban/unban, feedback
- * fix/approve/reopen, plus a bilingual announcement + maintenance switch.
- * There are deliberately NO permanent-delete actions here. Every action is
- * written to the shared audit log.
+ * for their counts /api/admin/remote-summary.
+ *
+ * v15.16 full management: registered accounts (disable/enable with
+ * login+session enforcement, revoke sessions, verify, change email,
+ * reset password, and permanent delete behind a typed-email
+ * confirmation), every device, and uploaded files (list, per-owner
+ * usage, delete) — on the local deployment and, through
+ * server-to-server peer endpoints authenticated with the admin key,
+ * on Render/Vercel too. Reversible moderation (rooms/servers/feedback),
+ * announcement + maintenance remain. EVERY mutating action is written
+ * to the shared audit log.
  */
 
 import { promises as fs } from 'node:fs';
@@ -26,7 +32,7 @@ import { hashValue } from './security.js';
 import { cleanDeviceId, isValidServerId } from './servers.js';
 import { isValidCode, normalizeCode } from './rooms.js';
 
-export const ADMIN_VERSION = '1.0.0';
+export const ADMIN_VERSION = '1.1.0';
 
 export const DEFAULT_ADMIN_SITES = [
   { id: 'render', name: 'Render', url: 'https://hush-u0w6.onrender.com' },
@@ -183,11 +189,11 @@ export function parseAdminSites(env = process.env) {
   return DEFAULT_ADMIN_SITES.map((s) => ({ ...s }));
 }
 
-async function fetchJsonWithTimeout(fetchImpl, url, { headers = {}, timeoutMs = 6000 } = {}) {
+async function fetchJsonWithTimeout(fetchImpl, url, { headers = {}, timeoutMs = 6000, method = 'GET', body = null } = {}) {
   const controller = new AbortController();
   const timer = setTimeout(() => controller.abort(), timeoutMs);
   try {
-    const res = await fetchImpl(url, { headers, signal: controller.signal, redirect: 'error' });
+    const res = await fetchImpl(url, { headers, signal: controller.signal, redirect: 'error', method, body: body !== null ? JSON.stringify(body) : undefined });
     const text = await res.text();
     let json = null;
     try { json = JSON.parse(text); } catch { /* non-JSON body */ }
@@ -214,6 +220,8 @@ export function createAdminRouter({
   settings = null,
   version = '',
   healthExtra = null,
+  uploadsDir = null,
+  serverStore = null,
   fetchImpl = fetch
 } = {}) {
   const adminAuth = auth || createAdminAuth({ env });
@@ -242,6 +250,233 @@ export function createAdminRouter({
     req.adminExpiresAt = result.expiresAt;
     return next();
   };
+
+  /* Peer guard (v15.16): a peer deployment may present either a panel
+   * session token (same-browser use) or the plain admin key in
+   * X-Hush-Admin-Key (server-to-server). The plain key exists only in
+   * server env vars — never in browser code. */
+  const requirePeer = async (req, res, next) => {
+    try {
+      const tokenOk = adminAuth.verifyToken(adminAuth.tokenFromRequest(req)).ok;
+      const peerKey = String(req.get('X-Hush-Admin-Key') || '');
+      const keyOk = peerKey ? await adminAuth.verify(peerKey) : false;
+      if (!tokenOk && !keyOk) {
+        record(req, 'admin.remote.denied');
+        return res.status(401).json({ error: 'admin-session-required' });
+      }
+      return next();
+    } catch (error) { return next(error); }
+  };
+
+  const httpError = (code, status) => {
+    const error = new Error(code);
+    error.code = code;
+    error.status = status;
+    return error;
+  };
+
+  const ACCOUNT_ERROR_STATUS = {
+    'account-not-found': 404,
+    'device-not-found': 404,
+    'invalid-email': 400,
+    'email-in-use': 409,
+    'weak-password': 400,
+    'invalid-action': 400,
+    'delete-confirmation-required': 400,
+    'admin-secret-required': 503,
+    'auth-rate-limited': 429,
+    'auth-upstream': 502
+  };
+
+  function sendAccountError(res, error) {
+    const code = String(error?.code || 'action-failed');
+    const status = Number(error?.status) || ACCOUNT_ERROR_STATUS[code] || 400;
+    return res.status(status).json({ error: code });
+  }
+
+  function findConfiguredSite(siteId) {
+    const id = String(siteId || 'current');
+    if (id === 'current') return null;
+    return parseAdminSites(env).find((s) => s.id === id) || null;
+  }
+
+  async function proxyToPeer(site, { method = 'GET', route, body = null } = {}) {
+    const peerKey = adminAuth.peerKeyForPeers();
+    if (!peerKey) {
+      return { status: 503, ok: false, json: { ok: false, error: 'peer-key-not-configured' } };
+    }
+    const headers = { 'X-Hush-Admin-Key': peerKey };
+    if (body !== null) headers['Content-Type'] = 'application/json';
+    try {
+      return await fetchJsonWithTimeout(fetchImpl, `${site.url}${route}`, { headers, method, body, timeoutMs: 10_000 });
+    } catch {
+      return { status: 502, ok: false, json: null };
+    }
+  }
+
+  /* ----- Accounts (v15.16): full management, every action dispatched
+   * through one function so local, proxied and peer calls behave
+   * identically and every mutation lands in the audit log. ----- */
+
+  async function executeAccountAction(body = {}) {
+    if (!accounts) throw httpError('accounts-unavailable', 503);
+    const action = String(body.action || '');
+    const id = String(body.id || '');
+    switch (action) {
+      case 'disable': return accounts.adminSetAccountDisabled(id, true);
+      case 'enable': return accounts.adminSetAccountDisabled(id, false);
+      case 'revoke-sessions': return accounts.adminRevokeAccountSessions(id);
+      case 'verify': return accounts.adminSetAccountVerified(id, true);
+      case 'unverify': return accounts.adminSetAccountVerified(id, false);
+      case 'reset-password': return accounts.adminResetAccountPassword(id, body.password ?? '');
+      case 'change-email': return accounts.adminChangeAccountEmail(id, body.email ?? '');
+      case 'revoke-device': return { device: await accounts.adminRevokeDeviceAny(body.deviceId ?? '') };
+      case 'delete': {
+        const list = await accounts.adminListAccounts({ limit: 1000 });
+        const target = list.find((a) => a.id === id);
+        if (!target) throw httpError('account-not-found', 404);
+        if (String(body.confirmEmail || '').trim().toLowerCase() !== String(target.email || '').toLowerCase()) {
+          throw httpError('delete-confirmation-required', 400);
+        }
+        return accounts.adminDeleteAccount(id, { uploadsDir });
+      }
+      default: throw httpError('invalid-action', 400);
+    }
+  }
+
+  async function localAccountsPayload(query = '') {
+    const [list, devices] = await Promise.all([
+      accounts?.adminListAccounts ? accounts.adminListAccounts({ query: String(query || ''), limit: 1000 }) : [],
+      accounts?.adminListDevices ? accounts.adminListDevices() : []
+    ]);
+    return {
+      ok: true,
+      site: 'current',
+      backend: accounts?.backend || 'local',
+      persistence: accounts?.persistence || 'local',
+      accounts: list,
+      devices,
+      guestDevices: devices.filter((d) => d.guest)
+    };
+  }
+
+  /* ----- Files (v15.16): bounded walk of the local uploads tree.
+   * Layout: rooms at <CODE>/ (+board/), servers at server-<id>/<channel>/
+   * (+board/), profile pictures at profiles/<deviceId>.<ext>. Supabase
+   * Storage server files contribute per-server byte totals only (the
+   * store exposes no list/delete API). ----- */
+
+  const MAX_LISTED_FILES = 5000;
+
+  function fileRecord(relativePath, stat) {
+    const parts = relativePath.split('/');
+    const name = parts[parts.length - 1] || relativePath;
+    let ownerType = 'room';
+    let ownerId = parts[0] || '';
+    let channelId = '';
+    if (parts[0] === 'profiles') {
+      ownerType = 'profile';
+      ownerId = name.replace(/\.[^.]+$/, '');
+    } else if (String(parts[0]).startsWith('server-')) {
+      ownerType = 'server';
+      ownerId = parts[0].slice('server-'.length);
+      channelId = parts[1] || '';
+    } else {
+      channelId = parts[1] === 'board' ? 'board' : (parts[1] || '');
+    }
+    return {
+      path: relativePath,
+      name,
+      ext: (path.extname(name) || '').toLowerCase(),
+      ownerType,
+      ownerId,
+      channelId,
+      size: stat.size,
+      modifiedAt: Math.trunc(stat.mtimeMs)
+    };
+  }
+
+  async function listLocalFiles() {
+    const files = [];
+    if (!uploadsDir) return { files, truncated: false };
+    let truncated = false;
+    const walk = async (dir, rel, depth) => {
+      if (truncated) return;
+      let entries;
+      try { entries = await fs.readdir(dir, { withFileTypes: true }); } catch { return; }
+      entries.sort((a, b) => a.name.localeCompare(b.name));
+      for (const entry of entries) {
+        if (truncated) return;
+        const childRel = rel ? `${rel}/${entry.name}` : entry.name;
+        const childAbs = path.join(dir, entry.name);
+        if (entry.isDirectory()) {
+          if (depth < 3) await walk(childAbs, childRel, depth + 1);
+        } else if (entry.isFile()) {
+          let stat;
+          try { stat = await fs.stat(childAbs); } catch { continue; }
+          files.push(fileRecord(childRel, stat));
+          if (files.length >= MAX_LISTED_FILES) { truncated = true; return; }
+        }
+      }
+    };
+    await walk(uploadsDir, '', 0);
+    files.sort((a, b) => b.modifiedAt - a.modifiedAt);
+    return { files, truncated };
+  }
+
+  async function collectFilesData() {
+    const { files, truncated } = await listLocalFiles();
+    const usageByKey = new Map();
+    const addUsage = (ownerType, ownerId, bytes, remote) => {
+      const key = `${ownerType}:${ownerId}`;
+      const row = usageByKey.get(key) || { ownerType, ownerId, bytes: 0, fileCount: 0, remote: Boolean(remote) };
+      row.bytes += Number(bytes) || 0;
+      row.fileCount += 1;
+      if (remote) row.remote = true;
+      usageByKey.set(key, row);
+    };
+    for (const file of files) addUsage(file.ownerType, file.ownerId, file.size, false);
+    // Supabase Storage mirrors: totals per server (no listing available).
+    if (serverStore?.getServerFileBytes) {
+      for (const server of servers?.list?.() || []) {
+        try {
+          const bytes = await serverStore.getServerFileBytes(server.id);
+          if (bytes) {
+            const key = `server:${server.id}`;
+            const row = usageByKey.get(key) || { ownerType: 'server', ownerId: server.id, bytes: 0, fileCount: 0, remote: true };
+            row.bytes += Number(bytes) || 0;
+            row.remote = true;
+            usageByKey.set(key, row);
+          }
+        } catch { /* per-server totals are best-effort */ }
+      }
+    }
+    const usage = [...usageByKey.values()].sort((a, b) => b.bytes - a.bytes);
+    return {
+      ok: true,
+      site: 'current',
+      backend: serverStore ? 'supabase+local' : 'local',
+      files,
+      usage,
+      totalBytes: usage.reduce((sum, u) => sum + u.bytes, 0),
+      listedFiles: files.length,
+      truncated
+    };
+  }
+
+  async function deleteLocalFile(rawPath) {
+    if (!uploadsDir) throw httpError('files-unavailable', 503);
+    const rel = String(rawPath || '').replace(/\\/g, '/').replace(/^\/+/, '');
+    if (!rel || rel.split('/').includes('..')) throw httpError('invalid-path', 400);
+    const root = path.resolve(uploadsDir);
+    const resolved = path.resolve(root, rel);
+    if (resolved !== root && !resolved.startsWith(`${root}${path.sep}`)) throw httpError('invalid-path', 400);
+    let stat;
+    try { stat = await fs.stat(resolved); } catch { throw httpError('file-not-found', 404); }
+    if (!stat.isFile()) throw httpError('invalid-path', 400);
+    await fs.unlink(resolved);
+    return { path: rel, size: stat.size };
+  }
 
   const adminServerSummary = (server) => ({
     id: server.id,
@@ -423,6 +658,161 @@ export function createAdminRouter({
     const all = [...sites, ...remote];
     sitesCache = { at: Date.now(), value: all };
     return res.json({ ok: true, cached: false, sites: all });
+  });
+
+  /* ----- accounts & devices (v15.16) ----- */
+
+  router.get('/remote-accounts', peerLimit, requirePeer, async (req, res, next) => {
+    try {
+      res.setHeader('Cache-Control', 'no-store');
+      res.json(await localAccountsPayload(req.query.q || ''));
+    } catch (error) { return next(error); }
+  });
+
+  router.post('/remote-accounts/action', peerLimit, requirePeer, async (req, res) => {
+    res.setHeader('Cache-Control', 'no-store');
+    try {
+      const result = await executeAccountAction(req.body || {});
+      record(req, `admin.account.${String(req.body?.action || '')}`, String(req.body?.id || ''));
+      return res.json({ ok: true, ...result });
+    } catch (error) { return sendAccountError(res, error); }
+  });
+
+  router.get('/accounts', requireAdmin, async (req, res, next) => {
+    try {
+      res.setHeader('Cache-Control', 'no-store');
+      const siteId = String(req.query.site || 'current');
+      if (siteId !== 'current') {
+        const site = findConfiguredSite(siteId);
+        if (!site) return res.status(404).json({ error: 'unknown-site' });
+        const proxied = await proxyToPeer(site, {
+          method: 'GET',
+          route: `/api/admin/remote-accounts?q=${encodeURIComponent(String(req.query.q || ''))}`
+        });
+        return res.status(proxied.status).json(proxied.json || { ok: false, error: 'peer-unreachable' });
+      }
+      return res.json(await localAccountsPayload(req.query.q || ''));
+    } catch (error) { return next(error); }
+  });
+
+  router.post('/accounts/action', actionLimit, requireAdmin, async (req, res) => {
+    res.setHeader('Cache-Control', 'no-store');
+    const siteId = String(req.body?.site || 'current');
+    try {
+      if (siteId !== 'current') {
+        const site = findConfiguredSite(siteId);
+        if (!site) return res.status(404).json({ error: 'unknown-site' });
+        const { site: _ignored, ...forwardBody } = req.body || {};
+        const proxied = await proxyToPeer(site, { method: 'POST', route: '/api/admin/remote-accounts/action', body: forwardBody });
+        if (proxied.ok) record(req, `admin.account.remote.${String(req.body?.action || '')}`, `${siteId} ${String(req.body?.id || '')}`.trim());
+        return res.status(proxied.status).json(proxied.json || { ok: false, error: 'peer-unreachable' });
+      }
+      const result = await executeAccountAction(req.body || {});
+      record(req, `admin.account.${String(req.body?.action || '')}`, String(req.body?.id || ''));
+      return res.json({ ok: true, ...result });
+    } catch (error) { return sendAccountError(res, error); }
+  });
+
+  /* ----- files (v15.16) ----- */
+
+  router.get('/remote-files', peerLimit, requirePeer, async (req, res, next) => {
+    try {
+      res.setHeader('Cache-Control', 'no-store');
+      res.json(await collectFilesData());
+    } catch (error) { return next(error); }
+  });
+
+  router.post('/remote-files/delete', peerLimit, requirePeer, async (req, res) => {
+    res.setHeader('Cache-Control', 'no-store');
+    try {
+      const deleted = await deleteLocalFile(req.body?.path);
+      record(req, 'admin.file.delete', deleted.path);
+      return res.json({ ok: true, deleted });
+    } catch (error) { return sendAccountError(res, error); }
+  });
+
+  router.get('/files', requireAdmin, async (req, res, next) => {
+    try {
+      res.setHeader('Cache-Control', 'no-store');
+      const siteId = String(req.query.site || 'current');
+      if (siteId !== 'current') {
+        const site = findConfiguredSite(siteId);
+        if (!site) return res.status(404).json({ error: 'unknown-site' });
+        const proxied = await proxyToPeer(site, { method: 'GET', route: '/api/admin/remote-files' });
+        return res.status(proxied.status).json(proxied.json || { ok: false, error: 'peer-unreachable' });
+      }
+      return res.json(await collectFilesData());
+    } catch (error) { return next(error); }
+  });
+
+  router.post('/files/delete', actionLimit, requireAdmin, async (req, res) => {
+    res.setHeader('Cache-Control', 'no-store');
+    const siteId = String(req.body?.site || 'current');
+    try {
+      if (siteId !== 'current') {
+        const site = findConfiguredSite(siteId);
+        if (!site) return res.status(404).json({ error: 'unknown-site' });
+        const proxied = await proxyToPeer(site, { method: 'POST', route: '/api/admin/remote-files/delete', body: { path: req.body?.path || '' } });
+        if (proxied.ok) record(req, 'admin.file.remote-delete', `${siteId} ${String(req.body?.path || '')}`.trim());
+        return res.status(proxied.status).json(proxied.json || { ok: false, error: 'peer-unreachable' });
+      }
+      const deleted = await deleteLocalFile(req.body?.path);
+      record(req, 'admin.file.delete', deleted.path);
+      return res.json({ ok: true, deleted });
+    } catch (error) { return sendAccountError(res, error); }
+  });
+
+  /* ----- statistics (v15.16): 14-day series for the charts ----- */
+
+  router.get('/stats', requireAdmin, async (req, res) => {
+    res.setHeader('Cache-Control', 'no-store');
+    const dayKey = (ts) => {
+      const d = new Date(ts);
+      return `${d.getFullYear()}-${String(d.getMonth() + 1).padStart(2, '0')}-${String(d.getDate()).padStart(2, '0')}`;
+    };
+    const series = [];
+    const byDay = new Map();
+    const today = new Date();
+    today.setHours(0, 0, 0, 0);
+    for (let i = 13; i >= 0; i -= 1) {
+      const day = new Date(today.getTime() - i * 86_400_000);
+      const row = { day: dayKey(day.getTime()), accounts: 0, audit: 0 };
+      byDay.set(row.day, row);
+      series.push(row);
+    }
+    let accountList = [];
+    try { accountList = await accounts?.adminListAccounts?.({ limit: 1000 }) || []; } catch { /* stats degrade */ }
+    for (const account of accountList) {
+      const row = byDay.get(dayKey(account.createdAt || 0));
+      if (row) row.accounts += 1;
+    }
+    let auditEntries = [];
+    try { auditEntries = audit?.list?.({ limit: 500 }) || []; } catch { /* ignore */ }
+    for (const entry of auditEntries) {
+      const row = byDay.get(dayKey(entry.at || entry.createdAt || 0));
+      if (row) row.audit += 1;
+    }
+    let filesTotal = { bytes: 0, count: 0 };
+    try {
+      const data = await collectFilesData();
+      filesTotal = { bytes: data.totalBytes || 0, count: data.listedFiles || 0 };
+    } catch { /* ignore */ }
+    const devices = accountList.reduce((sum, a) => sum + (a.deviceCount || 0), 0);
+    return res.json({
+      ok: true,
+      generatedAt: Date.now(),
+      days: 14,
+      series,
+      totals: {
+        accounts: accountList.length,
+        disabled: accountList.filter((a) => a.disabled).length,
+        verified: accountList.filter((a) => a.emailVerified).length,
+        devices,
+        filesBytes: filesTotal.bytes,
+        filesCount: filesTotal.count
+      },
+      feedback: feedback?.getStats?.() || null
+    });
   });
 
   /* ----- reversible moderation ----- */

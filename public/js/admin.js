@@ -43,7 +43,7 @@ const STRINGS = {
     suggestionsTab: 'Suggestions',
     audit: 'Audit log',
     footNote:
-      'Actions here are reversible (close / reopen, ban / unban, fix / reopen). Nothing is permanently deleted from this panel, and every action is audit-logged.',
+      'Moderation is reversible (close / reopen, ban / unban, fix / reopen). Permanent deletes (accounts, files) demand a typed confirmation, and every action is audit-logged.',
     kpiSites: 'Sites online',
     kpiRooms: 'Live rooms',
     kpiServers: 'Servers',
@@ -110,6 +110,83 @@ const STRINGS = {
     confirmApprove: 'Approve this suggestion? It becomes a published feature.',
     confirmMaintenanceRun: 'Run the feedback review cycle now?',
     unknownError: 'unknown error',
+    stats: 'Activity — last 14 days',
+    chartAccounts: 'New accounts per day',
+    chartAudit: 'Admin actions per day',
+    totalsLine: 'Accounts {accounts} · disabled {disabled} · verified {verified} · devices {devices} · files {files} ({bytes})',
+    accounts: 'Registered accounts',
+    guestDevices: 'Guest devices',
+    files: 'Uploaded files',
+    usageByOwner: 'Storage by owner',
+    recentFiles: 'Files',
+    search: 'Search',
+    searchAccountsPh: 'Email or id…',
+    searchFilesPh: 'File, room, server…',
+    searchRoomsPh: 'Name or code…',
+    searchServersPh: 'Name, owner…',
+    searchFeedbackPh: 'Title, details, author…',
+    searchAuditPh: 'Type or detail…',
+    fileTypeFilter: 'Type',
+    allTypes: 'All',
+    typeRoom: 'Rooms',
+    typeServer: 'Servers',
+    typeProfile: 'Profiles',
+    ownerRoom: 'Room',
+    ownerServer: 'Server',
+    ownerProfile: 'Profile picture',
+    remoteStorage: 'Supabase Storage',
+    totalStorage: 'Total stored: {bytes} across {count} files',
+    noAccounts: 'No accounts registered on this site yet.',
+    noGuestDevices: 'No guest devices.',
+    noFiles: 'No uploaded files found.',
+    noUsage: 'Nothing stored yet.',
+    disabledPill: 'Disabled',
+    verifiedPill: 'Email verified',
+    unverifiedPill: 'Not verified',
+    revokedPill: 'Revoked',
+    lastSeen: 'Last seen {time}',
+    devicesWord: 'devices',
+    sessionsWord: 'active sessions',
+    keyEpoch: 'key epoch',
+    disableAccount: 'Disable',
+    enableAccount: 'Enable',
+    revokeSessions: 'Revoke all sessions',
+    verifyEmail: 'Mark verified',
+    unverifyEmail: 'Remove verification',
+    changeEmail: 'Change email',
+    resetPassword: 'Reset password',
+    deleteAccount: 'Delete forever',
+    revokeDevice: 'Revoke device',
+    deleteFile: 'Delete file',
+    confirmDisable: 'Disable {email}? They will be signed out everywhere and cannot log in until re-enabled.',
+    confirmEnable: 'Re-enable {email}? They can log in again.',
+    confirmRevokeSessions: 'Revoke every session for {email}? All their devices will be signed out.',
+    confirmVerify: 'Mark {email} as verified?',
+    confirmUnverify: 'Remove the verified mark from {email}?',
+    confirmRevokeDevice: 'Revoke device {device}? Its sessions die immediately.',
+    confirmDeleteFile: 'Permanently delete {path} ({size})? This cannot be undone.',
+    newEmailLabel: 'New email address',
+    newPasswordLabel: 'New password (8+ characters)',
+    confirmEmailLabel: 'Type the account email to confirm',
+    deleteAccountWarn: '{email} will be permanently deleted with all sessions, devices and profile pictures. This cannot be undone.',
+    passwordTooShort: 'The password must be at least 8 characters.',
+    emailInvalid: 'Enter a valid email address.',
+    emailMismatch: 'That does not match the account email.',
+    cancel: 'Cancel',
+    alertSiteDown: '{name} is offline right now.',
+    alertSiteBack: '{name} is back online.',
+    alertSlowSite: '{name} is responding slowly ({ms} ms).',
+    alertTitle: 'Site health',
+    peerKeyMissing: 'This site has no HUSH_ADMIN_KEY configured, so accounts and files cannot be managed remotely. Set it in that deployment\'s environment (same key as here).',
+    accountsLoadFailed: 'Could not load accounts for this site.',
+    filesLoadFailed: 'Could not load files for this site.',
+    errAccountNotFound: 'Account not found on this site.',
+    errInvalidAction: 'Unknown action.',
+    errDeleteConfirmation: 'Type the account email exactly to confirm deletion.',
+    errAdminSecret: 'SUPABASE_SECRET_KEY is required on this site for this action.',
+    errUnauthenticated: 'Session expired — unlock the panel again.',
+    bytes: '{value} B',
+    guestWord: 'Guest',
     never: '—'
   },
   ar: {
@@ -146,7 +223,7 @@ const STRINGS = {
     suggestionsTab: 'الاقتراحات',
     audit: 'سجل التدقيق',
     footNote:
-      'الإجراءات هنا قابلة للعكس (إغلاق / إعادة فتح، حظر / إلغاء حظر، إصلاح / إعادة فتح). لا يُحذف شيء نهائيًا من هذه اللوحة، وكل إجراء يُسجَّل في التدقيق.',
+      'الإشراف قابل للعكس (إغلاق / إعادة فتح، حظر / إلغاء حظر، إصلاح / إعادة فتح). الحذف النهائي (حسابات وملفات) يتطلب تأكيدًا كتابيًا، وكل إجراء يُسجَّل في التدقيق.',
     kpiSites: 'المواقع المتصلة',
     kpiRooms: 'الغرف النشطة',
     kpiServers: 'السيرفرات',
@@ -213,6 +290,83 @@ const STRINGS = {
     confirmApprove: 'اعتماد هذا الاقتراح؟ سيصبح ميزة منشورة.',
     confirmMaintenanceRun: 'تشغيل دورة مراجعة الملاحظات الآن؟',
     unknownError: 'خطأ غير معروف',
+    stats: 'النشاط — آخر 14 يومًا',
+    chartAccounts: 'حسابات جديدة يوميًا',
+    chartAudit: 'إجراءات إدارية يوميًا',
+    totalsLine: 'حسابات {accounts} · معطّلة {disabled} · موثّقة {verified} · أجهزة {devices} · ملفات {files} ({bytes})',
+    accounts: 'الحسابات المسجّلة',
+    guestDevices: 'أجهزة الضيوف',
+    files: 'الملفات المرفوعة',
+    usageByOwner: 'التخزين حسب المالك',
+    recentFiles: 'الملفات',
+    search: 'بحث',
+    searchAccountsPh: 'البريد أو المعرّف…',
+    searchFilesPh: 'ملف، غرفة، سيرفر…',
+    searchRoomsPh: 'الاسم أو الرمز…',
+    searchServersPh: 'الاسم، المالك…',
+    searchFeedbackPh: 'العنوان، التفاصيل، المؤلف…',
+    searchAuditPh: 'النوع أو التفاصيل…',
+    fileTypeFilter: 'النوع',
+    allTypes: 'الكل',
+    typeRoom: 'الغرف',
+    typeServer: 'السيرفرات',
+    typeProfile: 'الصور الشخصية',
+    ownerRoom: 'غرفة',
+    ownerServer: 'سيرفر',
+    ownerProfile: 'صورة شخصية',
+    remoteStorage: 'تخزين Supabase',
+    totalStorage: 'المخزَّن إجمالًا: {bytes} عبر {count} ملفًا',
+    noAccounts: 'لا حسابات مسجّلة على هذا الموقع بعد.',
+    noGuestDevices: 'لا أجهزة ضيوف.',
+    noFiles: 'لا ملفات مرفوعة.',
+    noUsage: 'لا شيء مخزَّن بعد.',
+    disabledPill: 'معطّل',
+    verifiedPill: 'بريد موثّق',
+    unverifiedPill: 'غير موثّق',
+    revokedPill: 'ملغي',
+    lastSeen: 'آخر ظهور {time}',
+    devicesWord: 'أجهزة',
+    sessionsWord: 'جلسات نشطة',
+    keyEpoch: 'عصر المفاتيح',
+    disableAccount: 'تعطيل',
+    enableAccount: 'تفعيل',
+    revokeSessions: 'إلغاء كل الجلسات',
+    verifyEmail: 'تعليم كموثّق',
+    unverifyEmail: 'إزالة التوثيق',
+    changeEmail: 'تغيير البريد',
+    resetPassword: 'إعادة تعيين كلمة المرور',
+    deleteAccount: 'حذف نهائي',
+    revokeDevice: 'إلغاء الجهاز',
+    deleteFile: 'حذف الملف',
+    confirmDisable: 'تعطيل {email}؟ سيُخرَج من كل أجهزته ولن يستطيع الدخول حتى إعادة تفعيله.',
+    confirmEnable: 'إعادة تفعيل {email}؟ سيتمكن من الدخول مجددًا.',
+    confirmRevokeSessions: 'إلغاء كل جلسات {email}؟ ستُخرَج كل أجهزته.',
+    confirmVerify: 'تعليم {email} كموثّق؟',
+    confirmUnverify: 'إزالة علامة التوثيق عن {email}؟',
+    confirmRevokeDevice: 'إلغاء الجهاز {device}؟ ستنتهي جلساته فورًا.',
+    confirmDeleteFile: 'حذف {path} نهائيًا ({size})؟ لا يمكن التراجع.',
+    newEmailLabel: 'عنوان البريد الجديد',
+    newPasswordLabel: 'كلمة المرور الجديدة (8+ أحرف)',
+    confirmEmailLabel: 'اكتب بريد الحساب للتأكيد',
+    deleteAccountWarn: 'سيُحذف {email} نهائيًا مع كل جلساته وأجهزته وصوره الشخصية. لا يمكن التراجع.',
+    passwordTooShort: 'كلمة المرور يجب أن تكون 8 أحرف على الأقل.',
+    emailInvalid: 'أدخل عنوان بريد صالحًا.',
+    emailMismatch: 'لا يطابق بريد الحساب.',
+    cancel: 'إلغاء',
+    alertSiteDown: '{name} غير متصل الآن.',
+    alertSiteBack: 'عاد {name} متصلًا.',
+    alertSlowSite: '{name} يستجيب ببطء ({ms} مللي ثانية).',
+    alertTitle: 'صحة المواقع',
+    peerKeyMissing: 'هذا الموقع بلا HUSH_ADMIN_KEY مُهيّأ، فلا يمكن إدارة حساباته وملفاته عن بُعد. اضبطه في بيئة ذلك النشر (نفس مفتاح هذا الموقع).',
+    accountsLoadFailed: 'تعذّر تحميل حسابات هذا الموقع.',
+    filesLoadFailed: 'تعذّر تحميل ملفات هذا الموقع.',
+    errAccountNotFound: 'الحساب غير موجود على هذا الموقع.',
+    errInvalidAction: 'إجراء غير معروف.',
+    errDeleteConfirmation: 'اكتب بريد الحساب حرفيًا لتأكيد الحذف.',
+    errAdminSecret: 'مطلوب SUPABASE_SECRET_KEY على هذا الموقع لهذا الإجراء.',
+    errUnauthenticated: 'انتهت الجلسة — افتح اللوحة مجددًا.',
+    bytes: '{value} بايت',
+    guestWord: 'ضيف',
     never: '—'
   }
 };
@@ -250,6 +404,16 @@ let sites = [];
 let feedbackTab = 'reports';
 let refreshTimer = null;
 let settingsDirty = false;
+/* v15.16: accounts / files / stats sections + instant health alerts. */
+let accountsData = null;
+let accountsSite = 'current';
+let filesData = null;
+let filesSite = 'current';
+let statsData = null;
+let prevSiteState = null;
+const activeAlerts = new Map();
+const searchValues = { rooms: '', servers: '', feedback: '', audit: '', accounts: '', files: '' };
+const debounceTimers = {};
 
 function t(key, vars = {}) {
   const dict = STRINGS[lang] || STRINGS.en;
@@ -291,6 +455,34 @@ function fmtUptime(sec) {
   return `${mins}m`;
 }
 
+function fmtBytes(bytes) {
+  let value = Math.max(0, Number(bytes) || 0);
+  const units = ['B', 'KB', 'MB', 'GB', 'TB'];
+  let unit = 0;
+  while (value >= 1024 && unit < units.length - 1) { value /= 1024; unit += 1; }
+  const shown = unit === 0 ? String(Math.round(value)) : value.toFixed(value >= 10 ? 1 : 2).replace(/\.?0+$/, '');
+  return t('bytes', { value: `${shown} ${units[unit]}` });
+}
+
+function errorText(code) {
+  const map = {
+    'peer-key-not-configured': 'peerKeyMissing',
+    'account-not-found': 'errAccountNotFound',
+    'invalid-action': 'errInvalidAction',
+    'delete-confirmation-required': 'errDeleteConfirmation',
+    'admin-secret-required': 'errAdminSecret',
+    'admin-session-required': 'errUnauthenticated'
+  };
+  const key = map[String(code || '')];
+  return key ? t(key) : String(code || t('unknownError'));
+}
+
+function matchesQuery(parts, query) {
+  const q = String(query || '').trim().toLowerCase();
+  if (!q) return true;
+  return parts.filter(Boolean).join(' ').toLowerCase().includes(q);
+}
+
 function applyLanguage(next, save = true) {
   lang = next === 'ar' ? 'ar' : 'en';
   if (save) storageSet(LANG_KEY, lang);
@@ -301,6 +493,10 @@ function applyLanguage(next, save = true) {
   for (const node of document.querySelectorAll('[data-t]')) {
     const key = node.getAttribute('data-t');
     if (key && STRINGS[lang][key]) node.textContent = STRINGS[lang][key];
+  }
+  for (const node of document.querySelectorAll('[data-t-ph]')) {
+    const key = node.getAttribute('data-t-ph');
+    if (key && STRINGS[lang][key]) node.setAttribute('placeholder', STRINGS[lang][key]);
   }
   for (const node of document.querySelectorAll('[data-t-title]')) {
     const key = node.getAttribute('data-t-title');
@@ -401,12 +597,20 @@ async function loadAll(force = false) {
   overview = overviewRes.data;
   if (sitesRes.ok && Array.isArray(sitesRes.data?.sites)) sites = sitesRes.data.sites;
   renderAll(true);
+  loadStats().catch(() => { /* section degrades alone */ });
+  loadAccounts().catch(() => { /* section degrades alone */ });
+  loadFiles().catch(() => { /* section degrades alone */ });
 }
 
 function renderAll(refreshSettings) {
   if (!overview) return;
   renderKpis();
   renderSites();
+  renderHealthAlerts();
+  renderSiteTabs();
+  renderStats();
+  renderAccounts();
+  renderFiles();
   if (refreshSettings) renderSettings();
   renderRooms();
   renderServers();
@@ -520,7 +724,7 @@ async function runAction(fn, confirmText) {
     await fn();
   } catch (error) {
     if (error?.status === 401) return false;
-    showAppError(t('actionFailed', { error: error?.message || t('unknownError') }));
+    showAppError(t('actionFailed', { error: errorText(error?.message) }));
     return false;
   }
   showAppError('');
@@ -543,7 +747,8 @@ function renderRooms() {
   const list = $('#rooms-list');
   const count = $('#rooms-count');
   if (!list) return;
-  const rooms = Array.isArray(overview.rooms) ? overview.rooms : [];
+  const rooms = (Array.isArray(overview.rooms) ? overview.rooms : [])
+    .filter((room) => matchesQuery([room.name, room.code, (room.participantNames || []).join(' ')], searchValues.rooms));
   if (count) count.textContent = String(rooms.length);
   if (!rooms.length) {
     list.replaceChildren(make('p', 'empty-note', t('noRooms')));
@@ -598,7 +803,8 @@ function renderServers() {
   const list = $('#servers-list');
   const count = $('#servers-count');
   if (!list) return;
-  const servers = Array.isArray(overview.servers) ? overview.servers : [];
+  const servers = (Array.isArray(overview.servers) ? overview.servers : [])
+    .filter((server) => matchesQuery([server.name, server.id, server.ownerName, server.description, (server.members || []).map((m) => m.name).join(' ')], searchValues.servers));
   if (count) count.textContent = String(servers.length);
   if (!servers.length) {
     list.replaceChildren(make('p', 'empty-note', t('noServers')));
@@ -702,7 +908,8 @@ function renderFeedback() {
   if (!list) return;
   const data = overview.feedback || {};
   const isReports = feedbackTab === 'reports';
-  const items = isReports ? (data.reports || []) : (data.suggestions || []);
+  const items = (isReports ? (data.reports || []) : (data.suggestions || []))
+    .filter((item) => matchesQuery([item.title, item.details, item.author, item.code, item.status], searchValues.feedback));
   if (!items.length) {
     list.replaceChildren(make('p', 'empty-note', t(isReports ? 'noReports' : 'noSuggestions')));
     return;
@@ -745,7 +952,8 @@ function renderFeedback() {
 function renderAudit() {
   const list = $('#audit-list');
   if (!list) return;
-  const entries = Array.isArray(overview.audit) ? overview.audit : [];
+  const entries = (Array.isArray(overview.audit) ? overview.audit : [])
+    .filter((entry) => matchesQuery([entry.type, entry.detail, entry.actor], searchValues.audit));
   if (!entries.length) {
     list.replaceChildren(make('p', 'empty-note', t('noAudit')));
     return;
@@ -759,6 +967,467 @@ function renderAudit() {
     const detail = entry.detail || entry.roomCode || entry.serverId || '';
     if (detail) card.append(make('div', 'row-meta', detail));
     if (entry.at) card.append(make('div', 'row-meta', fmtDateTime(entry.at)));
+    return card;
+  });
+  list.replaceChildren(...cards);
+}
+
+/* ---------- v15.16: instant health alerts (state-diffed each poll) ---------- */
+
+function renderHealthAlerts() {
+  const box = $('#health-alerts');
+  if (!box) return;
+  const now = Date.now();
+  for (const [key, alert] of [...activeAlerts.entries()]) {
+    if (alert.kind === 'alertSiteBack' && now - alert.at > 120_000) activeAlerts.delete(key);
+  }
+  const current = new Map();
+  for (const site of sites) {
+    const id = String(site.id || site.url || '');
+    current.set(id, site);
+    const name = site.name || site.id || site.url || '';
+    const wasOnline = prevSiteState ? prevSiteState.get(id) : undefined;
+    if (!site.online) {
+      activeAlerts.set(`down:${id}`, { kind: 'alertSiteDown', vars: { name }, level: 'danger', at: now });
+    } else {
+      activeAlerts.delete(`down:${id}`);
+      if (wasOnline === false) {
+        activeAlerts.set(`back:${id}`, { kind: 'alertSiteBack', vars: { name }, level: 'ok', at: now });
+      }
+      const latency = Number(site.latencyMs);
+      if (Number.isFinite(latency) && latency > 4000) {
+        activeAlerts.set(`slow:${id}`, { kind: 'alertSlowSite', vars: { name, ms: Math.round(latency) }, level: 'warn', at: now });
+      } else {
+        activeAlerts.delete(`slow:${id}`);
+      }
+    }
+  }
+  for (const key of [...activeAlerts.keys()]) {
+    const id = key.slice(key.indexOf(':') + 1);
+    if (!current.has(id)) activeAlerts.delete(key);
+  }
+  prevSiteState = new Map(sites.map((s) => [String(s.id || s.url || ''), Boolean(s.online)]));
+  if (!activeAlerts.size) {
+    box.hidden = true;
+    box.replaceChildren();
+    return;
+  }
+  box.hidden = false;
+  const rows = [make('strong', 'admin-alerts-title', t('alertTitle'))];
+  for (const alert of activeAlerts.values()) {
+    rows.push(make('p', `admin-alert is-${alert.level}`, t(alert.kind, alert.vars)));
+  }
+  box.replaceChildren(...rows);
+}
+
+/* ---------- v15.16: site tabs shared by accounts + files ---------- */
+
+function buildSiteTabs(wrap, selected, onSelect) {
+  if (!wrap) return;
+  const options = [];
+  const self = sites.find((s) => s.id === 'current');
+  options.push({ id: 'current', name: self?.name || 'This deployment' });
+  for (const site of sites) {
+    if (site.id && site.id !== 'current') options.push({ id: site.id, name: site.name || site.id });
+  }
+  const buttons = options.map((opt) => {
+    const btn = make('button', `admin-tab${opt.id === selected ? ' is-active' : ''}`, opt.name);
+    btn.type = 'button';
+    btn.setAttribute('role', 'tab');
+    btn.setAttribute('aria-selected', String(opt.id === selected));
+    btn.addEventListener('click', () => onSelect(opt.id));
+    return btn;
+  });
+  wrap.replaceChildren(...buttons);
+}
+
+function renderSiteTabs() {
+  buildSiteTabs($('#accounts-sites'), accountsSite, (id) => {
+    accountsSite = id;
+    renderSiteTabs();
+    loadAccounts().catch(() => { /* section error shown inside */ });
+  });
+  buildSiteTabs($('#files-sites'), filesSite, (id) => {
+    filesSite = id;
+    renderSiteTabs();
+    loadFiles().catch(() => { /* section error shown inside */ });
+  });
+}
+
+function setSectionError(selector, codeOrMessage, fallbackKey) {
+  const box = $(selector);
+  if (!box) return;
+  if (!codeOrMessage) {
+    box.hidden = true;
+    box.textContent = '';
+    return;
+  }
+  box.textContent = codeOrMessage && !String(codeOrMessage).includes(' ')
+    ? errorText(codeOrMessage)
+    : (codeOrMessage || t(fallbackKey));
+  box.hidden = false;
+}
+
+/* ---------- v15.16: stats + SVG charts (DOM-built, text-only) ---------- */
+
+async function loadStats() {
+  const res = await api('/stats');
+  if (!res.ok || !res.data?.ok) return;
+  statsData = res.data;
+  renderStats();
+}
+
+function buildChart(wrap, values) {
+  if (!wrap) return;
+  const NS = 'http://www.w3.org/2000/svg';
+  const svg = document.createElementNS(NS, 'svg');
+  svg.setAttribute('viewBox', '0 0 280 96');
+  svg.setAttribute('class', 'chart-svg');
+  svg.setAttribute('role', 'img');
+  const max = Math.max(1, ...values.map((v) => Number(v) || 0));
+  const baseline = document.createElementNS(NS, 'line');
+  baseline.setAttribute('x1', '0'); baseline.setAttribute('y1', '90');
+  baseline.setAttribute('x2', '280'); baseline.setAttribute('y2', '90');
+  baseline.setAttribute('class', 'chart-axis');
+  svg.append(baseline);
+  values.forEach((raw, i) => {
+    const value = Math.max(0, Number(raw) || 0);
+    const height = Math.max(value ? 2 : 0, Math.round((value / max) * 82));
+    const rect = document.createElementNS(NS, 'rect');
+    rect.setAttribute('x', String(i * 20 + 2));
+    rect.setAttribute('y', String(90 - height));
+    rect.setAttribute('width', '16');
+    rect.setAttribute('height', String(height));
+    rect.setAttribute('class', 'chart-bar');
+    const title = document.createElementNS(NS, 'title');
+    title.textContent = String(value);
+    rect.append(title);
+    svg.append(rect);
+  });
+  wrap.replaceChildren(svg);
+}
+
+function renderStats() {
+  const wrapTotals = $('#stats-totals');
+  const updated = $('#stats-updated');
+  if (updated) updated.textContent = statsData ? t('updatedAt', { time: fmtDateTime(statsData.generatedAt) }) : '';
+  if (!statsData) return;
+  const series = Array.isArray(statsData.series) ? statsData.series : [];
+  buildChart($('#chart-accounts'), series.map((r) => r.accounts));
+  buildChart($('#chart-audit'), series.map((r) => r.audit));
+  if (wrapTotals) {
+    const totals = statsData.totals || {};
+    wrapTotals.textContent = t('totalsLine', {
+      accounts: totals.accounts ?? '—',
+      disabled: totals.disabled ?? '—',
+      verified: totals.verified ?? '—',
+      devices: totals.devices ?? '—',
+      files: totals.filesCount ?? '—',
+      bytes: fmtBytes(totals.filesBytes || 0)
+    });
+  }
+}
+
+/* ---------- v15.16: typed-action dialog ---------- */
+
+let dialogState = null;
+
+function openActionDialog({ title, message, label, inputType = 'text', confirmLabel }) {
+  return new Promise((resolve) => {
+    const dlg = $('#action-dialog');
+    const input = $('#action-dialog-input');
+    const errBox = $('#action-dialog-error');
+    if (!dlg || !input) { resolve(null); return; }
+    $('#action-dialog-title').textContent = title || '';
+    $('#action-dialog-message').textContent = message || '';
+    $('#action-dialog-label').textContent = label || '';
+    $('#action-dialog-confirm').textContent = confirmLabel || '';
+    if (errBox) { errBox.hidden = true; errBox.textContent = ''; }
+    input.value = '';
+    input.type = inputType;
+    input.setAttribute('dir', inputType === 'password' ? 'ltr' : 'auto');
+    dialogState = { resolve, input, errBox };
+    if (typeof dlg.showModal === 'function') dlg.showModal();
+    else dlg.setAttribute('open', '');
+    window.setTimeout(() => input.focus({ preventScroll: true }), 30);
+  });
+}
+
+function closeActionDialog(result) {
+  const dlg = $('#action-dialog');
+  if (dlg && typeof dlg.close === 'function' && dlg.open) dlg.close();
+  else dlg?.removeAttribute?.('open');
+  const pending = dialogState;
+  dialogState = null;
+  pending?.resolve?.(result);
+}
+
+function bindActionDialog() {
+  $('#action-dialog-form')?.addEventListener('submit', (event) => {
+    event.preventDefault();
+    const state = dialogState;
+    if (!state) return;
+    closeActionDialog(state.input.value);
+  });
+  $('#action-dialog-cancel')?.addEventListener('click', () => closeActionDialog(null));
+}
+
+/* ---------- v15.16: accounts & devices ---------- */
+
+async function loadAccounts() {
+  const res = await api(`/accounts?site=${encodeURIComponent(accountsSite)}&q=${encodeURIComponent(searchValues.accounts)}`);
+  if (!res.ok || !res.data?.ok) {
+    accountsData = null;
+    setSectionError('#accounts-error', res.data?.error || '', 'accountsLoadFailed');
+    renderAccounts();
+    return;
+  }
+  accountsData = res.data;
+  setSectionError('#accounts-error', '', '');
+  renderAccounts();
+}
+
+async function postAccountAction(action, body = {}) {
+  const res = await api('/accounts/action', {
+    method: 'POST',
+    body: { site: accountsSite, action, ...body }
+  });
+  if (!res.ok) throw new Error(res.data?.error || t('unknownError'));
+  return res.data;
+}
+
+function deviceRow(device, { removable = true } = {}) {
+  const row = make('div', 'row-head');
+  const label = device.label || device.deviceId || '';
+  row.append(make('span', 'row-title', label));
+  if (device.guest) row.append(pill(t('guestWord')));
+  if (device.revoked) row.append(pill(t('revokedPill'), 'is-danger'));
+  if (device.lastSeenAt) row.append(make('span', 'row-meta', t('lastSeen', { time: fmtDateTime(device.lastSeenAt) })));
+  if (removable && !device.revoked && device.deviceId) {
+    const actions = make('div', 'row-actions');
+    actions.append(actionButton(t('revokeDevice'), async () => {
+      await runAction(async () => {
+        await postAccountAction('revoke-device', { deviceId: device.deviceId });
+      }, t('confirmRevokeDevice', { device: label || device.deviceId }));
+    }));
+    row.append(actions);
+  }
+  return row;
+}
+
+function renderAccounts() {
+  const list = $('#accounts-list');
+  const count = $('#accounts-count');
+  if (!list) return;
+  const all = Array.isArray(accountsData?.accounts) ? accountsData.accounts : [];
+  const accounts = all.filter((a) => matchesQuery([a.email, a.id], searchValues.accounts));
+  if (count) count.textContent = accountsData ? String(all.length) : '';
+  if (!accountsData) {
+    list.replaceChildren(make('p', 'empty-note', t('accountsLoadFailed')));
+    return;
+  }
+  if (!accounts.length) {
+    list.replaceChildren(make('p', 'empty-note', t('noAccounts')));
+  } else {
+    const cards = accounts.map((account) => {
+      const card = make('article', 'row-card');
+      const head = make('div', 'row-head');
+      const email = make('span', 'row-title row-code', account.email || account.id || '');
+      head.append(email);
+      if (account.disabled) head.append(pill(t('disabledPill'), 'is-danger'));
+      head.append(pill(account.emailVerified ? t('verifiedPill') : t('unverifiedPill'), account.emailVerified ? 'is-ok' : ''));
+      card.append(head);
+
+      const meta = make('div', 'row-meta');
+      const parts = [
+        `${account.deviceCount ?? 0} ${t('devicesWord')}`,
+        `${account.activeSessions ?? 0} ${t('sessionsWord')}`,
+        account.external || ''
+      ].filter(Boolean);
+      if (account.createdAt) parts.push(t('created', { time: fmtDateTime(account.createdAt) }));
+      if (account.lastSeenAt) parts.push(t('lastSeen', { time: fmtDateTime(account.lastSeenAt) }));
+      if (account.keyEpoch) parts.push(`${t('keyEpoch')}: ${account.keyEpoch}`);
+      meta.textContent = parts.join(' · ');
+      card.append(meta);
+
+      const devices = Array.isArray(account.devices) ? account.devices : [];
+      for (const device of devices.slice(0, 8)) card.append(deviceRow(device));
+
+      const actions = make('div', 'row-actions');
+      actions.append(actionButton(account.disabled ? t('enableAccount') : t('disableAccount'), async () => {
+        await runAction(async () => {
+          await postAccountAction(account.disabled ? 'enable' : 'disable', { id: account.id });
+        }, t(account.disabled ? 'confirmEnable' : 'confirmDisable', { email: account.email }));
+      }, account.disabled ? 'btn btn-primary btn-sm' : 'btn btn-quiet btn-sm'));
+      actions.append(actionButton(t('revokeSessions'), async () => {
+        await runAction(async () => {
+          await postAccountAction('revoke-sessions', { id: account.id });
+        }, t('confirmRevokeSessions', { email: account.email }));
+      }));
+      actions.append(actionButton(account.emailVerified ? t('unverifyEmail') : t('verifyEmail'), async () => {
+        await runAction(async () => {
+          await postAccountAction(account.emailVerified ? 'unverify' : 'verify', { id: account.id });
+        }, t(account.emailVerified ? 'confirmUnverify' : 'confirmVerify', { email: account.email }));
+      }));
+      actions.append(actionButton(t('changeEmail'), async () => {
+        const value = await openActionDialog({
+          title: t('changeEmail'),
+          message: account.email || '',
+          label: t('newEmailLabel'),
+          inputType: 'email',
+          confirmLabel: t('changeEmail')
+        });
+        if (value === null || value === undefined) return;
+        if (!/^[^\s@]{1,64}@[^\s@]{1,255}\.[^\s@]{2,}$/.test(String(value).trim())) {
+          showAppError(t('actionFailed', { error: t('emailInvalid') }));
+          return;
+        }
+        await runAction(async () => {
+          await postAccountAction('change-email', { id: account.id, email: String(value).trim() });
+        });
+      }));
+      actions.append(actionButton(t('resetPassword'), async () => {
+        const value = await openActionDialog({
+          title: t('resetPassword'),
+          message: account.email || '',
+          label: t('newPasswordLabel'),
+          inputType: 'password',
+          confirmLabel: t('resetPassword')
+        });
+        if (value === null || value === undefined) return;
+        if (String(value).length < 8) {
+          showAppError(t('actionFailed', { error: t('passwordTooShort') }));
+          return;
+        }
+        await runAction(async () => {
+          await postAccountAction('reset-password', { id: account.id, password: String(value) });
+        });
+      }));
+      const deleteBtn = actionButton(t('deleteAccount'), async () => {
+        const value = await openActionDialog({
+          title: t('deleteAccount'),
+          message: t('deleteAccountWarn', { email: account.email || '' }),
+          label: t('confirmEmailLabel'),
+          inputType: 'text',
+          confirmLabel: t('deleteAccount')
+        });
+        if (value === null || value === undefined) return;
+        if (String(value).trim().toLowerCase() !== String(account.email || '').toLowerCase()) {
+          showAppError(t('actionFailed', { error: t('emailMismatch') }));
+          return;
+        }
+        await runAction(async () => {
+          await postAccountAction('delete', { id: account.id, confirmEmail: String(value).trim() });
+        });
+      }, 'btn btn-quiet btn-sm admin-danger-btn');
+      actions.append(deleteBtn);
+      card.append(actions);
+      return card;
+    });
+    list.replaceChildren(...cards);
+  }
+  renderGuestDevices();
+}
+
+function renderGuestDevices() {
+  const wrap = $('#guest-devices-list');
+  if (!wrap) return;
+  const guests = Array.isArray(accountsData?.guestDevices) ? accountsData.guestDevices : [];
+  if (!guests.length) {
+    wrap.replaceChildren(make('p', 'empty-note', t('noGuestDevices')));
+    return;
+  }
+  wrap.replaceChildren(...guests.slice(0, 40).map((device) => {
+    const card = make('article', 'row-card');
+    card.append(deviceRow(device));
+    return card;
+  }));
+}
+
+/* ---------- v15.16: files ---------- */
+
+async function loadFiles() {
+  const res = await api(`/files?site=${encodeURIComponent(filesSite)}`);
+  if (!res.ok || !res.data?.ok) {
+    filesData = null;
+    setSectionError('#files-error', res.data?.error || '', 'filesLoadFailed');
+    renderFiles();
+    return;
+  }
+  filesData = res.data;
+  setSectionError('#files-error', '', '');
+  renderFiles();
+}
+
+function ownerLabel(ownerType) {
+  if (ownerType === 'server') return t('typeServer');
+  if (ownerType === 'profile') return t('typeProfile');
+  return t('typeRoom');
+}
+
+function renderFiles() {
+  const usageWrap = $('#files-usage');
+  const list = $('#files-list');
+  const total = $('#files-total');
+  if (!usageWrap || !list) return;
+  if (total) {
+    total.textContent = filesData
+      ? t('totalStorage', { bytes: fmtBytes(filesData.totalBytes || 0), count: filesData.listedFiles ?? 0 })
+      : '';
+  }
+  if (!filesData) {
+    usageWrap.replaceChildren(make('p', 'empty-note', t('filesLoadFailed')));
+    list.replaceChildren();
+    return;
+  }
+  const usage = Array.isArray(filesData.usage) ? filesData.usage : [];
+  if (!usage.length) {
+    usageWrap.replaceChildren(make('p', 'empty-note', t('noUsage')));
+  } else {
+    const rows = usage.slice(0, 40).map((row) => {
+      const card = make('article', 'row-card');
+      const head = make('div', 'row-head');
+      head.append(pill(ownerLabel(row.ownerType)));
+      head.append(make('span', 'row-code', row.ownerId || ''));
+      if (row.remote) head.append(pill(t('remoteStorage')));
+      const meta = make('div', 'row-meta', `${fmtBytes(row.bytes || 0)}${row.fileCount ? ` · ${row.fileCount}` : ''}`);
+      card.append(head, meta);
+      return card;
+    });
+    usageWrap.replaceChildren(...rows);
+  }
+
+  const typeFilter = String($('#files-type')?.value || '');
+  const files = (Array.isArray(filesData.files) ? filesData.files : [])
+    .filter((f) => !typeFilter || f.ownerType === typeFilter)
+    .filter((f) => matchesQuery([f.name, f.path, f.ownerId, f.channelId], searchValues.files));
+  if (!files.length) {
+    list.replaceChildren(make('p', 'empty-note', t('noFiles')));
+    return;
+  }
+  const cards = files.slice(0, 120).map((file) => {
+    const card = make('article', 'row-card');
+    const head = make('div', 'row-head');
+    head.append(make('span', 'row-title row-code', file.name || file.path || ''));
+    head.append(pill(ownerLabel(file.ownerType)));
+    card.append(head);
+    const meta = make('div', 'row-meta');
+    const parts = [file.path || '', fmtBytes(file.size || 0)];
+    if (file.channelId) parts.push(file.channelId);
+    if (file.modifiedAt) parts.push(fmtDateTime(file.modifiedAt));
+    meta.textContent = parts.filter(Boolean).join(' · ');
+    card.append(meta);
+    const actions = make('div', 'row-actions');
+    actions.append(actionButton(t('deleteFile'), async () => {
+      await runAction(async () => {
+        const res = await api('/files/delete', {
+          method: 'POST',
+          body: { site: filesSite, path: file.path }
+        });
+        if (!res.ok) throw new Error(res.data?.error || t('unknownError'));
+      }, t('confirmDeleteFile', { path: file.path || file.name || '', size: fmtBytes(file.size || 0) }));
+    }, 'btn btn-quiet btn-sm admin-danger-btn'));
+    card.append(actions);
     return card;
   });
   list.replaceChildren(...cards);
@@ -842,6 +1511,31 @@ async function submitSettings(event) {
   }
 }
 
+function bindSearches() {
+  const debouncedAccounts = () => {
+    clearTimeout(debounceTimers.accounts);
+    debounceTimers.accounts = setTimeout(() => loadAccounts().catch(() => { /* shown inline */ }), 350);
+  };
+  const bindings = [
+    ['#rooms-search', 'rooms', () => renderRooms()],
+    ['#servers-search', 'servers', () => renderServers()],
+    ['#feedback-search', 'feedback', () => renderFeedback()],
+    ['#audit-search', 'audit', () => renderAudit()],
+    ['#accounts-search', 'accounts', debouncedAccounts],
+    ['#files-search', 'files', () => renderFiles()]
+  ];
+  for (const [selector, key, onInput] of bindings) {
+    const input = $(selector);
+    if (!input) continue;
+    input.addEventListener('input', () => {
+      searchValues[key] = input.value;
+      onInput();
+    });
+  }
+  $('#files-type')?.addEventListener('change', () => renderFiles());
+  bindActionDialog();
+}
+
 function init() {
   initTheme();
   applyLanguage(lang, false);
@@ -891,6 +1585,7 @@ function init() {
   }
 
   bindTabs();
+  bindSearches();
 
   if (token) {
     (async () => {

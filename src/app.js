@@ -463,6 +463,8 @@ export async function createHushServer({
     dataDir,
     log,
     version: HUSH_VERSION,
+    uploadsDir,
+    serverStore,
     healthExtra: () => ({
       ping: pingOpServer.getStats(),
       guard: hushGuard.stats(),

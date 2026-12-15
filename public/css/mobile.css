@@ -1984,11 +1984,16 @@ a.btn { touch-action: manipulation; }
 @media (min-width: 2800px) {
   .container { max-width: 1760px; }
 }
-/* Floating layers always respect the notch/home-indicator safe areas. */
-dialog,
+/* Floating layers always respect the notch/home-indicator safe areas.
+   NOTE: never set margin-inline on <dialog> — the UA centres modal dialogs
+   with margin-inline:auto, and overriding it docks the dialog to one edge
+   (the v15.15.0 bug seen in the "open a room" dialog at wide widths). */
+dialog {
+  margin-inline: auto;
+  max-width: calc(100vw - env(safe-area-inset-left, 0px) - env(safe-area-inset-right, 0px) - 16px);
+}
 .ctx-menu,
-.more-sheet,
-.toast-region {
+.more-sheet {
   margin-inline: max(0px, env(safe-area-inset-left, 0px)) max(0px, env(safe-area-inset-right, 0px));
 }
 .toast-region {
@@ -2009,4 +2014,36 @@ dialog,
   .btn, .icon-button, button, a { forced-color-adjust: auto; }
   dialog, .ctx-menu, .more-sheet { border: 1px solid CanvasText; }
 }
+
+/* ==========================================================================
+   v15.16 — room-bar anti-squeeze + password-wrap direction.
+   Live-audit findings (RTL, 320–2560px):
+   1) .session-timer was flex-shrunk until its digits wrapped one per line
+      (the tall vertical pill in the room top bar at >=1024px).
+   2) At <=390px the room top bar's actions ran off the left edge —
+      buttons became unreachable. Wrapping the bar puts everything on
+      screen instead of clipping it.
+   3) .password-wrap inherited RTL while its input is LTR, so the
+      eye/dice buttons landed opposite the reserved padding and covered
+      the placeholder text.
+   ========================================================================== */
+.session-timer,
+.session-timer span,
+.ping-badge,
+.ping-op-badge {
+  flex: none;
+  white-space: nowrap;
+}
+
+.room-bar .room-status { flex: none; }
+.room-bar code { white-space: nowrap; }
+.room-bar-actions { min-width: 0; }
+
+@media (max-width: 1100px) {
+  .room-bar { flex-wrap: wrap; row-gap: 6px; }
+  .room-bar-actions { flex-wrap: wrap; row-gap: 6px; }
+}
+
+.password-wrap { direction: ltr; }
+.password-wrap input { padding-inline-end: 88px; }
 
