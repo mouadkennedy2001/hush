@@ -121,15 +121,15 @@ test('v15.13 i18n keys exist for the new menu entries', async () => {
   assert.deepEqual(ui['control.downloadDesktop'], ['Download app', 'تنزيل التطبيق']);
 });
 
-test('v15.13 version pins: 15.24.0 everywhere, responsive 1.3.0 under admin 1.0.0 on top of the libraries log', async () => {
+test('v15.13 version pins: 15.25.0 everywhere, responsive 1.3.0 under admin 1.0.0 on top of the libraries log', async () => {
   const pkg = await readJson('package.json');
-  assert.equal(pkg.version, '15.24.0');
+  assert.equal(pkg.version, '15.25.0');
   const constants = await read('src/constants.js');
-  assert.match(constants, /HUSH_VERSION = '15\.24\.0'/);
+  assert.match(constants, /HUSH_VERSION = '15\.25\.0'/);
   const changelog = await readJson('public/changelog.json');
-  assert.equal(changelog.version, '15.24.0');
-  assert.match(changelog.entries[0].titleEn, /^v15\.24\.0:/, 'v15.14.1 entry on top');
-  assert.match(changelog.entries[0].titleAr, /^v15\.24\.0:/, 'Arabic title matches');
+  assert.equal(changelog.version, '15.25.0');
+  assert.match(changelog.entries[0].titleEn, /^v15\.25\.0:/, 'v15.14.1 entry on top');
+  assert.match(changelog.entries[0].titleAr, /^v15\.25\.0:/, 'Arabic title matches');
   assert.ok(changelog.entries.some((e) => /^v15\.14:/.test(e.titleEn)), 'v15.14 entry retained below');
   assert.equal(changelog.entries[0].pointsEn.length, changelog.entries[0].pointsAr.length);
   assert.ok(changelog.entries.some((e) => /^v15\.12\.1:/.test(e.titleEn)), 'v15.12.1 hotfix retained below');
@@ -149,7 +149,7 @@ test('v15.13 version pins: 15.24.0 everywhere, responsive 1.3.0 under admin 1.0.
   assert.ok(libs.entries.some((e) => e.library === 'responsive' && e.version === '1.2.0'), 'responsive 1.2.0 retained below');
   assert.ok(libs.entries.some((e) => e.library === 'accounts' && e.version === '1.0.1'), 'accounts 1.0.1 retained below');
   const cargo = await read('desktop/src-tauri/Cargo.toml');
-  assert.match(cargo, /version = "15\.24\.0"/);
+  assert.match(cargo, /version = "15\.25\.0"/);
   const conf = await readJson('desktop/src-tauri/tauri.conf.json');
-  assert.equal(conf.version, '15.24.0');
+  assert.equal(conf.version, '15.25.0');
 });

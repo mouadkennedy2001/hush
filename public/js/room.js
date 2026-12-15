@@ -63,6 +63,7 @@ import { E2eeKeyExchange } from './e2ee-channel.js';
 import { initActivity, getOutgoingActivity, createPlayingChip, createPlayingLine, cleanClientActivity, activityVisibleIn } from './activity.js';
 import { openProfileCard } from './profile-card.js';
 import { initAccounts } from './accounts.js';
+import { initSecretVault } from './secret-vault.js';
 import { MediaPlaybackController, safeMediaUrl } from './media-play.js';
 
 const $ = (selector, root = document) => root.querySelector(selector);
@@ -1129,6 +1130,7 @@ function roomKeyId() { return `room_${state.code}`; }
 
 async function prepareRoomKey() {
   if (!e2eeSupported()) throw new Error('e2ee-unsupported');
+  await initSecretVault();
   const raw = state.roomKeyFromUrl || state.roomEncryption.raw || loadServerKey(roomKeyId()) || generateKeyRaw();
   const key = await importE2eeKey(raw);
   return { raw, key, kid: await keyFingerprint(raw) };

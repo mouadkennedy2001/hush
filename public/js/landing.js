@@ -14,6 +14,7 @@ import { initAppUpdate } from './app-update.js';
 import { initNavMore } from './nav-more.js';
 import { initAppDownloadMenu } from './app-download.js';
 import { initAccounts } from './accounts.js';
+import { initSecretVault } from './secret-vault.js';
 
 const $ = (selector, root = document) => root.querySelector(selector);
 const $$ = (selector, root = document) => [...root.querySelectorAll(selector)];
@@ -187,7 +188,7 @@ function renderServers(servers, query = '') {
     copy.textContent = t('server.copyInvite');
     copy.title = t('server.copyInvite');
     copy.addEventListener('click', async () => {
-      try { await navigator.clipboard.writeText(inviteUrl(server)); toast(t('toast.inviteCopied')); }
+      try { await initSecretVault(); await navigator.clipboard.writeText(inviteUrl(server)); toast(t('toast.inviteCopied')); }
       catch { toast(t('toast.copyFailed'), 4200); }
     });
     card.append(copy);

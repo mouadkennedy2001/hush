@@ -1,13 +1,19 @@
 // Client-side end-to-end encryption for permanent servers.
 //
-// The AES-GCM key is generated in the browser, stored in localStorage for
-// offline history, and shared out-of-band (invite link fragment `#key=...`)
-// or peer-to-peer over a WebRTC Data Channel. The server only ever receives
-// ciphertext plus the public fingerprint (`kid`) of the key.
+// The AES-GCM key is generated in the browser, stored in the IndexedDB
+// secret vault (secret-vault.js, v15.25; legacy localStorage keys are
+// migrated on first use) for offline history, and shared out-of-band
+// (invite link fragment `#key=...`) or peer-to-peer over a WebRTC Data
+// Channel. The server only ever receives ciphertext plus the public
+// fingerprint (`kid`) of the key.
 //
 // Honest limits: this is a shared group key, not Signal's Double Ratchet.
 // There is no forward secrecy, no post-compromise security, and no per-device
 // identity signature. Anyone who has the key can read (and forge) messages.
+// The vault is same-origin readable by page script, so it does not protect
+// against XSS in our own pages — it keeps raw keys out of localStorage.
+
+import { peekSecret, setSecret, deleteSecret } from './secret-vault.js';
 
 export const E2EE_VERSION = 1;
 export const E2EE_ALGORITHM = 'A256GCM';
@@ -174,7 +180,7 @@ export function serverKeyStorageId(serverId) {
 
 export function loadServerKey(serverId) {
   try {
-    const raw = localStorage.getItem(serverKeyStorageId(serverId)) || '';
+    const raw = peekSecret(serverKeyStorageId(serverId)) || '';
     return /^[A-Za-z0-9_-]{43}$/.test(raw) ? raw : '';
   } catch {
     return '';
@@ -184,7 +190,7 @@ export function loadServerKey(serverId) {
 export function saveServerKey(serverId, rawKey) {
   try {
     if (!/^[A-Za-z0-9_-]{43}$/.test(String(rawKey || ''))) return false;
-    localStorage.setItem(serverKeyStorageId(serverId), rawKey);
+    setSecret(serverKeyStorageId(serverId), rawKey);
     return true;
   } catch {
     return false;
@@ -192,7 +198,7 @@ export function saveServerKey(serverId, rawKey) {
 }
 
 export function clearServerKey(serverId) {
-  try { localStorage.removeItem(serverKeyStorageId(serverId)); } catch { /* ignore */ }
+  try { deleteSecret(serverKeyStorageId(serverId)); } catch { /* ignore */ }
 }
 
 export function formatKeyCode(serverId, rawKey) {

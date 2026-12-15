@@ -7,12 +7,20 @@
  * Guest mode stays the default: without an account nothing changes,
  * the device simply registers its public key (device-keys.js) so
  * room-key wrapping works later. Passwords are sent once to the API
- * and never stored; only the opaque session token is kept locally.
+ * and never stored; only the opaque session token is kept, in the
+ * IndexedDB secret vault (secret-vault.js, v15.25 — legacy
+ * localStorage tokens are migrated on first use). The account email
+ * + key epoch in ACCOUNT_KEY are display metadata, not secrets, and
+ * stay in localStorage.
  */
 
 import { getLanguage } from './i18n.js';
 import { getDeviceId } from './servers.js';
 import { getOrCreateDeviceKeys, registerDeviceKeyWithServer } from './device-keys.js';
+import {
+  ACCOUNT_TOKEN_SECRET, initSecretVault, peekSecret, setSecret, deleteSecret,
+  clearSecretsByPrefix, flushSecretWrites
+} from './secret-vault.js';
 
 const TOKEN_KEY = 'hush:account-token';
 const ACCOUNT_KEY = 'hush:account';
@@ -22,13 +30,15 @@ function pick(en, ar) {
 }
 
 export function getAccountToken() {
-  try { return localStorage.getItem(TOKEN_KEY) || ''; } catch { return ''; }
+  try { return peekSecret(ACCOUNT_TOKEN_SECRET) || ''; } catch { return ''; }
 }
 
 function saveAccountSession(token, account) {
   try {
-    if (token) localStorage.setItem(TOKEN_KEY, token);
-    else localStorage.removeItem(TOKEN_KEY);
+    if (token) setSecret(ACCOUNT_TOKEN_SECRET, token);
+    else deleteSecret(ACCOUNT_TOKEN_SECRET);
+    // Drop the legacy slot so a pre-v15.25 token can never shadow the vault.
+    try { localStorage.removeItem(TOKEN_KEY); } catch { /* ignore */ }
     if (account) localStorage.setItem(ACCOUNT_KEY, JSON.stringify({ email: account.email || '', keyEpoch: account.keyEpoch || 1 }));
     else localStorage.removeItem(ACCOUNT_KEY);
   } catch { /* storage unavailable: session lives for this page only */ }
@@ -63,6 +73,7 @@ export async function registerAccount({ email, password }) {
   const data = await res.json().catch(() => ({}));
   if (!res.ok) throw new Error(data.error || 'register-failed');
   saveAccountSession(data.token, data.account);
+  await flushSecretWrites();
   return data;
 }
 
@@ -75,6 +86,7 @@ export async function loginAccount({ email, password }) {
   const data = await res.json().catch(() => ({}));
   if (!res.ok) throw new Error(data.error || 'login-failed');
   saveAccountSession(data.token, data.account);
+  await flushSecretWrites();
   return data;
 }
 
@@ -171,10 +183,11 @@ export async function rotateMyKeys() {
   if (!res.ok) throw new Error(data.error || 'rotate-failed');
   // Local copies of the old-epoch server group keys are destroyed too,
   // so this browser must fetch fresh wrapped keys after rotating.
+  // Keys live in the secret vault (v15.25); clearSecretsByPrefix also
+  // sweeps any not-yet-migrated legacy localStorage slots.
   try {
-    for (const key of Object.keys(localStorage)) {
-      if (key.startsWith('hush:e2ee:')) localStorage.removeItem(key);
-    }
+    await initSecretVault();
+    await clearSecretsByPrefix('hush:e2ee:');
   } catch { /* ignore */ }
   return data;
 }
@@ -255,6 +268,7 @@ function refreshButtonLabel() {
 async function renderDevices() {
   if (!devicesEl) return;
   devicesEl.replaceChildren();
+  await initSecretVault();
   if (!getAccountToken()) return;
   let devices = [];
   try {
@@ -464,8 +478,11 @@ function buildDialog() {
   document.body.appendChild(dialog);
 }
 
-export function initAccounts() {
+export async function initAccounts() {
   if (typeof document === 'undefined') return;
+  // Warm the secret vault (IndexedDB load + legacy migration) before
+  // any synchronous token reads below. Never rejects.
+  await initSecretVault();
   accountButton = document.querySelector('[data-account-btn]');
   if (!accountButton) {
     // Prefer .nav-core explicitly: a selector LIST returns the first match
@@ -488,7 +505,8 @@ export function initAccounts() {
   if (!dialog) buildDialog();
   refreshButtonLabel();
 
-  const openDialog = () => {
+  const openDialog = async () => {
+    await initSecretVault();
     if (!dialog) buildDialog();
     if (typeof dialog.showModal === 'function' && !dialog.open) dialog.showModal();
     // Register/link this device's public key silently (guest or account).

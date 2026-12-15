@@ -1,7 +1,7 @@
 export const MAX_MESSAGE_LENGTH = 2000;
 export const MAX_NAME_LENGTH = 32;
 // Product version shown by /version, /api/health and the changelog header.
-export const HUSH_VERSION = '15.24.0';
+export const HUSH_VERSION = '15.25.0';
 // Chat attachments: images/text/archives stay at 8 MB; videos get 100 MB.
 export const MAX_UPLOAD_BYTES = 8 * 1024 * 1024;
 export const MAX_VIDEO_UPLOAD_BYTES = 100 * 1024 * 1024;

@@ -60,6 +60,7 @@ import { initAppUpdate } from './app-update.js';
 import { initActivity, getOutgoingActivity, createPlayingChip, createPlayingLine, cleanClientActivity, activityVisibleIn } from './activity.js';
 import { openProfileCard } from './profile-card.js';
 import { initAccounts } from './accounts.js';
+import { initSecretVault } from './secret-vault.js';
 import { MediaPlaybackController, safeMediaUrl } from './media-play.js';
 
 const $ = (s, r = document) => r.querySelector(s);
@@ -1411,6 +1412,7 @@ function inviteUrl() {
 
 async function copyInvite() {
   if (!state.server) return;
+  await initSecretVault();
   const url = inviteUrl();
   const copied = await copyText(url);
   if (copied) toast(t('toast.inviteCopied'), 'info', 2400);
@@ -1499,6 +1501,7 @@ async function setupServerEncryption(server) {
     return;
   }
 
+  await initSecretVault();
   const localRaw = loadServerKey(state.serverId);
   const candidates = [];
   if (pending) candidates.push({ raw: pending, source: 'link' });
@@ -1733,6 +1736,7 @@ async function enableServerEncryption() {
   if (!e2eeSupported()) { toast(t('server.e2eeUnsupported'), 'error', 4200); return; }
   if (!window.confirm(t('server.e2eeEnableConfirm'))) return;
   if (els.e2eeEnable) els.e2eeEnable.disabled = true;
+  await initSecretVault();
   const previousKey = loadServerKey(state.serverId);
   let rawKey = state.e2ee.raw || previousKey || generateKeyRaw();
   try {
@@ -1906,6 +1910,7 @@ function openKeyDialog() {
     toast(t(copied ? 'server.e2eeKeyCopied' : 'toast.copyFailed'), copied ? 'info' : 'error', 2600);
   });
   copyInvite.addEventListener('click', async () => {
+    await initSecretVault();
     const copied = await copyText(inviteUrl());
     toast(t(copied ? 'toast.inviteCopied' : 'toast.copyFailed'), copied ? 'info' : 'error', 2600);
   });

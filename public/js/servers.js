@@ -3,6 +3,7 @@
 
 import { emojiUrl } from './emoji.js';
 import { e2eeSupported, generateKeyRaw, keyFingerprint, loadServerKey, saveServerKey, withKeyFragment } from './e2ee.js';
+import { initSecretVault, flushSecretWrites } from './secret-vault.js';
 
 const DEVICE_KEY = 'hush:device';
 
@@ -56,7 +57,11 @@ export async function createServer({ name, iconEmojiId, ownerName }) {
   });
   const data = await res.json().catch(() => ({}));
   if (!res.ok) throw new Error(data.error || 'create-failed');
-  if (rawKey && data.server?.id) saveServerKey(data.server.id, rawKey);
+  if (rawKey && data.server?.id) {
+    await initSecretVault();
+    saveServerKey(data.server.id, rawKey);
+    await flushSecretWrites();
+  }
   // A1: persist the opaque session token issued for this server.
   try {
     if (data.sessionToken && data.server?.id) {
