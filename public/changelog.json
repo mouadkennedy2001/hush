@@ -1,6 +1,25 @@
 {
-  "version": "15.16.0",
+  "version": "15.17.0",
   "entries": [
+    {
+      "date": "2026-12-15",
+      "ts": 1798056400000,
+      "kind": "feature",
+      "kindEn": "Feature",
+      "kindAr": "ميزة",
+      "titleEn": "v15.17.0: Discord-style 'Playing now' presence — the desktop app auto-detects the game you are running (Tauri get_running_games, polled every 20s) or lets you pick one manually (40+ curated cross-platform titles or a custom name + platform), broadcasts it only from inside the app, and shows it in server member lists, room people lists, voice rooms and tiles, chat messages (stamped at send time) and a new click-to-open profile card; full privacy control with auto/manual/hidden share modes and per-area show toggles",
+      "titleAr": "v15.17.0: حالة «يلعب الآن» على طريقة ديسكورد — التطبيق يكشف تلقائيًا اللعبة الجارية (أمر get_running_games في Tauri يُستطلع كل 20 ثانية) أو يتيح اختيارها يدويًا (أكثر من 40 لعبة عبر المنصات أو اسم مخصص + المنصة)، ويبثّها من داخل التطبيق فقط، وتظهر في قوائم أعضاء السيرفرات وقوائم أعضاء الغرف والغرف الصوتية والبلاطات ورسائل الشات (مختومة وقت الإرسال) وبطاقة بروفايل جديدة تُفتح بالنقر؛ مع تحكم كامل بالخصوصية (أوضاع تلقائي/يدوي/مخفي ومفاتيح إظهار لكل منطقة)",
+      "pointsEn": [
+        "DESKTOP DETECTION (Rust, desktop/src-tauri): new `get_running_games` Tauri command — three layers (known-process database, window-title keywords, humanized process-name fallback) with a denylist (browsers, Discord, launchers, system processes, Hush itself); Windows uses tasklist + PowerShell window titles, other platforms match known processes via ps. The web client polls it every 20s inside the app only and broadcasts changes over the existing socket.",
+        "PRESENCE + MANUAL MODE (src/activity.js, src/realtime.js): one `activity:update` event serves rooms and servers — server-cleaned shape {name, platform, source, startedAt} (64-char name cap, URL/path shapes rejected, rate-limited), fanned out as peer:updated in rooms and server:activity:updated + voice occupancy in servers; presence only, never stored in the database. Share modes in the new Playing-status settings card: auto (detected game, manual game as fallback), manual (curated 40-title picker or custom name + platform PC/Steam/Xbox/PlayStation/Nintendo/other), hidden (broadcasts nothing). Broadcasting exists only in the desktop app; the web client renders others' activities and disables the broadcast controls with a desktop-only note.",
+        "SURFACES + PROFILE CARD (public/js/activity.js, profile-card.js, room.js, server.js): 'Playing X · platform' chips/lines in server member lists, room people lists, voice occupant lists and tiles, and chat messages — a server-stamped authorActivity snapshot at send time kept in history, falling back to the author's live activity; clicking a member, occupant or message author opens a new profile popover (avatar, badges, role/device, playing block with duration). Viewer-side show-in toggles (members/voice/chat/profile, hush:activity) re-render instantly."
+      ],
+      "pointsAr": [
+        "كشف الديسكتوب (Rust في desktop/src-tauri): أمر Tauri جديد ‎get_running_games بثلاث طبقات (قاعدة عمليات معروفة، وكلمات مفتاحية في عناوين النوافذ، واسم عملية مقروء كاحتياطي) مع قائمة رفض (متصفحات وديسكورد ولانشرات وعمليات نظام وHush نفسه)؛ ويندوز يستخدم tasklist مع عناوين نوافذ PowerShell، والمنصات الأخرى تطابق العمليات المعروفة عبر ‎ps. والعميل يستطلعه كل 20 ثانية داخل التطبيق فقط ويبث التغييرات عبر السوكيت نفسه.",
+        "الحضور + الوضع اليدوي (src/activity.js وsrc/realtime.js): حدث واحد ‎activity:update يخدم الغرف والسيرفرات — شكل منظّف خادميًا {name, platform, source, startedAt} (اسم بحد 64 حرفًا، وأشكال URL/المسارات مرفوضة، وحد معدّل)، ويُبث كـpeer:updated في الغرف وكـserver:activity:updated مع إشغال الصوت في السيرفرات؛ حضور لحظي فقط ولا يُخزَّن في القاعدة أبدًا. أوضاع المشاركة في بطاقة «حالة اللعب» الجديدة: تلقائي (اللعبة المكتشفة واليدوية احتياطيًا)، ويدوي (منتقي 40 لعبة جاهزة أو اسم مخصص + منصة PC/Steam/Xbox/PlayStation/Nintendo/أخرى)، ومخفي (لا يبث شيئًا). والبث موجود في تطبيق الديسكتوب فقط؛ عميل الويب يعرض حالات الآخرين ويعطّل عناصر البث مع ملاحظة «للديسكتوب فقط».",
+        "الأسطح + بطاقة البروفايل (public/js/activity.js وprofile-card.js وroom.js وserver.js): شرائح وأسطر «يلعب X · المنصة» في قوائم أعضاء السيرفرات وقوائم أعضاء الغرف وقوائم مشغولي الصوت والبلاطات ورسائل الشات — لقطة ‎authorActivity يختمها السيرفر وقت الإرسال وتُحفظ في التاريخ، مع سقوط لنشاط الكاتب الحي عند العرض؛ والنقر على عضو أو مشارك صوتي أو كاتب رسالة يفتح بطاقة بروفايل جديدة (صورة وشارات ودور/جهاز وكتلة لعب مع المدة). ومفاتيح إظهار جهة المشاهد (أعضاء/صوت/شات/بروفايل في ‎hush:activity) تُعيد العرض فورًا."
+      ]
+    },
     {
       "date": "2026-12-14",
       "ts": 1797970000000,

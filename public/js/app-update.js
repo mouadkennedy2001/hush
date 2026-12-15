@@ -30,7 +30,7 @@ function tauriCore() {
 // v15.9 bridge resolver: on remote (https) pages `window.__TAURI__` is
 // sometimes absent while the IPC function still exists. Fall back to
 // `window.__TAURI_INTERNALS__.invoke`, and finally to a minimal shim.
-function tauriInvoke() {
+export function tauriInvoke() {
   const core = tauriCore();
   if (core) return (name, args) => core.invoke(name, args || {});
   const internals = typeof window !== 'undefined' ? window.__TAURI_INTERNALS__ : null;
@@ -56,7 +56,7 @@ function errorText(error) {
 // then (4) open the installer URL directly. Every step shows the real
 // reason, translated once into a human sentence instead of a raw
 // Tauri ACL string.
-async function waitForInvoke(timeoutMs = 3000) {
+export async function waitForInvoke(timeoutMs = 3000) {
   const started = Date.now();
   for (;;) {
     const invoke = tauriInvoke();

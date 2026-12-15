@@ -404,18 +404,18 @@ test('v15.10 responsive: brand never wraps, mobile utility rows wrap, deep layer
   assert.match(mobile, /\.store-confirm-dialog/, 'confirm dialog sized for phones');
 });
 
-test('v15.10 version pins roll forward to 15.16.0 everywhere', async () => {
+test('v15.10 version pins roll forward to 15.17.0 everywhere', async () => {
   const pkg = await readJson('package.json');
-  assert.equal(pkg.version, '15.16.0');
+  assert.equal(pkg.version, '15.17.0');
   const constants = await read('src/constants.js');
-  assert.match(constants, /HUSH_VERSION = '15\.16\.0'/);
+  assert.match(constants, /HUSH_VERSION = '15\.17\.0'/);
   const changelog = await readJson('public/changelog.json');
-  assert.equal(changelog.version, '15.16.0');
-  assert.match(changelog.entries[0].titleEn, /^v15\.16\.0:/, 'v15.14.1 entry on top');
+  assert.equal(changelog.version, '15.17.0');
+  assert.match(changelog.entries[0].titleEn, /^v15\.17\.0:/, 'v15.14.1 entry on top');
   assert.ok(changelog.entries.some((e) => /^v15\.14:/.test(e.titleEn)), 'v15.14 entry retained below');
   assert.equal(changelog.entries[0].pointsEn.length, changelog.entries[0].pointsAr.length);
   const libs = await readJson('public/libraries-changelog.json');
-  assert.equal(libs.version, 'libraries-3.16.0');
+  assert.equal(libs.version, 'libraries-3.17.0');
   // v15.11 put the responsive entry on top; the v15.10 designer 1.1.0
   // entry remains directly below it.
   assert.ok(
@@ -424,7 +424,7 @@ test('v15.10 version pins roll forward to 15.16.0 everywhere', async () => {
   );
   assert.equal(libs.entries[0].pointsEn.length, libs.entries[0].pointsAr.length);
   const cargo = await read('desktop/src-tauri/Cargo.toml');
-  assert.match(cargo, /version = "15\.16\.0"/);
+  assert.match(cargo, /version = "15\.17\.0"/);
   const conf = await readJson('desktop/src-tauri/tauri.conf.json');
-  assert.equal(conf.version, '15.16.0');
+  assert.equal(conf.version, '15.17.0');
 });

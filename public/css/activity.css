@@ -1,0 +1,228 @@
+/* "Playing now" activity: chips/lines in lists, chat, voice + the settings
+   card + profile popover. Loaded by room.html and server.html after
+   room.css/server.css so these rules can refine the base person/message UI. */
+
+.activity-chip {
+  display: inline-flex;
+  align-items: center;
+  gap: 4px;
+  max-width: 100%;
+  padding: 1px 7px;
+  border-radius: 999px;
+  background: var(--wash-sky);
+  color: var(--color-accent-2);
+  font-size: 0.72em;
+  font-weight: 600;
+  line-height: 1.5;
+  white-space: nowrap;
+  overflow: hidden;
+  text-overflow: ellipsis;
+  vertical-align: middle;
+}
+.activity-chip .activity-chip-icon,
+.activity-line .activity-chip-icon {
+  display: inline-flex;
+  flex: none;
+}
+.activity-chip .icon,
+.activity-line .icon {
+  width: 13px;
+  height: 13px;
+}
+.activity-chip.is-compact {
+  font-size: 11px;
+  padding: 0 6px;
+}
+
+/* Second line under a person's name (member list / people list). */
+.activity-line {
+  display: flex;
+  align-items: center;
+  gap: 5px;
+  margin-top: 1px;
+  color: var(--color-accent-2);
+  font-size: 0.78em;
+  font-weight: 600;
+  white-space: nowrap;
+  overflow: hidden;
+  text-overflow: ellipsis;
+}
+
+/* Clickable people/messages that open the profile card. */
+.people-list .person[data-participant],
+.server-members .person,
+.server-voice-occupant,
+.message-author.is-clickable,
+.message-avatar.is-clickable {
+  cursor: pointer;
+}
+.message-author.is-clickable:hover {
+  text-decoration: underline;
+}
+
+/* Voice occupant rows wrap so the chip can sit under the name. */
+.server-voice-occupant {
+  flex-wrap: wrap;
+}
+.server-voice-occupant .activity-chip {
+  margin-inline-start: 24px; /* align under the name, past the avatar */
+}
+
+/* Tile foot chip (in-call) */
+.tile-foot .activity-chip {
+  background: rgba(5, 7, 12, 0.55);
+  color: #fff;
+  backdrop-filter: blur(2px);
+}
+
+/* ---------- Playing-status settings card ---------- */
+.activity-card .activity-title {
+  margin-bottom: 4px;
+}
+.activity-note {
+  margin: 4px 0 10px;
+  font-size: 0.85em;
+  color: var(--color-text-2);
+}
+.activity-manual {
+  display: flex;
+  flex-direction: column;
+  gap: 8px;
+  margin-top: 10px;
+}
+.activity-field {
+  display: flex;
+  flex-direction: column;
+  gap: 4px;
+  font-size: 0.85em;
+  font-weight: 600;
+  color: var(--color-text-2);
+}
+.activity-field select,
+.activity-field input[type="text"] {
+  width: 100%;
+  padding: 7px 9px;
+  border-radius: var(--radius-buttons);
+  border: 1px solid var(--color-border-strong);
+  background: var(--color-surface);
+  color: var(--color-text);
+  font: inherit;
+  font-weight: 400;
+}
+.activity-manual .activity-apply,
+.activity-manual .activity-clear {
+  align-self: flex-start;
+}
+.activity-manual .activity-clear {
+  color: var(--color-text-2);
+}
+.activity-show {
+  margin-top: 12px;
+}
+.activity-show-title {
+  margin: 0 0 6px;
+  font-size: 0.85em;
+  font-weight: 600;
+  color: var(--color-text-2);
+}
+.activity-show-row {
+  display: flex;
+  align-items: center;
+  gap: 8px;
+  padding: 3px 0;
+  font-size: 0.9em;
+  cursor: pointer;
+}
+.activity-current {
+  margin: 10px 0 0;
+  display: flex;
+  align-items: center;
+  gap: 6px;
+  font-weight: 600;
+  color: var(--color-accent-2);
+}
+
+/* ---------- Profile popover ---------- */
+.profile-card {
+  position: fixed;
+  z-index: 1200;
+  width: min(300px, calc(100vw - 16px));
+  padding: 14px;
+  border-radius: var(--radius-lg);
+  border: 1px solid var(--color-border-strong);
+  background: var(--color-surface);
+  color: var(--color-text);
+  box-shadow: var(--shadow-md), 0 12px 32px rgba(0, 0, 0, 0.25);
+}
+.profile-card-head {
+  display: flex;
+  align-items: center;
+  gap: 10px;
+}
+.profile-card-avatar {
+  flex: none;
+  width: 44px;
+  height: 44px;
+  border-radius: 50%;
+  overflow: hidden;
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  background: var(--wash-sky);
+  font-weight: 700;
+}
+.profile-card-avatar img {
+  width: 100%;
+  height: 100%;
+  object-fit: cover;
+}
+.profile-card-who {
+  display: flex;
+  flex-direction: column;
+  min-width: 0;
+}
+.profile-card-name {
+  display: inline-flex;
+  align-items: center;
+  flex-wrap: wrap;
+  gap: 5px;
+  font-weight: 700;
+  overflow-wrap: anywhere;
+}
+.profile-card-sub {
+  font-size: 0.8em;
+  color: var(--color-text-2);
+}
+.profile-card-activity {
+  display: flex;
+  align-items: center;
+  gap: 10px;
+  margin-top: 12px;
+  padding: 10px;
+  border-radius: var(--radius-lg);
+  background: var(--wash-sky);
+}
+.profile-card-activity-icon .icon {
+  width: 26px;
+  height: 26px;
+  color: var(--color-accent-2);
+}
+.profile-card-activity-text {
+  display: flex;
+  flex-direction: column;
+  min-width: 0;
+}
+.profile-card-activity-title {
+  overflow-wrap: anywhere;
+}
+.profile-card-activity-sub {
+  font-size: 0.82em;
+  color: var(--color-text-2);
+}
+.profile-card-activity-none {
+  display: block;
+  width: 100%;
+  text-align: center;
+  color: var(--color-text-2);
+  font-size: 0.9em;
+}

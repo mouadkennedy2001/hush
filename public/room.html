@@ -26,6 +26,7 @@
   <link rel="stylesheet" href="/css/mobile.css" />
   <script src="/js/pwa.js" defer></script>
   <link rel="stylesheet" href="/css/hush-ads.css" />
+  <link rel="stylesheet" href="/css/activity.css" />
 </head>
 <body class="room-body">
   <svg class="svg-sprite" xmlns="http://www.w3.org/2000/svg" aria-hidden="true">
@@ -56,6 +57,11 @@
       <rect x="2" y="3" width="20" height="14" rx="2"/>
       <path d="M8 21h8M12 17v4"/>
       <path d="m9 10 3-3 3 3M12 13V7"/>
+    </symbol>
+    <symbol id="i-gamepad" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round">
+      <path d="M6.5 5h11a4.5 4.5 0 0 1 4.45 5.29l-.7 4.5A3 3 0 0 1 18.28 17.3a3 3 0 0 1-2.4-1.2L14.6 14H9.4l-1.28 2.1a3 3 0 0 1-2.4 1.2 3 3 0 0 1-2.97-2.51l-.7-4.5A4.5 4.5 0 0 1 6.5 5Z"/>
+      <path d="M7 9.5v4M5 11.5h4"/>
+      <path d="M15.5 10.5h.01M18 13h.01"/>
     </symbol>
     <symbol id="i-screen-off" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round">
       <path d="M2 2l20 20"/>
@@ -836,6 +842,8 @@
               </button>
             </div>
           </div>
+
+          <section class="display-card activity-card" data-activity-settings aria-label="Playing status"></section>
 
           <div class="tools-card">
             <p class="tools-kicker">Room tools</p>

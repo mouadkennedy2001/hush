@@ -58,6 +58,8 @@ import { initServerFailover } from './server-failover.js';
 import { initAppPrompt } from './app-prompt.js';
 import { initDesktopDownload } from './desktop-download.js';
 import { initAppUpdate } from './app-update.js';
+import { initActivity, getOutgoingActivity, createPlayingChip, createPlayingLine, cleanClientActivity, activityVisibleIn } from './activity.js';
+import { openProfileCard } from './profile-card.js';
 import { initAccounts } from './accounts.js';
 import { MediaPlaybackController } from './media-play.js';
 
@@ -492,6 +494,13 @@ const state = {
 initI18n();
 initTheme();
 initSettings();
+initActivity({ getSocket: () => state.socket });
+// Viewer-side "show playing status in…" toggles re-render the room surfaces.
+window.addEventListener('hush:activity:prefs', () => {
+  renderPeople();
+  renderTiles();
+  renderMessages();
+});
 initViewportVars();
 initWakeLock();
 // Settings owns the master-volume value; the mesh owns the actual gains
@@ -1050,6 +1059,7 @@ async function joinRoom(event) {
       deviceId: state.deviceId,
       deviceType: state.deviceType,
       pictureUrl: state.profilePictureUrl,
+      activity: getOutgoingActivity(),
       e2eeKid: roomKey.kid,
       ...(password ? { password } : {})
     });
@@ -1442,6 +1452,7 @@ async function rejoin() {
       deviceId: state.deviceId,
       deviceType: state.deviceType,
       pictureUrl: state.profilePictureUrl,
+      activity: getOutgoingActivity(),
       ...(storedPassword ? { password: storedPassword } : {})
     });
     if (!response?.ok) throw new Error(joinErrorKey(response?.error));
@@ -1998,6 +2009,19 @@ function updateTile(tile, participant) {
     deviceEl?.remove();
   }
 
+  // "Playing now" chip next to the tile name (voice area preference).
+  let playingEl = $('.tile-playing', tile);
+  const playingChip = activityVisibleIn('voice') ? createPlayingChip(participant.activity, 'is-compact tile-playing') : null;
+  if (playingChip) {
+    if (!playingEl) {
+      (you || $('.tile-foot', tile))?.before(playingChip);
+    } else {
+      playingEl.replaceWith(playingChip);
+    }
+  } else {
+    playingEl?.remove();
+  }
+
   const avatar = $('.tile-avatar', tile);
   if (avatar) {
     avatar.className = `tile-avatar tone-${toneFor(participant.id)}`;
@@ -2123,7 +2147,8 @@ function renderPeople() {
     statusText.className = 'person-state';
     statusText.textContent = participantState(participant);
 
-    body.append(nameRow, statusText);
+    const playingLine = activityVisibleIn('members') ? createPlayingLine(participant.activity) : null;
+    body.append(nameRow, ...(playingLine ? [playingLine] : []), statusText);
     const volume = getPeerVolume(participant);
     if (participant.id !== state.selfId && volume !== 1) {
       const volBadge = document.createElement('span');
@@ -2141,6 +2166,19 @@ function renderPeople() {
     if (participant.screenOn) status.append(flag('i-screen', t('chat.sharingScreen')));
 
     item.append(avatar, body, status);
+    // Left-click opens the profile card (right-click still opens the
+    // participant menu). Guarded so volume-slider drags don't trigger it.
+    item.addEventListener('click', (event) => {
+      if (event.target.closest('button, input, select, textarea, a')) return;
+      openProfileCard(item, {
+        name: participant.name,
+        pictureUrl: participant.pictureUrl,
+        badgesOwner: participant,
+        activity: activityVisibleIn('profile') ? participant.activity : null,
+        deviceLabel: participant.deviceType ? t(`device.${participant.deviceType}`) : '',
+        isYou: participant.id === state.selfId
+      });
+    });
     fragment.append(item);
   }
 
@@ -2504,9 +2542,29 @@ function createMessageNode(message) {
   const body = el('div', 'message-body');
 
   const head = el('div', 'message-head');
-  head.append(el('span', 'message-author', message.authorName || t('chat.guest')));
+  const authorEl = el('span', 'message-author', message.authorName || t('chat.guest'));
+  authorEl.classList.add('is-clickable');
+  authorEl.title = t('activity.viewProfile');
+  const liveAuthor = message.authorId ? state.participants.get(message.authorId) : null;
+  authorEl.addEventListener('click', () => {
+    openProfileCard(authorEl, {
+      name: message.authorName || t('chat.guest'),
+      pictureUrl: liveAuthor?.pictureUrl || message.authorPictureUrl,
+      badgesOwner: liveAuthor || {},
+      activity: activityVisibleIn('profile') ? (liveAuthor?.activity || message.authorActivity) : null,
+      deviceLabel: message.authorDeviceType && DEVICE_ICONS[message.authorDeviceType] ? t(`device.${message.authorDeviceType}`) : '',
+      isYou: isSelf
+    });
+  });
+  head.append(authorEl);
   if (message.authorDeviceType && DEVICE_ICONS[message.authorDeviceType]) {
     head.append(deviceBadge(message.authorDeviceType, 'device-badge message-device'));
+  }
+  // "Playing X" snapshot from when the message was sent (falls back to the
+  // author's live activity while they are still here).
+  if (activityVisibleIn('chat')) {
+    const chip = createPlayingChip(cleanClientActivity(message.authorActivity) || liveAuthor?.activity, 'is-compact message-playing');
+    if (chip) head.append(chip);
   }
   head.append(el('time', 'message-time', formatTime(message.createdAt)));
 

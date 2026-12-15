@@ -11,6 +11,7 @@ export const staticAr = {
   Light: 'فاتح',
   Ping: 'زمن الاستجابة',
   Connection: 'الاتصال',
+  'Playing status': 'حالة اللعب',
   Average: 'المتوسط',
   Jitter: 'الاهتزاز',
   Median: 'الوسيط',

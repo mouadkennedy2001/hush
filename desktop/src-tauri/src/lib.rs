@@ -531,6 +531,376 @@ fn notify_message(app: AppHandle, title: String, body: String) {
         .show();
 }
 
+/* ---------------- "Playing now" game detection ----------------
+ * The web app polls `get_running_games` (~every 20s) and broadcasts the top
+ * result as the user's activity. Detection is best-effort and layered:
+ *   1. known-game database matched by process name (Steam/PC/Xbox/PS titles)
+ *   2. known-game database matched by window-title keywords
+ *   3. fallback: any titled window whose process is not a browser/chat/
+ *      launcher/system app, humanized from its process name
+ * Browsers/chat apps/launchers are denied in every layer so watching a
+ * "Fortnite" video in Chrome never shows up as playing Fortnite. */
+
+/// One detected game/app the web UI can show as "Playing …".
+#[derive(Debug, Clone, Serialize, PartialEq)]
+pub struct RunningGame {
+    pub name: String,
+    #[serde(rename = "processName")]
+    pub process_name: String,
+    pub platform: String,
+}
+
+/// (process stem, display name, platform) for well-known games.
+const KNOWN_GAMES: &[(&str, &str, &str)] = &[
+    ("fortniteclient-win64-shipping", "Fortnite", "pc"),
+    ("fortniteclient", "Fortnite", "pc"),
+    ("valorant-win64-shipping", "Valorant", "pc"),
+    ("valorant", "Valorant", "pc"),
+    ("league of legends", "League of Legends", "pc"),
+    ("leagueoflegends", "League of Legends", "pc"),
+    ("r5apex", "Apex Legends", "steam"),
+    ("apexlegends", "Apex Legends", "steam"),
+    ("cs2", "Counter-Strike 2", "steam"),
+    ("csgo", "Counter-Strike 2", "steam"),
+    ("dota2", "Dota 2", "steam"),
+    ("team fortress 2", "Team Fortress 2", "steam"),
+    ("tf2", "Team Fortress 2", "steam"),
+    ("gta5", "Grand Theft Auto V", "steam"),
+    ("gta_sa", "Grand Theft Auto: San Andreas", "steam"),
+    ("rdr2", "Red Dead Redemption 2", "steam"),
+    ("playrdr2", "Red Dead Redemption 2", "steam"),
+    ("cod", "Call of Duty", "pc"),
+    ("modernwarfare", "Call of Duty", "pc"),
+    ("warzone", "Call of Duty: Warzone", "pc"),
+    ("overwatch", "Overwatch 2", "steam"),
+    ("robloxplayerbeta", "Roblox", "pc"),
+    ("rocketleague", "Rocket League", "steam"),
+    ("destiny2", "Destiny 2", "steam"),
+    ("rainbowsix", "Rainbow Six Siege", "steam"),
+    ("rainbowsixsiege", "Rainbow Six Siege", "steam"),
+    ("rustclient", "Rust", "steam"),
+    ("deadbydaylight", "Dead by Daylight", "steam"),
+    ("dbd", "Dead by Daylight", "steam"),
+    ("eldenring", "Elden Ring", "steam"),
+    ("baldursgate3", "Baldur's Gate 3", "steam"),
+    ("bg3", "Baldur's Gate 3", "steam"),
+    ("helldivers2", "Helldivers 2", "steam"),
+    ("palworld", "Palworld", "steam"),
+    ("palworld-win64-shipping", "Palworld", "steam"),
+    ("hogwartslegacy", "Hogwarts Legacy", "steam"),
+    ("cyberpunk2077", "Cyberpunk 2077", "steam"),
+    ("witcher3", "The Witcher 3: Wild Hunt", "steam"),
+    ("skyrimse", "The Elder Scrolls V: Skyrim", "steam"),
+    ("fallout4", "Fallout 4", "steam"),
+    ("hades", "Hades", "steam"),
+    ("hades2", "Hades II", "steam"),
+    ("stardewvalley", "Stardew Valley", "steam"),
+    ("terraria", "Terraria", "steam"),
+    ("thesims4", "The Sims 4", "pc"),
+    ("ts4", "The Sims 4", "pc"),
+    ("minecraft.windows", "Minecraft", "pc"),
+    ("minecraft", "Minecraft", "pc"),
+    ("genshinimpact", "Genshin Impact", "pc"),
+    ("yuan-shen", "Genshin Impact", "pc"),
+    ("starrail", "Honkai: Star Rail", "pc"),
+    ("fc25", "EA Sports FC 25", "pc"),
+    ("fc26", "EA Sports FC 26", "pc"),
+    ("fifa23", "EA Sports FC 24", "pc"),
+    ("tekken8", "Tekken 8", "steam"),
+    ("streetfighter6", "Street Fighter 6", "steam"),
+    ("beamng.drive", "BeamNG.drive", "steam"),
+    ("assettocorsa", "Assetto Corsa", "steam"),
+    ("eurotrucksimulator2", "Euro Truck Simulator 2", "steam"),
+    ("amongus", "Among Us", "steam"),
+    ("fallguys_client", "Fall Guys", "steam"),
+    ("portal2", "Portal 2", "steam"),
+    ("pubg", "PUBG: Battlegrounds", "steam"),
+    ("tslgame", "PUBG: Battlegrounds", "steam"),
+    ("gow", "God of War", "steam"),
+    ("haloinfinite", "Halo Infinite", "xbox"),
+    ("forzahorizon5", "Forza Horizon 5", "xbox"),
+    ("forzamotorsport", "Forza Motorsport", "xbox"),
+    ("gears5", "Gears 5", "xbox"),
+    ("seaofthieves", "Sea of Thieves", "xbox"),
+];
+
+/// (lowercase title needle, display name, platform)
+const KNOWN_TITLE_GAMES: &[(&str, &str, &str)] = &[
+    ("fortnite", "Fortnite", "pc"),
+    ("valorant", "Valorant", "pc"),
+    ("league of legends", "League of Legends", "pc"),
+    ("counter-strike", "Counter-Strike 2", "steam"),
+    ("grand theft auto", "Grand Theft Auto V", "steam"),
+    ("apex legends", "Apex Legends", "steam"),
+    ("call of duty", "Call of Duty", "pc"),
+    ("warzone", "Call of Duty: Warzone", "pc"),
+    ("overwatch", "Overwatch 2", "steam"),
+    ("roblox", "Roblox", "pc"),
+    ("destiny 2", "Destiny 2", "steam"),
+    ("rainbow six siege", "Rainbow Six Siege", "steam"),
+    ("dead by daylight", "Dead by Daylight", "steam"),
+    ("elden ring", "Elden Ring", "steam"),
+    ("baldur's gate", "Baldur's Gate 3", "steam"),
+    ("helldivers", "Helldivers 2", "steam"),
+    ("palworld", "Palworld", "steam"),
+    ("genshin impact", "Genshin Impact", "pc"),
+    ("rocket league", "Rocket League", "steam"),
+    ("hogwarts legacy", "Hogwarts Legacy", "steam"),
+    ("cyberpunk 2077", "Cyberpunk 2077", "steam"),
+    ("witcher 3", "The Witcher 3: Wild Hunt", "steam"),
+    ("skyrim", "The Elder Scrolls V: Skyrim", "steam"),
+    ("minecraft", "Minecraft", "pc"),
+    ("stardew valley", "Stardew Valley", "steam"),
+    ("terraria", "Terraria", "steam"),
+    ("the sims 4", "The Sims 4", "pc"),
+    ("tekken 8", "Tekken 8", "steam"),
+    ("street fighter 6", "Street Fighter 6", "steam"),
+    ("red dead redemption", "Red Dead Redemption 2", "steam"),
+    ("god of war", "God of War", "steam"),
+    ("halo infinite", "Halo Infinite", "xbox"),
+    ("forza horizon", "Forza Horizon 5", "xbox"),
+    ("sea of thieves", "Sea of Thieves", "xbox"),
+];
+
+/// Processes that are never "the game being played": Hush itself, browsers,
+/// chat/voice apps, store launchers, dev tools and Windows shell processes.
+const DENIED_PROCESSES: &[&str] = &[
+    "hush", "discord", "steam", "epicgameslauncher", "goggalaxy", "eadesktop",
+    "ealauncher", "ubisoftconnect", "upc", "battle.net", "battlenet",
+    "riotclientservices", "riot client", "minecraftlauncher", "origin",
+    "chrome", "msedge", "firefox", "brave", "opera", "operagx", "vivaldi",
+    "arc", "safari", "code", "codeinsiders", "visualstudio", "devenv",
+    "explorer", "taskmgr", "systemsettings", "applicationframehost",
+    "textinputhost", "shellexperiencehost", "startmenuexperiencehost",
+    "searchhost", "searchindexer", "runtimebroker", "dwm", "csrss",
+    "winlogon", "lsass", "services", "svchost", "audiodg", "conhost", "cmd",
+    "powershell", "pwsh", "windowsterminal", "wt", "notepad", "wordpad",
+    "calculatorapp", "teams", "msteams", "slack", "zoom", "skype", "whatsapp",
+    "telegram", "signal", "spotify", "itunes", "vlc", "obs64", "obs32",
+    "streamlabs obs", "xsplit", "geforceexperience", "nvcontainer",
+    "fontdrvhost", "sihost", "ctfmon", "dllhost", "wmiprvse", "spoolsv",
+    "securityhealthservice", "msmpeng", "nissrv", "googleupdate",
+];
+
+fn process_stem(raw: &str) -> String {
+    let base = raw.trim().rsplit(['/', '\\']).next().unwrap_or(raw).trim();
+    let base = base.strip_suffix(".exe").unwrap_or(base);
+    base.trim().to_lowercase()
+}
+
+fn is_denied_process(stem: &str) -> bool {
+    DENIED_PROCESSES.contains(&stem)
+}
+
+/// "deadbydaylight" → "Deadbydaylight", "someGame_Engine" → "Some Game Engine".
+pub fn humanize_process_name(stem: &str) -> String {
+    let mut out = String::new();
+    let mut prev_lower = false;
+    for ch in stem.chars() {
+        if ch == '_' || ch == '-' || ch == '.' {
+            if !out.is_empty() && !out.ends_with(' ') {
+                out.push(' ');
+            }
+            prev_lower = false;
+            continue;
+        }
+        if ch.is_uppercase() && prev_lower {
+            out.push(' ');
+        }
+        out.push(ch);
+        prev_lower = ch.is_lowercase() || ch.is_numeric();
+    }
+    out.split_whitespace()
+        .map(|word| {
+            let mut chars = word.chars();
+            match chars.next() {
+                Some(first) => first.to_uppercase().collect::<String>() + chars.as_str(),
+                None => String::new(),
+            }
+        })
+        .collect::<Vec<_>>()
+        .join(" ")
+}
+
+/// Parse `tasklist /fo csv /nh` output into lowercase process stems.
+pub fn parse_tasklist_csv(output: &str) -> Vec<String> {
+    let mut stems = Vec::new();
+    for line in output.lines() {
+        let line = line.trim();
+        if line.is_empty() || line.starts_with("INFO:") {
+            continue;
+        }
+        // First quoted CSV field is the image name: "chrome.exe","1234",…
+        let Some(rest) = line.strip_prefix('"') else { continue };
+        let Some(end) = rest.find('"') else { continue };
+        let stem = process_stem(&rest[..end]);
+        if !stem.is_empty() {
+            stems.push(stem);
+        }
+    }
+    stems
+}
+
+/// Parse the PowerShell window dump (`ProcessName<TAB>MainWindowTitle`).
+pub fn parse_window_lines(output: &str) -> Vec<(String, String)> {
+    let mut windows = Vec::new();
+    for line in output.lines() {
+        let line = line.trim_end();
+        if line.is_empty() {
+            continue;
+        }
+        let Some((process, title)) = line.split_once('\t') else { continue };
+        let stem = process_stem(process);
+        let title = title.trim().to_string();
+        if !stem.is_empty() && !title.is_empty() {
+            windows.push((stem, title));
+        }
+    }
+    windows
+}
+
+fn known_by_exe(stem: &str) -> Option<(&'static str, &'static str)> {
+    KNOWN_GAMES
+        .iter()
+        .find(|(needle, _, _)| *needle == stem)
+        .map(|(_, name, platform)| (*name, *platform))
+}
+
+fn known_by_title(title_lower: &str) -> Option<(&'static str, &'static str)> {
+    // "Minecraft Launcher" windows are the launcher, not a game session.
+    if title_lower.contains("launcher") {
+        return None;
+    }
+    KNOWN_TITLE_GAMES
+        .iter()
+        .find(|(needle, _, _)| title_lower.contains(needle))
+        .map(|(_, name, platform)| (*name, *platform))
+}
+
+/// Resolve raw (stem, title) candidates into displayable games: known process
+/// first, known title second, humanized fallback last. Denied processes are
+/// skipped in every layer. Pure function — unit-tested below.
+pub fn resolve_running_games(candidates: Vec<(String, String)>) -> Vec<RunningGame> {
+    let mut games: Vec<RunningGame> = Vec::new();
+    let mut seen: Vec<String> = Vec::new();
+    let mut matched_stems: Vec<String> = Vec::new();
+    let mut push = |name: &str, stem: &str, platform: &str, out: &mut Vec<RunningGame>| {
+        let key = name.to_lowercase();
+        if seen.contains(&key) {
+            return;
+        }
+        seen.push(key);
+        out.push(RunningGame {
+            name: name.to_string(),
+            process_name: stem.to_string(),
+            platform: platform.to_string(),
+        });
+    };
+
+    // 1) Known by process name.
+    for (stem, _) in &candidates {
+        if is_denied_process(stem) {
+            continue;
+        }
+        if let Some((name, platform)) = known_by_exe(stem) {
+            matched_stems.push(stem.clone());
+            push(name, stem, platform, &mut games);
+        }
+    }
+    // 2) Known by window title.
+    for (stem, title) in &candidates {
+        if is_denied_process(stem) || title.trim().is_empty() {
+            continue;
+        }
+        if let Some((name, platform)) = known_by_title(&title.to_lowercase()) {
+            matched_stems.push(stem.clone());
+            push(name, stem, platform, &mut games);
+        }
+    }
+    // 3) Fallback: titled windows from non-denied processes that no known
+    //    pass claimed (otherwise "javaw" would also appear as a game).
+    for (stem, title) in &candidates {
+        if games.len() >= 8 {
+            break;
+        }
+        if matched_stems.contains(stem)
+            || is_denied_process(stem)
+            || title.trim().len() < 3
+            || title.to_lowercase().contains("launcher")
+        {
+            continue;
+        }
+        let alpha = stem.chars().filter(|c| c.is_alphabetic()).count();
+        if alpha < 4 {
+            continue;
+        }
+        let name = humanize_process_name(stem);
+        if name.is_empty() {
+            continue;
+        }
+        push(&name, stem, "pc", &mut games);
+    }
+    games
+}
+
+#[cfg(target_os = "windows")]
+fn detect_running_games_blocking() -> Vec<RunningGame> {
+    let mut candidates: Vec<(String, String)> = Vec::new();
+
+    // All running processes (names only) — catches games whose window we
+    // might miss, and is a fast native command.
+    if let Ok(out) = std::process::Command::new("tasklist")
+        .args(["/fo", "csv", "/nh"])
+        .output()
+    {
+        let text = String::from_utf8_lossy(&out.stdout);
+        for stem in parse_tasklist_csv(&text) {
+            candidates.push((stem, String::new()));
+        }
+    }
+
+    // Visible windows with titles (ProcessName + MainWindowTitle) — the
+    // signal for title matching and the humanized fallback.
+    let script = "Get-Process | Where-Object { $_.MainWindowTitle } | \
+                  ForEach-Object { $_.ProcessName + \"`t\" + $_.MainWindowTitle }";
+    if let Ok(out) = std::process::Command::new("powershell")
+        .args(["-NoProfile", "-NonInteractive", "-WindowStyle", "Hidden", "-Command", script])
+        .output()
+    {
+        let text = String::from_utf8_lossy(&out.stdout);
+        candidates.extend(parse_window_lines(&text));
+    }
+
+    resolve_running_games(candidates)
+}
+
+#[cfg(not(target_os = "windows"))]
+fn detect_running_games_blocking() -> Vec<RunningGame> {
+    // macOS/Linux: process names only (no window titles without extra tools).
+    // Known-game matching still works; the titled fallback simply never fires.
+    let mut candidates: Vec<(String, String)> = Vec::new();
+    if let Ok(out) = std::process::Command::new("ps").args(["-eo", "comm="]).output() {
+        let text = String::from_utf8_lossy(&out.stdout);
+        for line in text.lines() {
+            let stem = process_stem(line);
+            if !stem.is_empty() {
+                candidates.push((stem, String::new()));
+            }
+        }
+    }
+    resolve_running_games(candidates)
+}
+
+/// Detect games/apps currently running, best first (known games before
+/// fallback apps). Called by the web UI's activity poller; failures degrade
+/// to an empty list so manual presence keeps working.
+#[tauri::command]
+async fn get_running_games() -> Vec<RunningGame> {
+    tauri::async_runtime::spawn_blocking(detect_running_games_blocking)
+        .await
+        .unwrap_or_default()
+}
+
 /// Whether Hush starts automatically with the operating system.
 #[tauri::command]
 fn get_autostart(app: AppHandle) -> bool {
@@ -601,6 +971,7 @@ pub fn run() {
             download_and_install_update,
             open_installer_url,
             notify_message,
+            get_running_games,
             get_autostart,
             set_autostart
         ])
@@ -694,7 +1065,54 @@ pub fn run() {
 
 #[cfg(test)]
 mod tests {
-    use super::{is_newer_version, parse_deep_link, select_update_asset};
+    use super::{
+        humanize_process_name, is_newer_version, parse_deep_link, parse_tasklist_csv,
+        parse_window_lines, resolve_running_games, select_update_asset,
+    };
+
+    #[test]
+    fn parses_tasklist_and_window_dumps() {
+        let csv = "\"VALORANT-Win64-Shipping.exe\",\"4212\",\"Console\",\"1\",\"900,000 K\"\r\n\
+                   \"chrome.exe\",\"99\",\"Console\",\"1\",\"10 K\"\r\nINFO: No tasks are running.";
+        assert_eq!(
+            parse_tasklist_csv(csv),
+            vec!["valorant-win64-shipping".to_string(), "chrome".to_string()]
+        );
+        let wins = parse_window_lines("javaw\tMinecraft 1.21\nnotepad\tUntitled - Notepad\n");
+        assert_eq!(
+            wins,
+            vec![
+                ("javaw".to_string(), "Minecraft 1.21".to_string()),
+                ("notepad".to_string(), "Untitled - Notepad".to_string()),
+            ]
+        );
+    }
+
+    #[test]
+    fn resolves_known_games_and_ignores_browsers() {
+        let games = resolve_running_games(vec![
+            ("chrome".into(), "Fortnite - YouTube".into()),
+            ("cs2".into(), "Counter-Strike 2".into()),
+            ("javaw".into(), "Minecraft 1.21".into()),
+            ("hush".into(), "Hush".into()),
+        ]);
+        let names: Vec<&str> = games.iter().map(|g| g.name.as_str()).collect();
+        assert_eq!(names, vec!["Counter-Strike 2", "Minecraft"]);
+        assert_eq!(games[0].platform, "steam");
+    }
+
+    #[test]
+    fn falls_back_to_humanized_titled_apps() {
+        let games = resolve_running_games(vec![
+            ("someRandomGame".into(), "Some Random Game - Level 3".into()),
+            ("discord".into(), "Discord".into()),
+        ]);
+        assert_eq!(games.len(), 1);
+        assert_eq!(games[0].name, "Some Random Game");
+        assert_eq!(games[0].platform, "pc");
+        assert_eq!(humanize_process_name("minecraft"), "Minecraft");
+        assert_eq!(humanize_process_name("my_cool-game"), "My Cool Game");
+    }
 
     #[test]
     fn parses_hush_room_and_server_links() {

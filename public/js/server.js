@@ -56,6 +56,8 @@ import { initServerFailover } from './server-failover.js';
 import { initAppPrompt } from './app-prompt.js';
 import { initDesktopDownload } from './desktop-download.js';
 import { initAppUpdate } from './app-update.js';
+import { initActivity, getOutgoingActivity, createPlayingChip, createPlayingLine, cleanClientActivity, activityVisibleIn } from './activity.js';
+import { openProfileCard } from './profile-card.js';
 import { initAccounts } from './accounts.js';
 import { MediaPlaybackController } from './media-play.js';
 
@@ -401,6 +403,14 @@ async function refreshServerSummary() {
 initI18n();
 initTheme();
 initSettings();
+initActivity({ getSocket: () => state.socket });
+// Viewer-side "show playing status in…" toggles re-render the server surfaces.
+window.addEventListener('hush:activity:prefs', () => {
+  renderMembers();
+  renderChannels();
+  renderTiles();
+  renderMessages();
+});
 initViewportVars();
 initLibraries();
 initFeedback();
@@ -653,7 +663,8 @@ async function join(event) {
     await waitForConnection(state.socket);
     const response = await emitAck('server:join', {
       serverId: state.serverId, name, deviceId: state.deviceId,
-      inviteCode: state.inviteCode, pictureUrl: state.profilePictureUrl
+      inviteCode: state.inviteCode, pictureUrl: state.profilePictureUrl,
+      activity: getOutgoingActivity()
     });
     if (!response?.ok) {
       if (response?.error === 'invite-required') throw new Error('server.inviteRequired');
@@ -765,7 +776,8 @@ async function rejoin() {
   try {
     const response = await emitAck('server:join', {
       serverId: state.serverId, name: state.selfName, deviceId: state.deviceId,
-      inviteCode: state.inviteCode, channelId: state.channelId, pictureUrl: state.profilePictureUrl
+      inviteCode: state.inviteCode, channelId: state.channelId, pictureUrl: state.profilePictureUrl,
+      activity: getOutgoingActivity()
     });
     if (response?.ok) {
       state.server = response.server;
@@ -1012,6 +1024,20 @@ function renderOccupantList(channelId, kind) {
     name.textContent = person.id === state.selfId ? `${person.name} (${t('chat.you')})` : (person.name || '?');
     appendOwnerBadges(name, person);
     li.append(avatar, name);
+    if (activityVisibleIn('voice')) {
+      const chip = createPlayingChip(person.activity, 'is-compact');
+      if (chip) li.append(chip);
+    }
+    li.addEventListener('click', () => {
+      const live = state.online.get(person.id) || person;
+      openProfileCard(li, {
+        name: person.name || '?',
+        pictureUrl: live.pictureUrl || '',
+        badgesOwner: live,
+        activity: activityVisibleIn('profile') ? (live.activity || person.activity) : null,
+        isYou: person.id === state.selfId
+      });
+    });
     ul.append(li);
   }
   return ul;
@@ -1900,7 +1926,26 @@ function createMessageNode(message) {
   const body = el('div', 'message-body');
   body.append(el('div', 'message-head'));
   const head = body.firstChild;
-  head.append(el('span', 'message-author', message.authorName || t('chat.guest')), el('time', 'message-time', formatTime(message.createdAt)));
+  const authorEl = el('span', 'message-author', message.authorName || t('chat.guest'));
+  authorEl.classList.add('is-clickable');
+  authorEl.title = t('activity.viewProfile');
+  // publicMessage hides author ids: match the live author by name.
+  const liveAuthor = [...state.online.values()].find((p) => p.name === message.authorName) || null;
+  authorEl.addEventListener('click', () => {
+    openProfileCard(authorEl, {
+      name: message.authorName || t('chat.guest'),
+      pictureUrl: liveAuthor?.pictureUrl || message.authorPictureUrl,
+      badgesOwner: liveAuthor || {},
+      activity: activityVisibleIn('profile') ? (liveAuthor?.activity || message.authorActivity) : null,
+      isYou: isSelf
+    });
+  });
+  head.append(authorEl);
+  if (activityVisibleIn('chat')) {
+    const chip = createPlayingChip(cleanClientActivity(message.authorActivity) || liveAuthor?.activity, 'is-compact message-playing');
+    if (chip) head.append(chip);
+  }
+  head.append(el('time', 'message-time', formatTime(message.createdAt)));
   const bubble = el('div', 'message-bubble');
   if (message.replyTo) {
     const quote = el('div', 'server-message-quote');
@@ -3196,6 +3241,13 @@ function renderTiles() {
     foot.className = 'tile-foot';
     foot.append(el('span', 'tile-name', person?.name || ''));
     appendOwnerBadges(foot, person || {});
+    if (activityVisibleIn('voice')) {
+      const chip = createPlayingChip(
+        id === state.selfId ? (getOutgoingActivity() || state.online.get(id)?.activity) : state.online.get(id)?.activity,
+        'is-compact tile-playing'
+      );
+      if (chip) foot.append(chip);
+    }
     const badges = document.createElement('span');
     badges.className = 'tile-badges';
     badges.setAttribute('aria-hidden', 'false');
@@ -3230,6 +3282,9 @@ function renderMembers() {
   const onlinePictures = new Map([...state.online.values()]
     .filter((person) => person.memberId && person.pictureUrl)
     .map((person) => [person.memberId, person.pictureUrl]));
+  const onlineActivity = new Map([...state.online.values()]
+    .filter((person) => person.activity && (person.memberId || person.id))
+    .map((person) => [person.memberId || person.id, person.activity]));
   for (const m of state.server?.members || []) {
     const key = m.memberId || m.deviceId || m.name;
     all.set(key, {
@@ -3294,7 +3349,27 @@ function renderMembers() {
       nameRow.append(you);
     }
     body.append(nameRow);
+    if (activityVisibleIn('members')) {
+      const liveActivity = (member.memberId && onlineActivity.get(member.memberId))
+        || (member.deviceId && [...state.online.values()].find((p) => p.deviceId === member.deviceId)?.activity)
+        || (isSelf ? getOutgoingActivity() : null);
+      const playingLine = createPlayingLine(liveActivity);
+      if (playingLine) body.append(playingLine);
+    }
     li.append(avatar, body);
+    // Click (outside the kick button / roleassign form) opens the profile card.
+    li.addEventListener('click', (event) => {
+      if (event.target.closest('button, input, select, textarea, a, details, summary')) return;
+      const live = [...state.online.values()].find((p) => (member.memberId && p.memberId === member.memberId) || (member.deviceId && p.deviceId === member.deviceId));
+      openProfileCard(li, {
+        name: member.name,
+        pictureUrl: live?.pictureUrl || member.pictureUrl || '',
+        badgesOwner: live || member,
+        activity: activityVisibleIn('profile') ? (live?.activity || (isSelf ? getOutgoingActivity() : null)) : null,
+        roleLabel: isOwnerMember ? t('server.role.owner') : '',
+        isYou: isSelf
+      });
+    });
     if (canModerateMember(member) && !isSelf) {
       const kick = document.createElement('button');
       kick.type = 'button';
@@ -3483,19 +3558,38 @@ function bindSocketEvents(socket) {
     renderTyping([...state.typingMap.values()]);
     renderChannels();
   });
-  socket.on('server:peer:updated', ({ id, name, micOn, cameraOn, screenOn, deafened, badges } = {}) => {
+  socket.on('server:activity:updated', ({ id, activity } = {}) => {
+    if (!id) return;
+    const existing = state.online.get(id);
+    if (existing) existing.activity = cleanClientActivity(activity);
+    for (const list of Object.values(state.voiceOccupancy || {})) {
+      const occ = list.find((p) => p.id === id);
+      if (occ) occ.activity = cleanClientActivity(activity);
+    }
+    for (const list of Object.values(state.tempOccupancy || {})) {
+      const occ = list.find((p) => p.id === id);
+      if (occ) occ.activity = cleanClientActivity(activity);
+    }
+    renderMembers();
+    renderChannels();
+    renderTiles();
+  });
+  socket.on('server:peer:updated', ({ id, name, micOn, cameraOn, screenOn, deafened, badges, activity } = {}) => {
     const existing = state.online.get(id) || { id, name };
     existing.micOn = micOn; existing.name = name || existing.name; existing.cameraOn = cameraOn; existing.screenOn = screenOn; existing.deafened = deafened;
+    if (activity !== undefined) existing.activity = cleanClientActivity(activity);
     if (Array.isArray(badges)) existing.badges = badges;
     state.online.set(id, existing);
     // Keep occupancy names fresh (server is source of truth, this is a hint).
     for (const [cid, list] of Object.entries(state.voiceOccupancy || {})) {
       const occ = list.find((p) => p.id === id);
       if (occ && name) occ.name = name;
+      if (occ && activity !== undefined) occ.activity = cleanClientActivity(activity);
     }
     for (const [rid, list] of Object.entries(state.tempOccupancy || {})) {
       const occ = list.find((p) => p.id === id);
       if (occ && name) occ.name = name;
+      if (occ && activity !== undefined) occ.activity = cleanClientActivity(activity);
     }
     renderTiles();
     updateScreenStage();

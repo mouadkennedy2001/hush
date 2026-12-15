@@ -27,6 +27,7 @@
   <link rel="stylesheet" href="/css/store.css" />
   <script src="/js/pwa.js" defer></script>
   <link rel="stylesheet" href="/css/hush-ads.css" />
+  <link rel="stylesheet" href="/css/activity.css" />
 </head>
 <body class="room-body server-body">
   <svg class="svg-sprite" xmlns="http://www.w3.org/2000/svg" aria-hidden="true">
@@ -52,6 +53,7 @@
     <symbol id="i-hash" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round"><path d="M9 3 7 21M17 3l-2 18M4 8h17M3 16h17"/></symbol>
     <symbol id="i-volume2" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round"><path d="M11 5 6 9H2v6h4l5 4V5Z"/><path d="M15.5 8.5a5 5 0 0 1 0 7M18.5 5.5a9 9 0 0 1 0 13"/></symbol>
     <symbol id="i-screen" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round"><rect x="2" y="3" width="20" height="14" rx="2"/><path d="M8 21h8M12 17v4"/></symbol>
+    <symbol id="i-gamepad" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round"><path d="M6.5 5h11a4.5 4.5 0 0 1 4.45 5.29l-.7 4.5A3 3 0 0 1 18.28 17.3a3 3 0 0 1-2.4-1.2L14.6 14H9.4l-1.28 2.1a3 3 0 0 1-2.4 1.2 3 3 0 0 1-2.97-2.51l-.7-4.5A4.5 4.5 0 0 1 6.5 5Z"/><path d="M7 9.5v4M5 11.5h4"/><path d="M15.5 10.5h.01M18 13h.01"/></symbol>
     <symbol id="i-expand" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round"><path d="M15 3h6v6M9 21H3v-6M21 3l-7 7M3 21l7-7"/></symbol>
     <symbol id="i-shrink" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round"><path d="M8 3v6H2M16 21v-6h6M2 3l6 6M22 21l-6-6"/></symbol>
     <symbol id="i-pip" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round"><rect x="2.5" y="4" width="19" height="16" rx="2.5"/><rect x="12" y="11.5" width="7.5" height="6" rx="1.2" fill="currentColor" stroke="none"/></symbol>
@@ -194,6 +196,7 @@
             <span data-notifications-label>Notifications off</span>
           </button>
         </div>
+        <section class="server-invite-card activity-card" data-activity-settings aria-label="Playing status"></section>
         <div class="server-owner-tools" id="server-owner-tools" hidden>
           <form class="server-settings" id="server-settings">
             <p class="server-group-kicker" id="server-settings-title">Server settings</p>
