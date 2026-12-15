@@ -2,6 +2,8 @@ import { randomUUID, timingSafeEqual } from 'node:crypto';
 import { promises as fs } from 'node:fs';
 import path from 'node:path';
 
+import { OWNER_BADGES, OWNER_DISPLAY_NAME } from './owner-identity.js';
+
 /**
  * Public feedback board — bug reports + feature suggestions.
  *
@@ -25,6 +27,9 @@ export const MAX_TITLE = 140;
 export const MAX_DETAILS = 4000;
 export const MAX_CODE = 4000;
 export const MAX_AUTHOR = 32;
+export const MAX_REPLY = 2000;
+export const MAX_TRASH = 20;
+export const TRASH_TTL_MS = 7 * 24 * 60 * 60 * 1000;
 export const MAX_SUGGESTIONS = 200;
 export const MAX_REPORTS = 300;
 export const DEFAULT_CYCLE_DAYS = 30;
@@ -105,6 +110,41 @@ function uniqueVoters(values) {
   return out;
 }
 
+export function cleanFeedbackReplyText(value) {
+  return cleanFeedbackText(value, MAX_REPLY, { multiline: true });
+}
+
+/**
+ * The owner's reply on a suggestion/report. Author and badges are FIXED
+ * server-side (mouad + Admin/Developer): replies can only be created by
+ * the authenticated site-admin panel, so any client-supplied author or
+ * badges in stored data are ignored and rebuilt here.
+ */
+export function normalizeReply(raw) {
+  if (!raw || typeof raw !== 'object') return null;
+  const textEn = cleanFeedbackReplyText(raw.textEn);
+  const textAr = cleanFeedbackReplyText(raw.textAr);
+  if (!textEn && !textAr) return null;
+  return {
+    author: OWNER_DISPLAY_NAME,
+    badges: [...OWNER_BADGES],
+    textEn,
+    textAr,
+    updatedAt: safeTime(raw.updatedAt, Date.now())
+  };
+}
+
+function publicReply(item) {
+  if (!item.reply) return null;
+  return {
+    author: item.reply.author,
+    badges: [...item.reply.badges],
+    textEn: item.reply.textEn,
+    textAr: item.reply.textAr,
+    updatedAt: item.reply.updatedAt
+  };
+}
+
 function normalizeSuggestion(raw) {
   if (!raw || typeof raw !== 'object') return null;
   const id = String(raw.id ?? '');
@@ -125,7 +165,8 @@ function normalizeSuggestion(raw) {
     createdAt,
     updatedAt: safeTime(raw.updatedAt, createdAt),
     approvedAt: safeTime(raw.approvedAt, 0) || null,
-    deleteAt: safeTime(raw.deleteAt, 0) || null
+    deleteAt: safeTime(raw.deleteAt, 0) || null,
+    reply: normalizeReply(raw.reply)
   };
 }
 
@@ -146,7 +187,8 @@ function normalizeReport(raw) {
     status: REPORT_STATUS.has(raw.status) ? raw.status : 'open',
     createdAt,
     updatedAt: safeTime(raw.updatedAt, createdAt),
-    fixedAt: safeTime(raw.fixedAt, 0) || null
+    fixedAt: safeTime(raw.fixedAt, 0) || null,
+    reply: normalizeReply(raw.reply)
   };
 }
 
@@ -162,7 +204,8 @@ function publicSuggestion(item, voterId = '') {
     status: item.status,
     createdAt: item.createdAt,
     approvedAt: item.approvedAt || null,
-    deleteAt: item.deleteAt || null
+    deleteAt: item.deleteAt || null,
+    reply: publicReply(item)
   };
 }
 
@@ -176,7 +219,8 @@ function publicReport(item) {
     status: item.status,
     createdAt: item.createdAt,
     updatedAt: item.updatedAt,
-    fixedAt: item.fixedAt || null
+    fixedAt: item.fixedAt || null,
+    reply: publicReply(item)
   };
 }
 
@@ -192,7 +236,10 @@ export class FeedbackStore {
     version: FEEDBACK_VERSION,
     cycleStartedAt: Date.now(),
     suggestions: [],
-    reports: []
+    reports: [],
+    // Recently deleted suggestions, kept briefly so the admin panel's
+    // Undo can restore them intact (votes included). Never listed publicly.
+    trash: []
   };
   #saveChain = Promise.resolve();
 
@@ -257,6 +304,16 @@ export class FeedbackStore {
             seenR.add(normalized.id);
             this.#data.reports.push(normalized);
           }
+        }
+        const trash = Array.isArray(parsed.trash) ? parsed.trash : [];
+        const seenT = new Set();
+        for (const item of trash) {
+          const normalized = normalizeSuggestion(item);
+          if (normalized && !seenT.has(normalized.id) && !seenS.has(normalized.id)) {
+            seenT.add(normalized.id);
+            this.#data.trash.push({ ...normalized, deletedAt: safeTime(item.deletedAt, Date.now()) });
+          }
+          if (this.#data.trash.length >= MAX_TRASH) break;
         }
       }
     } catch (error) {
@@ -332,6 +389,11 @@ export class FeedbackStore {
       (item) => !(item.status === 'pending-delete' && item.deleteAt && item.deleteAt <= at)
     );
     if (this.#data.suggestions.length !== before) changed = true;
+    const trashBefore = this.#data.trash.length;
+    this.#data.trash = this.#data.trash.filter(
+      (item) => !(item.deletedAt && at - item.deletedAt > TRASH_TTL_MS)
+    );
+    if (this.#data.trash.length !== trashBefore) changed = true;
     return changed;
   }
 
@@ -428,7 +490,8 @@ export class FeedbackStore {
       createdAt: at,
       updatedAt: at,
       approvedAt: null,
-      deleteAt: null
+      deleteAt: null,
+      reply: null
     };
     this.#data.suggestions.push(item);
     this.#refreshChecks();
@@ -464,7 +527,8 @@ export class FeedbackStore {
       status: 'open',
       createdAt: at,
       updatedAt: at,
-      fixedAt: null
+      fixedAt: null,
+      reply: null
     };
     this.#data.reports.push(item);
     await this.#queueSave();
@@ -540,12 +604,63 @@ export class FeedbackStore {
       await this.#queueSave();
       return { ok: true, suggestion: publicSuggestion(item) };
     }
+    if (action === 'set-reply' || action === 'clear-reply') {
+      // Owner reply (mouad, Admin/Developer badges fixed server-side).
+      // At least one language must carry text; the other may stay empty
+      // and readers fall back to whichever language has text.
+      const suggestion = this.#data.suggestions.find((entry) => entry.id === id);
+      const report = suggestion ? null : this.#data.reports.find((entry) => entry.id === id);
+      const item = suggestion || report;
+      if (!item) return { error: 'not-found', status: 404 };
+      if (action === 'clear-reply') {
+        const cleared = item.reply !== null;
+        item.reply = null;
+        item.updatedAt = at;
+        await this.#queueSave();
+        return suggestion
+          ? { ok: true, cleared, suggestion: publicSuggestion(item) }
+          : { ok: true, cleared, report: publicReport(item) };
+      }
+      const reply = normalizeReply({
+        textEn: body.textEn,
+        textAr: body.textAr,
+        updatedAt: at
+      });
+      if (!reply) return { error: 'reply-empty', status: 400 };
+      item.reply = reply;
+      item.updatedAt = at;
+      await this.#queueSave();
+      return suggestion
+        ? { ok: true, suggestion: publicSuggestion(item) }
+        : { ok: true, report: publicReport(item) };
+    }
     if (action === 'delete-suggestion') {
-      const before = this.#data.suggestions.length;
-      this.#data.suggestions = this.#data.suggestions.filter((entry) => entry.id !== id);
-      if (this.#data.suggestions.length === before) return { error: 'not-found', status: 404 };
+      const index = this.#data.suggestions.findIndex((entry) => entry.id === id);
+      if (index < 0) return { error: 'not-found', status: 404 };
+      const [removed] = this.#data.suggestions.splice(index, 1);
+      // Keep an intact copy in the trash so the panel's Undo can restore
+      // the suggestion with its votes (capped, pruned after TRASH_TTL_MS).
+      this.#data.trash = [
+        { ...removed, deletedAt: at },
+        ...this.#data.trash.filter((entry) => entry.id !== id)
+      ].slice(0, MAX_TRASH);
       await this.#queueSave();
       return { ok: true };
+    }
+    if (action === 'restore-suggestion') {
+      if (this.#data.suggestions.some((entry) => entry.id === id)) {
+        return { error: 'already-exists', status: 409 };
+      }
+      const index = this.#data.trash.findIndex((entry) => entry.id === id);
+      if (index < 0) return { error: 'not-found', status: 404 };
+      if (!this.#makeRoomForSuggestion()) return { error: 'full', status: 429 };
+      const [restored] = this.#data.trash.splice(index, 1);
+      const { deletedAt: _deletedAt, ...item } = restored;
+      item.updatedAt = at;
+      this.#data.suggestions.push(item);
+      this.#refreshChecks();
+      await this.#queueSave();
+      return { ok: true, suggestion: publicSuggestion(item) };
     }
     return { error: 'unknown-action', status: 400 };
   }
@@ -557,6 +672,8 @@ export class FeedbackStore {
       reports: this.#data.reports.length,
       openReports: this.#data.reports.filter((item) => item.status === 'open').length,
       approved: this.#data.suggestions.filter((item) => item.status === 'approved').length,
+      replies: [...this.#data.suggestions, ...this.#data.reports].filter((item) => item.reply).length,
+      trash: this.#data.trash.length,
       cycleDays: this.cycleDays,
       graceDays: this.graceDays,
       maxChecked: this.maxChecked
@@ -575,6 +692,8 @@ export default {
   cleanFeedbackDetails,
   cleanFeedbackCode,
   cleanFeedbackAuthor,
+  cleanFeedbackReplyText,
+  normalizeReply,
   cleanVoterId,
   isValidFeedbackId,
   feedbackId

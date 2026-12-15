@@ -15,6 +15,7 @@ import { initLibraries } from './libraries-log.js';
 import { initFeedback } from './feedback.js';
 import { animateDiceRoll } from './dice-password.js';
 import { loadProfile, saveProfile, uploadProfilePicture, renderProfileAvatar } from './profile-store.js';
+import { appendOwnerBadges } from './owner-badges.js';
 import {
   e2eeSupported, generateKeyRaw, keyFingerprint, importE2eeKey,
   encryptText, decryptText, loadServerKey, saveServerKey, takeKeyFromUrl, withKeyFragment
@@ -1962,6 +1963,18 @@ function updateTile(tile, participant) {
 
   const name = $('.tile-name', tile);
   if (name) name.textContent = participant.name;
+  // Owner badges next to the tile name (idempotent across updates).
+  const footEl = $('.tile-foot', tile);
+  if (footEl && name) {
+    let ownerWrap = $('.tile-owner-badges', footEl);
+    if (!ownerWrap) {
+      ownerWrap = document.createElement('span');
+      ownerWrap.className = 'tile-owner-badges';
+      name.after(ownerWrap);
+    }
+    ownerWrap.replaceChildren();
+    appendOwnerBadges(ownerWrap, participant);
+  }
   const you = $('.tile-you', tile);
   if (you) {
     you.hidden = !isSelf;
@@ -2089,6 +2102,7 @@ function renderPeople() {
     const nameRow = document.createElement('span');
     nameRow.className = 'person-name';
     nameRow.append(document.createTextNode(participant.name));
+    appendOwnerBadges(nameRow, participant);
     if (participant.id === state.selfId) {
       const you = document.createElement('span');
       you.className = 'person-you';

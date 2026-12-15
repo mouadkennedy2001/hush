@@ -6,6 +6,7 @@ import { applyStoreCosmetics } from './store-applied.js';
 
 initI18n();
 initTheme();
+document.title = t('meta.designerTitle');
 
 const DRAFT_KEY = 'hush:designer-draft-v1';
 const DRAFTS_KEY = 'hush:designer-drafts-v1';

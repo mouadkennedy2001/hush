@@ -697,6 +697,10 @@ export const ui = {
   'feedback.errorRate': ['Too many requests. Wait a moment.', 'طلبات كثيرة جدًا. انتظر لحظة.'],
   'feedback.errorAdmin': ['Admin action is disabled or the token is wrong.', 'إجراء الإدارة معطّل أو الرمز غير صحيح.'],
   'feedback.errorGeneric': ['Could not reach the feedback board. Check your connection.', 'تعذّر الوصول إلى لوحة الملاحظات. تحقق من اتصالك.'],
+  'feedback.ownerReply': ['Owner reply', 'رد المالك'],
+
+  'owner.adminBadge': ['Admin', 'أدمن'],
+  'owner.developerBadge': ['Developer', 'مطوّر'],
 
   'sound.volume': ['Sound volume', 'مستوى الصوت'],
   'sound.test': ['Test', 'تجربة'],

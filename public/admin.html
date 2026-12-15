@@ -81,6 +81,7 @@
           <span>Hush</span>
         </a>
         <span class="admin-badge" data-t="adminBadge">Site admin</span>
+        <span class="admin-identity"><span class="admin-identity-name">mouad</span><span id="admin-identity-badges"></span></span>
         <div class="admin-top-actions">
           <button class="theme-toggle" type="button" data-theme-toggle title="Switch theme" aria-label="Switch theme" aria-pressed="false">
             <svg class="icon-moon" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.7" stroke-linecap="round" stroke-linejoin="round" width="16" height="16" aria-hidden="true"><path d="M21 12.8A9 9 0 1 1 11.2 3a7 7 0 0 0 9.8 9.8Z"/></svg>
@@ -103,6 +104,17 @@
       </div>
     </header>
 
+    <nav class="admin-quicknav" id="admin-quicknav" aria-label="Panel sections">
+      <a href="#section-sites" data-quicknav="section-sites" data-t="sites">Every site</a>
+      <a href="#section-stats" data-quicknav="section-stats" data-t="stats">Activity — last 14 days</a>
+      <a href="#section-accounts" data-quicknav="section-accounts" data-t="accounts">Registered accounts</a>
+      <a href="#section-files" data-quicknav="section-files" data-t="files">Uploaded files</a>
+      <a href="#section-settings" data-quicknav="section-settings" data-t="announcement">Announcement &amp; maintenance</a>
+      <a href="#section-live" data-quicknav="section-live" data-t="rooms">Rooms now</a>
+      <a href="#section-feedback" data-quicknav="section-feedback" data-t="feedback">Feedback moderation</a>
+      <a href="#section-audit" data-quicknav="section-audit" data-t="audit">Audit log</a>
+    </nav>
+
     <main class="container admin-main">
       <p class="admin-error" id="app-error" role="alert" hidden></p>
 
@@ -110,7 +122,7 @@
 
       <section class="admin-alerts" id="health-alerts" role="alert" hidden></section>
 
-      <section class="admin-section" aria-labelledby="sites-title">
+      <section class="admin-section" id="section-sites" aria-labelledby="sites-title">
         <div class="admin-section-head">
           <h2 id="sites-title" data-t="sites">Every site</h2>
           <span class="muted admin-small" id="sites-updated"></span>
@@ -118,7 +130,7 @@
         <div class="sites-grid" id="sites-grid"></div>
       </section>
 
-      <section class="admin-section" aria-labelledby="stats-title">
+      <section class="admin-section" id="section-stats" aria-labelledby="stats-title">
         <div class="admin-section-head">
           <h2 id="stats-title" data-t="stats">Activity — last 14 days</h2>
           <span class="muted admin-small" id="stats-updated"></span>
@@ -136,7 +148,7 @@
         <div class="site-meta" id="stats-totals"></div>
       </section>
 
-      <section class="admin-section" aria-labelledby="accounts-title">
+      <section class="admin-section" id="section-accounts" aria-labelledby="accounts-title">
         <div class="admin-section-head">
           <h2 id="accounts-title" data-t="accounts">Registered accounts</h2>
           <span class="muted admin-small" id="accounts-count"></span>
@@ -154,7 +166,7 @@
         <div class="list-stack" id="guest-devices-list"></div>
       </section>
 
-      <section class="admin-section" aria-labelledby="files-title">
+      <section class="admin-section" id="section-files" aria-labelledby="files-title">
         <div class="admin-section-head">
           <h2 id="files-title" data-t="files">Uploaded files</h2>
           <span class="muted admin-small" id="files-total"></span>
@@ -182,7 +194,7 @@
         <div class="list-stack" id="files-list"></div>
       </section>
 
-      <section class="admin-section" aria-labelledby="settings-title">
+      <section class="admin-section" id="section-settings" aria-labelledby="settings-title">
         <div class="admin-section-head">
           <h2 id="settings-title" data-t="announcement">Announcement &amp; maintenance</h2>
         </div>
@@ -206,7 +218,7 @@
         </form>
       </section>
 
-      <div class="admin-two-col">
+      <div class="admin-two-col" id="section-live">
         <section class="admin-section" aria-labelledby="rooms-title">
           <div class="admin-section-head">
             <h2 id="rooms-title" data-t="rooms">Rooms now</h2>
@@ -226,7 +238,7 @@
         </section>
       </div>
 
-      <section class="admin-section" aria-labelledby="feedback-title">
+      <section class="admin-section" id="section-feedback" aria-labelledby="feedback-title">
         <div class="admin-section-head">
           <h2 id="feedback-title" data-t="feedback">Feedback moderation</h2>
           <label class="admin-search"><span data-t="search">Search</span><input id="feedback-search" class="admin-input admin-search-input" type="search" autocomplete="off" data-t-ph="searchFeedbackPh" placeholder="Title, details, author…" /></label>
@@ -236,10 +248,37 @@
           <button class="admin-tab is-active" type="button" id="tab-reports" role="tab" aria-selected="true" data-t="reportsTab">Bug reports</button>
           <button class="admin-tab" type="button" id="tab-suggestions" role="tab" aria-selected="false" data-t="suggestionsTab">Suggestions</button>
         </div>
+        <div class="admin-toolbar admin-feedback-toolbar">
+          <label class="admin-search">
+            <span data-t="feedbackStatusFilter">Status</span>
+            <select id="feedback-status-filter" class="admin-input admin-search-input">
+              <option value="all" data-t="allStatuses">All</option>
+              <option value="open" data-t="status_open">Open</option>
+              <option value="fixed" data-t="status_fixed">Fixed</option>
+              <option value="approved" data-t="status_approved">Approved</option>
+              <option value="pending-delete" data-t="status_pending-delete">Pending delete</option>
+            </select>
+          </label>
+          <label class="admin-search">
+            <span data-t="feedbackReplyFilter">Owner reply</span>
+            <select id="feedback-reply-filter" class="admin-input admin-search-input">
+              <option value="all" data-t="replyAny">Any</option>
+              <option value="with-reply" data-t="replyWith">With reply</option>
+              <option value="no-reply" data-t="replyWithout">No reply</option>
+            </select>
+          </label>
+          <span class="muted admin-small" id="feedback-counts" role="status"></span>
+        </div>
+        <div class="admin-bulk-bar" id="feedback-bulk" hidden>
+          <span id="feedback-bulk-count"></span>
+          <button class="btn btn-primary btn-sm" type="button" id="feedback-bulk-primary"></button>
+          <button class="btn btn-quiet btn-sm admin-danger-btn" type="button" id="feedback-bulk-delete"></button>
+          <button class="btn btn-quiet btn-sm" type="button" id="feedback-bulk-clear" data-t="bulkClear">Clear selection</button>
+        </div>
         <div class="list-stack" id="feedback-list"></div>
       </section>
 
-      <section class="admin-section" aria-labelledby="audit-title">
+      <section class="admin-section" id="section-audit" aria-labelledby="audit-title">
         <div class="admin-section-head">
           <h2 id="audit-title" data-t="audit">Audit log</h2>
           <label class="admin-search"><span data-t="search">Search</span><input id="audit-search" class="admin-input admin-search-input" type="search" autocomplete="off" data-t-ph="searchAuditPh" placeholder="Type or detail…" /></label>
@@ -249,6 +288,12 @@
 
       <p class="muted admin-small admin-foot-note" data-t="footNote">Actions here are reversible (close / reopen, ban / unban, fix / reopen). Nothing is permanently deleted from this panel, and every action is audit-logged.</p>
     </main>
+
+    <div class="admin-undo-toast" id="admin-undo-toast" hidden role="status">
+      <span id="admin-undo-message"></span>
+      <button class="btn btn-primary btn-sm" type="button" id="admin-undo-btn" data-t="undo">Undo</button>
+      <button class="icon-button admin-undo-dismiss" type="button" id="admin-undo-dismiss" aria-label="Dismiss">×</button>
+    </div>
   </div>
 
   <!-- Generic typed-action dialog (password reset / email change / permanent delete). -->

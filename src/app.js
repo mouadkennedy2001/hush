@@ -54,6 +54,7 @@ import { createHushGuard } from './hush-guard-server.js';
 import { createAdminRouter, createMaintenanceGuard } from './admin.js';
 import { AuditLog } from './audit-log.js';
 import { voiceChannelTtlFromEnv, voiceReaperIntervalFromEnv } from './voice-reaper.js';
+import { ownerBadgesFor } from './owner-identity.js';
 
 const ROOT = path.resolve(path.dirname(fileURLToPath(import.meta.url)), '..');
 
@@ -936,7 +937,11 @@ export async function createHushServer({
   const withProfilePicture = async (profile) => {
     if (!profile) return profile;
     const picture = await ProfileManager.get(profile.deviceId, uploadsDir).catch(() => null);
-    return { ...profile, pictureUrl: picture?.pictureUrl || '' };
+    return {
+      ...profile,
+      pictureUrl: picture?.pictureUrl || '',
+      badges: ownerBadgesFor({ name: profile.displayName, deviceId: profile.deviceId })
+    };
   };
 
   app.get('/api/store/catalog', storeReadLimit, async (req, res, next) => {

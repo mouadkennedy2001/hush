@@ -1,5 +1,6 @@
-import { t, locale, onLanguageChange } from './i18n.js';
+import { t, locale, getLanguage, onLanguageChange } from './i18n.js';
 import { playSound } from './sounds.js';
+import { appendOwnerBadges } from './owner-badges.js';
 
 // Server-backed feedback board.
 //
@@ -261,6 +262,31 @@ function statusBadge(item, isBug) {
   return el('span', 'fb-badge is-open', t('feedback.open'));
 }
 
+// Owner (mouad) reply block. The reply can only be created from the
+// authenticated admin panel; author/badges come from the server payload
+// and are never taken from client input. The visitor sees the text in
+// their current language, falling back to the other language when the
+// translation is empty. All strings go through textContent.
+function renderReply(item) {
+  const reply = item?.reply;
+  if (!reply || (!reply.textEn && !reply.textAr)) return null;
+  const isAr = getLanguage() === 'ar';
+  const text = isAr ? (reply.textAr || reply.textEn) : (reply.textEn || reply.textAr);
+  if (!text) return null;
+
+  const block = el('div', 'fb-reply');
+  const head = el('div', 'fb-reply-head');
+  const name = el('span', 'fb-reply-author', reply.author || 'mouad');
+  head.append(name);
+  appendOwnerBadges(head, reply);
+  head.append(el('span', 'fb-reply-label', t('feedback.ownerReply')));
+  if (reply.updatedAt) head.append(el('span', 'fb-reply-date', formatDate(reply.updatedAt)));
+  const body = el('p', 'fb-reply-text', text);
+  body.dir = 'auto';
+  block.append(head, body);
+  return block;
+}
+
 function renderSuggestion(item) {
   const card = el('article', 'fb-card');
   const vote = el('button', 'fb-vote');
@@ -313,6 +339,8 @@ function renderSuggestion(item) {
     meta.append(el('span', 'fb-review', t('feedback.reviewIn', { days: String(daysUntil(reviewAt)) })));
   }
   main.append(meta);
+  const replyBlock = renderReply(item);
+  if (replyBlock) main.append(replyBlock);
 
   card.append(vote, main, statusBadge(item, false));
   return card;
@@ -333,6 +361,8 @@ function renderReport(item) {
     details.append(el('pre', 'fb-code-body', item.code));
     main.append(details);
   }
+  const replyBlock = renderReply(item);
+  if (replyBlock) main.append(replyBlock);
   card.append(main, statusBadge(item, true));
   return card;
 }

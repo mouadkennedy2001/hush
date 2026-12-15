@@ -10,6 +10,7 @@ const LANG_KEY = 'hush:lang';
 
 const STRINGS = {
   en: {
+    pageTitle: 'Hush — Site Admin',
     lockEyebrow: 'Site admin',
     lockTitle: 'One panel for every Hush site.',
     lockHint:
@@ -187,9 +188,41 @@ const STRINGS = {
     errUnauthenticated: 'Session expired — unlock the panel again.',
     bytes: '{value} B',
     guestWord: 'Guest',
-    never: '—'
+    never: '—',
+    ownerBadgeAdmin: 'Admin',
+    ownerBadgeDeveloper: 'Developer',
+    quicknavLabel: 'Panel sections',
+    feedbackStatusFilter: 'Status',
+    allStatuses: 'All',
+    feedbackReplyFilter: 'Owner reply',
+    replyAny: 'Any',
+    replyWith: 'With reply',
+    replyWithout: 'No reply',
+    countsLine: 'Total {total} · Open {open} · With reply {replies}',
+    replyToggle: 'Reply',
+    replySave: 'Save reply',
+    replyClear: 'Delete reply',
+    replyEnLabel: 'Reply (English)',
+    replyArLabel: 'Reply (Arabic)',
+    replyEnPh: 'English text (optional if Arabic is filled)…',
+    replyArPh: 'Arabic text (optional if English is filled)…',
+    replyEmpty: 'Write the reply in at least one language.',
+    replySaved: 'Reply saved.',
+    deleteSuggestion: 'Delete',
+    confirmDeleteSuggestion: 'Delete this suggestion? Undo can restore it with its votes for a while.',
+    bulkFixSelected: 'Mark fixed',
+    bulkApproveSelected: 'Approve',
+    bulkDeleteSelected: 'Delete selected',
+    bulkClear: 'Clear selection',
+    selectedCount: '{count} selected',
+    selectItem: 'Select this item',
+    undo: 'Undo',
+    undoDone: 'Undone.',
+    done: 'Done.',
+    dismiss: 'Dismiss'
   },
   ar: {
+    pageTitle: 'Hush — إدارة الموقع',
     lockEyebrow: 'إدارة الموقع',
     lockTitle: 'لوحة واحدة لكل مواقع Hush.',
     lockHint:
@@ -367,7 +400,38 @@ const STRINGS = {
     errUnauthenticated: 'انتهت الجلسة — افتح اللوحة مجددًا.',
     bytes: '{value} بايت',
     guestWord: 'ضيف',
-    never: '—'
+    never: '—',
+    ownerBadgeAdmin: 'أدمن',
+    ownerBadgeDeveloper: 'مطوّر',
+    quicknavLabel: 'أقسام اللوحة',
+    feedbackStatusFilter: 'الحالة',
+    allStatuses: 'الكل',
+    feedbackReplyFilter: 'رد المالك',
+    replyAny: 'الكل',
+    replyWith: 'يوجد رد',
+    replyWithout: 'بدون رد',
+    countsLine: 'الإجمالي {total} · المفتوح {open} · مع رد {replies}',
+    replyToggle: 'رد',
+    replySave: 'حفظ الرد',
+    replyClear: 'حذف الرد',
+    replyEnLabel: 'الرد (بالإنجليزية)',
+    replyArLabel: 'الرد (بالعربية)',
+    replyEnPh: 'النص الإنجليزي (اختياري إذا مُلئت العربية)…',
+    replyArPh: 'النص العربي (اختياري إذا مُلئت الإنجليزية)…',
+    replyEmpty: 'اكتب الرد بلغة واحدة على الأقل.',
+    replySaved: 'تم حفظ الرد.',
+    deleteSuggestion: 'حذف',
+    confirmDeleteSuggestion: 'حذف هذا الاقتراح؟ يمكن التراجع واستعادته مع أصواته لفترة.',
+    bulkFixSelected: 'تعليم كمُصلَح',
+    bulkApproveSelected: 'اعتماد',
+    bulkDeleteSelected: 'حذف المحدد',
+    bulkClear: 'إلغاء التحديد',
+    selectedCount: 'تم تحديد {count}',
+    selectItem: 'تحديد هذا العنصر',
+    undo: 'تراجع',
+    undoDone: 'تم التراجع.',
+    done: 'تم.',
+    dismiss: 'تجاهل'
   }
 };
 
@@ -509,6 +573,8 @@ function applyLanguage(next, save = true) {
   for (const label of document.querySelectorAll('[data-lang-label]')) {
     label.textContent = otherLabel;
   }
+  renderIdentity();
+  document.title = t('pageTitle');
   if (overview) renderAll(false);
 }
 
@@ -584,6 +650,9 @@ function showApp() {
   if (appView) appView.hidden = false;
   if (refreshTimer) clearInterval(refreshTimer);
   refreshTimer = setInterval(() => {
+    // Don't re-render (which would drop focus) while the owner is typing a reply.
+    const active = document.activeElement;
+    if (active && active.closest && active.closest('.admin-reply-form')) return;
     loadAll(false).catch(() => { /* keep last good render */ });
   }, 30_000);
 }
@@ -894,13 +963,246 @@ function statusPill(status) {
   return pill(label, modifier);
 }
 
+/* ---------- Feedback: filters, owner replies, bulk actions, undo ---------- */
+
+let feedbackStatusFilter = 'all';
+let feedbackReplyFilter = 'all';
+const selectedFeedback = new Set();
+let openReplyId = null; // feedback item whose reply form is open (survives auto-refresh re-renders)
+const replyDrafts = {}; // id -> { textEn, textAr } unsaved reply text while the form is open
+let undoTimer = null;
+let undoPayload = null; // reverse calls for the last feedback action
+
+function findFeedbackItem(id) {
+  const data = overview?.feedback || {};
+  return [...(data.suggestions || []), ...(data.reports || [])].find((item) => item.id === id) || null;
+}
+
+async function callFeedbackAction(action, id, extra = {}) {
+  const res = await api('/feedback/action', { method: 'POST', body: { action, id, ...extra } });
+  if (!res.ok) throw new Error(res.data?.error || t('unknownError'));
+  return res.data;
+}
+
+function reverseCallsFor(action, id, itemBefore) {
+  switch (action) {
+    case 'fix-report': return [{ action: 'reopen-report', id }];
+    case 'reopen-report': return [{ action: 'fix-report', id }];
+    case 'approve-suggestion': return [{ action: 'reopen-suggestion', id }];
+    case 'reopen-suggestion': return [{ action: 'approve-suggestion', id }];
+    case 'delete-suggestion': return [{ action: 'restore-suggestion', id }];
+    case 'set-reply':
+      return itemBefore?.reply
+        ? [{ action: 'set-reply', id, textEn: itemBefore.reply.textEn || '', textAr: itemBefore.reply.textAr || '' }]
+        : [{ action: 'clear-reply', id }];
+    case 'clear-reply':
+      return itemBefore?.reply
+        ? [{ action: 'set-reply', id, textEn: itemBefore.reply.textEn || '', textAr: itemBefore.reply.textAr || '' }]
+        : [];
+    default: return [];
+  }
+}
+
+function showUndoToast(message, reverseCalls) {
+  const toast = $('#admin-undo-toast');
+  const msg = $('#admin-undo-message');
+  const btn = $('#admin-undo-btn');
+  clearTimeout(undoTimer);
+  undoPayload = Array.isArray(reverseCalls) && reverseCalls.length ? reverseCalls : null;
+  if (!toast || !msg) return;
+  msg.textContent = message;
+  if (btn) btn.hidden = !undoPayload;
+  toast.hidden = false;
+  undoTimer = setTimeout(() => { toast.hidden = true; undoPayload = null; }, 30_000);
+}
+
+async function runUndo() {
+  const calls = undoPayload;
+  if (!calls?.length) return;
+  const toast = $('#admin-undo-toast');
+  const msg = $('#admin-undo-message');
+  const btn = $('#admin-undo-btn');
+  if (btn) btn.disabled = true;
+  try {
+    for (const call of calls) await callFeedbackAction(call.action, call.id, call);
+    undoPayload = null;
+    showAppError('');
+    await loadAll(false).catch(() => showAppError(t('loadFailed')));
+    if (toast && msg) {
+      msg.textContent = t('undoDone');
+      if (btn) btn.hidden = true;
+      toast.hidden = false;
+      clearTimeout(undoTimer);
+      undoTimer = setTimeout(() => { toast.hidden = true; }, 4000);
+    }
+  } catch (error) {
+    if (error?.status !== 401) showAppError(t('actionFailed', { error: errorText(error?.message) }));
+  } finally {
+    if (btn) btn.disabled = false;
+  }
+}
+
 function feedbackAction(action, id, confirmText) {
   return async () => {
-    await runAction(async () => {
-      const res = await api('/feedback/action', { method: 'POST', body: { action, id } });
-      if (!res.ok) throw new Error(res.data?.error || t('unknownError'));
-    }, confirmText);
+    const itemBefore = findFeedbackItem(id);
+    const ok = await runAction(() => callFeedbackAction(action, id), confirmText);
+    if (ok) showUndoToast(t('done'), reverseCallsFor(action, id, itemBefore));
   };
+}
+
+function ownerBadgeSpans() {
+  const wrap = make('span', 'admin-owner-badges');
+  wrap.append(
+    make('span', 'owner-badge owner-badge--admin', t('ownerBadgeAdmin')),
+    make('span', 'owner-badge owner-badge--developer', t('ownerBadgeDeveloper'))
+  );
+  return wrap;
+}
+
+function renderIdentity() {
+  const wrap = $('#admin-identity-badges');
+  if (!wrap) return;
+  wrap.replaceChildren(ownerBadgeSpans());
+}
+
+function replyView(item) {
+  const reply = item.reply;
+  const block = make('div', 'admin-reply');
+  const head = make('div', 'admin-reply-head');
+  head.append(make('span', 'admin-reply-author', reply.author || 'mouad'));
+  head.append(ownerBadgeSpans());
+  if (reply.updatedAt) head.append(make('span', 'row-meta', fmtDateTime(reply.updatedAt)));
+  block.append(head);
+  for (const [langLabel, text] of [['EN', reply.textEn], ['عر', reply.textAr]]) {
+    if (!text) continue;
+    const row = make('div', 'admin-reply-line');
+    row.append(pill(langLabel));
+    const body = make('span', 'admin-reply-text', text);
+    body.dir = 'auto';
+    row.append(body);
+    block.append(row);
+  }
+  return block;
+}
+
+function replyForm(item) {
+  const draft = replyDrafts[item.id] || null;
+  const form = make('div', 'admin-reply-form');
+  const field = (labelText, value, placeholder) => {
+    const wrap = make('label', 'admin-field');
+    wrap.append(make('span', null, labelText));
+    const input = make('textarea', 'admin-input admin-reply-input');
+    input.rows = 3;
+    input.maxLength = 2000;
+    input.dir = 'auto';
+    input.placeholder = placeholder;
+    input.value = value || '';
+    wrap.append(input);
+    form.append(wrap);
+    return input;
+  };
+  const enInput = field(t('replyEnLabel'), draft ? draft.textEn : item.reply?.textEn, t('replyEnPh'));
+  const arInput = field(t('replyArLabel'), draft ? draft.textAr : item.reply?.textAr, t('replyArPh'));
+  const rememberDraft = () => { replyDrafts[item.id] = { textEn: enInput.value, textAr: arInput.value }; };
+  enInput.addEventListener('input', rememberDraft);
+  arInput.addEventListener('input', rememberDraft);
+  const forgetDraft = () => {
+    delete replyDrafts[item.id];
+    if (openReplyId === item.id) openReplyId = null;
+  };
+  const error = make('p', 'admin-error');
+  error.hidden = true;
+  error.setAttribute('role', 'alert');
+  form.append(error);
+
+  const save = async () => {
+    const textEn = enInput.value.trim();
+    const textAr = arInput.value.trim();
+    if (!textEn && !textAr) {
+      error.textContent = t('replyEmpty');
+      error.hidden = false;
+      return;
+    }
+    error.hidden = true;
+    const itemBefore = findFeedbackItem(item.id);
+    try {
+      await callFeedbackAction('set-reply', item.id, { textEn, textAr });
+    } catch (err) {
+      if (err?.status !== 401) showAppError(t('actionFailed', { error: errorText(err?.message) }));
+      return;
+    }
+    forgetDraft();
+    showUndoToast(t('replySaved'), reverseCallsFor('set-reply', item.id, itemBefore));
+    await loadAll(false).catch(() => showAppError(t('loadFailed')));
+  };
+
+  const actions = make('div', 'row-actions admin-reply-actions');
+  const saveBtn = actionButton(t('replySave'), save, 'btn btn-primary btn-sm');
+  actions.append(saveBtn);
+  if (item.reply) {
+    const clearBtn = actionButton(t('replyClear'), async () => {
+      const itemBefore = findFeedbackItem(item.id);
+      try {
+        await callFeedbackAction('clear-reply', item.id);
+      } catch (err) {
+        if (err?.status !== 401) showAppError(t('actionFailed', { error: errorText(err?.message) }));
+        return;
+      }
+      forgetDraft();
+      showUndoToast(t('done'), reverseCallsFor('clear-reply', item.id, itemBefore));
+      await loadAll(false).catch(() => showAppError(t('loadFailed')));
+    }, 'btn btn-quiet btn-sm admin-danger-btn');
+    actions.append(clearBtn);
+  }
+  const cancelBtn = actionButton(t('cancel'), async () => {
+    forgetDraft();
+    form.hidden = true;
+    const toggle = form.closest('article')?.querySelector('button[aria-expanded="true"]');
+    toggle?.setAttribute('aria-expanded', 'false');
+  }, 'btn btn-quiet btn-sm');
+  actions.append(cancelBtn);
+  form.append(actions);
+  form.hidden = true;
+  return form;
+}
+
+function renderBulkBar() {
+  const bar = $('#feedback-bulk');
+  if (!bar) return;
+  const count = selectedFeedback.size;
+  bar.hidden = count === 0;
+  const countEl = $('#feedback-bulk-count');
+  if (countEl) countEl.textContent = t('selectedCount', { count });
+  const primary = $('#feedback-bulk-primary');
+  const del = $('#feedback-bulk-delete');
+  const isReports = feedbackTab === 'reports';
+  if (primary) {
+    primary.textContent = isReports ? t('bulkFixSelected') : t('bulkApproveSelected');
+    primary.hidden = count === 0;
+  }
+  if (del) {
+    del.textContent = t('bulkDeleteSelected');
+    del.hidden = isReports || count === 0;
+  }
+}
+
+async function runBulkFeedback(kind) {
+  const ids = [...selectedFeedback];
+  if (!ids.length) return;
+  const isReports = feedbackTab === 'reports';
+  const action = kind === 'primary'
+    ? (isReports ? 'fix-report' : 'approve-suggestion')
+    : 'delete-suggestion';
+  const reverseAction = kind === 'primary'
+    ? (isReports ? 'reopen-report' : 'reopen-suggestion')
+    : 'restore-suggestion';
+  const ok = await runAction(async () => {
+    for (const id of ids) await callFeedbackAction(action, id);
+  });
+  if (!ok) return;
+  selectedFeedback.clear();
+  showUndoToast(t('done'), ids.map((id) => ({ action: reverseAction, id })));
+  renderFeedback();
 }
 
 function renderFeedback() {
@@ -908,18 +1210,50 @@ function renderFeedback() {
   if (!list) return;
   const data = overview.feedback || {};
   const isReports = feedbackTab === 'reports';
-  const items = (isReports ? (data.reports || []) : (data.suggestions || []))
-    .filter((item) => matchesQuery([item.title, item.details, item.author, item.code, item.status], searchValues.feedback));
+  const all = isReports ? (data.reports || []) : (data.suggestions || []);
+
+  const countsEl = $('#feedback-counts');
+  if (countsEl) {
+    countsEl.textContent = t('countsLine', {
+      total: all.length,
+      open: all.filter((item) => item.status === 'open').length,
+      replies: all.filter((item) => item.reply).length
+    });
+  }
+
+  const items = all
+    .filter((item) => matchesQuery([item.title, item.details, item.author, item.code, item.status], searchValues.feedback))
+    .filter((item) => feedbackStatusFilter === 'all' || item.status === feedbackStatusFilter)
+    .filter((item) => {
+      if (feedbackReplyFilter === 'with-reply') return Boolean(item.reply);
+      if (feedbackReplyFilter === 'no-reply') return !item.reply;
+      return true;
+    });
+
   if (!items.length) {
     list.replaceChildren(make('p', 'empty-note', t(isReports ? 'noReports' : 'noSuggestions')));
+    renderBulkBar();
     return;
   }
   const cards = items.map((item) => {
     const card = make('article', 'row-card');
     const head = make('div', 'row-head');
+
+    const check = make('input', 'admin-feedback-check');
+    check.type = 'checkbox';
+    check.checked = selectedFeedback.has(item.id);
+    check.setAttribute('aria-label', `${t('selectItem')}: ${item.title || item.id || ''}`);
+    check.addEventListener('change', () => {
+      if (check.checked) selectedFeedback.add(item.id);
+      else selectedFeedback.delete(item.id);
+      renderBulkBar();
+    });
+    head.append(check);
+
     head.append(make('span', 'row-title', item.title || item.id || ''));
     if (item.status) head.append(statusPill(item.status));
     if (item.checked) head.append(pill(t('checked'), 'is-ok'));
+    if (item.reply) head.append(pill(t('replyToggle'), 'is-ok'));
     card.append(head);
     if (item.details) card.append(make('div', 'row-meta', item.details));
     const meta = make('div', 'row-meta');
@@ -930,6 +1264,12 @@ function renderFeedback() {
     if (item.createdAt) parts.push(fmtDateTime(item.createdAt));
     meta.textContent = parts.join(' · ');
     card.append(meta);
+
+    if (item.reply) card.append(replyView(item));
+
+    const form = replyForm(item);
+    if (openReplyId === item.id) form.hidden = false;
+    card.append(form);
 
     const actions = make('div', 'row-actions');
     if (isReports) {
@@ -943,10 +1283,29 @@ function renderFeedback() {
     } else if (item.status === 'approved') {
       actions.append(actionButton(t('reopenSuggestion'), feedbackAction('reopen-suggestion', item.id, t('confirmReopenItem'))));
     }
+    if (!isReports) {
+      actions.append(actionButton(t('deleteSuggestion'), feedbackAction('delete-suggestion', item.id, t('confirmDeleteSuggestion')), 'btn btn-quiet btn-sm admin-danger-btn'));
+    }
+    const replyBtn = make('button', 'btn btn-quiet btn-sm', t('replyToggle'));
+    replyBtn.type = 'button';
+    replyBtn.setAttribute('aria-expanded', String(!form.hidden));
+    replyBtn.addEventListener('click', () => {
+      form.hidden = !form.hidden;
+      replyBtn.setAttribute('aria-expanded', String(!form.hidden));
+      if (!form.hidden) {
+        openReplyId = item.id;
+        form.querySelector('textarea')?.focus({ preventScroll: true });
+      } else {
+        if (openReplyId === item.id) openReplyId = null;
+        delete replyDrafts[item.id];
+      }
+    });
+    actions.append(replyBtn);
     if (actions.children.length) card.append(actions);
     return card;
   });
   list.replaceChildren(...cards);
+  renderBulkBar();
 }
 
 function renderAudit() {
@@ -1438,6 +1797,9 @@ function bindTabs() {
   const tabSuggestions = $('#tab-suggestions');
   const activate = (next) => {
     feedbackTab = next;
+    selectedFeedback.clear();
+    openReplyId = null;
+    for (const id of Object.keys(replyDrafts)) delete replyDrafts[id];
     for (const [btn, isActive] of [[tabReports, next === 'reports'], [tabSuggestions, next === 'suggestions']]) {
       if (!btn) continue;
       btn.classList.toggle('is-active', isActive);
@@ -1536,6 +1898,60 @@ function bindSearches() {
   bindActionDialog();
 }
 
+function bindFeedbackTools() {
+  $('#feedback-status-filter')?.addEventListener('change', (event) => {
+    feedbackStatusFilter = event.target.value || 'all';
+    renderFeedback();
+  });
+  $('#feedback-reply-filter')?.addEventListener('change', (event) => {
+    feedbackReplyFilter = event.target.value || 'all';
+    renderFeedback();
+  });
+  $('#feedback-bulk-primary')?.addEventListener('click', () => runBulkFeedback('primary'));
+  $('#feedback-bulk-delete')?.addEventListener('click', () => runBulkFeedback('delete'));
+  $('#feedback-bulk-clear')?.addEventListener('click', () => {
+    selectedFeedback.clear();
+    renderFeedback();
+  });
+  $('#admin-undo-btn')?.addEventListener('click', () => runUndo());
+  $('#admin-undo-dismiss')?.addEventListener('click', () => {
+    const toast = $('#admin-undo-toast');
+    if (toast) toast.hidden = true;
+    undoPayload = null;
+    clearTimeout(undoTimer);
+  });
+}
+
+function bindQuicknav() {
+  const nav = $('#admin-quicknav');
+  if (!nav) return;
+  nav.setAttribute('aria-label', t('quicknavLabel'));
+  nav.addEventListener('click', (event) => {
+    const link = event.target?.closest?.('[data-quicknav]');
+    if (!link) return;
+    const target = document.getElementById(link.dataset.quicknav);
+    if (!target) return;
+    event.preventDefault();
+    target.scrollIntoView({ behavior: 'smooth', block: 'start' });
+    try { window.history.replaceState(null, '', `#${target.id}`); } catch { /* ignore */ }
+  });
+  const links = [...nav.querySelectorAll('[data-quicknav]')];
+  const setActive = (id) => {
+    for (const link of links) link.classList.toggle('is-active', link.dataset.quicknav === id);
+  };
+  if ('IntersectionObserver' in window) {
+    const observer = new IntersectionObserver((entries) => {
+      for (const entry of entries) {
+        if (entry.isIntersecting) setActive(entry.target.id);
+      }
+    }, { rootMargin: '-40% 0px -55% 0px' });
+    for (const link of links) {
+      const section = document.getElementById(link.dataset.quicknav);
+      if (section) observer.observe(section);
+    }
+  }
+}
+
 function init() {
   initTheme();
   applyLanguage(lang, false);
@@ -1586,6 +2002,8 @@ function init() {
 
   bindTabs();
   bindSearches();
+  bindFeedbackTools();
+  bindQuicknav();
 
   if (token) {
     (async () => {

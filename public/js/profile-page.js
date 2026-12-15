@@ -1,9 +1,11 @@
 import { initI18n, onLanguageChange, t, getLanguage } from './i18n.js';
 import { initTheme } from './theme.js';
 import { renderProfileAvatar } from './profile-store.js';
+import { appendOwnerBadges } from './owner-badges.js';
 
 initI18n();
 initTheme();
+document.title = t('meta.profileFallbackTitle');
 
 const COLOR_RE = /^#[0-9a-f]{6}(?:[0-9a-f]{2})?$/i;
 const GLOW_RE = /^rgba\(\s*\d{1,3}\s*,\s*\d{1,3}\s*,\s*\d{1,3}\s*,\s*(?:0|1|0?\.\d+)\s*\)$/i;
@@ -27,6 +29,7 @@ const els = {
   banner: document.querySelector('#profile-banner'),
   avatar: document.querySelector('#profile-avatar'),
   name: document.querySelector('#profile-name'),
+  badges: document.querySelector('#profile-badges'),
   copy: document.querySelector('#profile-copy'),
   items: document.querySelector('#profile-items'),
   empty: document.querySelector('#profile-empty'),
@@ -135,6 +138,11 @@ function renderProfile() {
     const nameFont = ['bold', 'rounded', 'mono', 'serif'].includes(String(namePayload.font || ''))
       ? ` font-${namePayload.font}` : '';
     els.name.className = `public-profile-name${nameAnim}${nameFont}`;
+  }
+
+  if (els.badges) {
+    els.badges.replaceChildren();
+    appendOwnerBadges(els.badges, profile);
   }
 
   if (els.copy) els.copy.textContent = t('store.profileIntro');

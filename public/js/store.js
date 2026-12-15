@@ -7,6 +7,7 @@ import { applyStoreCosmetics } from './store-applied.js';
 
 initI18n();
 initTheme();
+document.title = t('meta.storeTitle');
 
 const COLOR_RE = /^#[0-9a-f]{6}(?:[0-9a-f]{2})?$/i;
 const GLOW_RE = /^rgba\(\s*\d{1,3}\s*,\s*\d{1,3}\s*,\s*\d{1,3}\s*,\s*(?:0|1|0?\.\d+)\s*\)$/i;

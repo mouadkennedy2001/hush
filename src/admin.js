@@ -879,7 +879,11 @@ export function createAdminRouter({
     const result = await feedback.admin({
       trusted: true,
       action: String(req.body?.action || ''),
-      id: String(req.body?.id || '')
+      id: String(req.body?.id || ''),
+      // Owner reply texts (EN/AR) for set-reply. Author/badges are never
+      // forwarded — FeedbackStore fixes them server-side (mouad).
+      textEn: typeof req.body?.textEn === 'string' ? req.body.textEn : '',
+      textAr: typeof req.body?.textAr === 'string' ? req.body.textAr : ''
     });
     if (result.error) return res.status(result.status || 400).json({ error: result.error });
     record(req, 'admin.feedback', `${String(req.body?.action || '')} ${String(req.body?.id || '')}`.trim());

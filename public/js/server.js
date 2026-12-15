@@ -28,6 +28,7 @@ import { initLibraries } from './libraries-log.js';
 import { initFeedback } from './feedback.js';
 import { initViewportVars, supportsPictureInPicture, togglePictureInPicture } from './mobile.js';
 import { loadProfile, saveProfile, uploadProfilePicture, renderProfileAvatar } from './profile-store.js';
+import { appendOwnerBadges } from './owner-badges.js';
 import {
   UPLOAD_EXTENSIONS,
   shouldCompressImage,
@@ -1009,6 +1010,7 @@ function renderOccupantList(channelId, kind) {
     const name = document.createElement('span');
     name.className = 'server-voice-name';
     name.textContent = person.id === state.selfId ? `${person.name} (${t('chat.you')})` : (person.name || '?');
+    appendOwnerBadges(name, person);
     li.append(avatar, name);
     ul.append(li);
   }
@@ -1153,6 +1155,7 @@ function renderTempRooms() {
         const name = document.createElement('span');
         name.className = 'server-voice-name';
         name.textContent = person.id === state.selfId ? `${person.name} (${t('chat.you')})` : (person.name || '?');
+        appendOwnerBadges(name, person);
         occLi.append(avatar, name);
         ul.append(occLi);
       }
@@ -3169,8 +3172,8 @@ function renderTiles() {
   els.tileGrid.replaceChildren();
   for (const id of ids) {
     const person = id === state.selfId
-      ? { id, name: state.selfName, pictureUrl: state.profilePictureUrl }
-      : { id, name: occupantNames.get(id) || state.online.get(id)?.name, pictureUrl: state.online.get(id)?.pictureUrl };
+      ? { id, name: state.selfName, pictureUrl: state.profilePictureUrl, badges: state.online.get(id)?.badges }
+      : { id, name: occupantNames.get(id) || state.online.get(id)?.name, pictureUrl: state.online.get(id)?.pictureUrl, badges: state.online.get(id)?.badges };
     const tile = document.createElement('div');
     tile.className = 'tile' + (id === state.selfId ? ' is-self' : '') + ` tone-${toneFor(id)}`;
     tile.dataset.participant = id;
@@ -3192,6 +3195,7 @@ function renderTiles() {
     const foot = document.createElement('div');
     foot.className = 'tile-foot';
     foot.append(el('span', 'tile-name', person?.name || ''));
+    appendOwnerBadges(foot, person || {});
     const badges = document.createElement('span');
     badges.className = 'tile-badges';
     badges.setAttribute('aria-hidden', 'false');
@@ -3231,6 +3235,7 @@ function renderMembers() {
     all.set(key, {
       key, memberId: m.memberId, deviceId: m.deviceId, name: m.name,
       pictureUrl: onlinePictures.get(m.memberId) || m.pictureUrl || '',
+      badges: m.badges,
       roleIds: m.roleIds || ['member'], persistent: true, isOwner: m.isOwner, isYou: m.isYou
     });
   }
@@ -3264,6 +3269,7 @@ function renderMembers() {
     const nameRow = document.createElement('span');
     nameRow.className = 'person-name';
     nameRow.append(document.createTextNode(member.name));
+    appendOwnerBadges(nameRow, member);
     if (isOwnerMember) {
       const ownerBadge = document.createElement('span');
       ownerBadge.className = 'host-badge';
@@ -3477,9 +3483,10 @@ function bindSocketEvents(socket) {
     renderTyping([...state.typingMap.values()]);
     renderChannels();
   });
-  socket.on('server:peer:updated', ({ id, name, micOn, cameraOn, screenOn, deafened } = {}) => {
+  socket.on('server:peer:updated', ({ id, name, micOn, cameraOn, screenOn, deafened, badges } = {}) => {
     const existing = state.online.get(id) || { id, name };
     existing.micOn = micOn; existing.name = name || existing.name; existing.cameraOn = cameraOn; existing.screenOn = screenOn; existing.deafened = deafened;
+    if (Array.isArray(badges)) existing.badges = badges;
     state.online.set(id, existing);
     // Keep occupancy names fresh (server is source of truth, this is a hint).
     for (const [cid, list] of Object.entries(state.voiceOccupancy || {})) {

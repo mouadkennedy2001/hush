@@ -39,6 +39,7 @@ import {
 } from './voice-reaper.js';
 import { HUSH_VERSION } from './constants.js';
 import { roomAdmission, mediaPolicy, publicRoomPolicy } from './room-policy.js';
+import { ownerBadgesFor } from './owner-identity.js';
 
 const RATE_WINDOW_MS = 5000;
 const RATE_MAX = 12;
@@ -68,8 +69,9 @@ function asBoolean(value) {
 }
 
 function publicParticipant(participant) {
-  const { ipHash, deviceHash, ...rest } = participant;
-  return { ...rest };
+  const { ipHash, deviceHash, deviceId, badges: _clientBadges, ...rest } = participant;
+  // Badges are always recomputed server-side; any client-supplied copy is dropped.
+  return { ...rest, badges: ownerBadgesFor({ name: participant.name, deviceId: participant.deviceId || '' }) };
 }
 
 function uniqueName(room, requested) {
@@ -211,6 +213,7 @@ export function attachRealtime(io, {
       name: p.name,
       pictureUrl: p.pictureUrl || '',
       memberId: p.memberId,
+      badges: ownerBadgesFor({ name: p.name, deviceId: p.deviceId || '' }),
       ...(p.deviceId === viewerDeviceId ? { deviceId: p.deviceId } : {})
     }));
   }
@@ -258,14 +261,14 @@ export function attachRealtime(io, {
   function voiceOccupancySnapshot(serverId) {
     const out = {};
     for (const [channelId, members] of voiceOccupancy.get(serverId) ?? []) {
-      if (members.size) out[channelId] = [...members.values()].map((p) => ({ id: p.id, name: p.name }));
+      if (members.size) out[channelId] = [...members.values()].map((p) => ({ id: p.id, name: p.name, badges: ownerBadgesFor({ name: p.name, deviceId: p.deviceId || '' }) }));
     }
     return out;
   }
   function tempOccupancySnapshot(serverId) {
     const out = {};
     for (const [roomId, members] of tempOccupancy.get(serverId) ?? []) {
-      if (members.size) out[roomId] = [...members.values()].map((p) => ({ id: p.id, name: p.name }));
+      if (members.size) out[roomId] = [...members.values()].map((p) => ({ id: p.id, name: p.name, badges: ownerBadgesFor({ name: p.name, deviceId: p.deviceId || '' }) }));
     }
     return out;
   }
@@ -1069,7 +1072,7 @@ export function attachRealtime(io, {
           role: participant.role,
           canPublish: participant.canPublish,
           policy: publicRoomPolicy(room.participants.size, { publisherLimit: maxParticipants }),
-          self: { id: participant.id, name: participant.name, isHost: room.hostId === socket.id, role: participant.role, canPublish: participant.canPublish },
+          self: { id: participant.id, name: participant.name, isHost: room.hostId === socket.id, role: participant.role, canPublish: participant.canPublish, badges: ownerBadgesFor({ name: participant.name }) },
           hostId: room.hostId,
           isHost: room.hostId === socket.id,
           room: {
@@ -1659,7 +1662,7 @@ export function attachRealtime(io, {
       socket.data.serverTempRoomId = null;
       trackServerOnline(serverId, socket.id, { id: socket.id, name: participant.name, pictureUrl: participant.pictureUrl, deviceId: deviceId || '', memberId: servers.memberIdFor(deviceId || '') });
       socket.join(serverChannelFor(serverId));
-      socket.to(serverChannelFor(serverId)).emit('server:peer:joined', { participant: { id: participant.id, name: participant.name, pictureUrl: participant.pictureUrl, memberId: servers.memberIdFor(deviceId || '') } });
+      socket.to(serverChannelFor(serverId)).emit('server:peer:joined', { participant: { id: participant.id, name: participant.name, pictureUrl: participant.pictureUrl, memberId: servers.memberIdFor(deviceId || ''), badges: ownerBadgesFor({ name: participant.name, deviceId: deviceId || '' }) } });
       // A1: issue a session token bound to this device+server for REST calls.
       const sessionToken = sessions && deviceId ? sessions.issue(deviceId, serverId) : '';
       const guardOnline = { id: 'hush-guard', name: 'Hush Guard', pictureUrl: '', memberId: 'guard', isGuard: true, roleLabel: 'Protection' };
@@ -1670,7 +1673,7 @@ export function attachRealtime(io, {
       }
       safeAck(ack, {
         ok: true,
-        self: { id: socket.id, name: participant.name, deviceId: deviceId || '', memberId: servers.memberIdFor(deviceId || '') },
+        self: { id: socket.id, name: participant.name, deviceId: deviceId || '', memberId: servers.memberIdFor(deviceId || ''), badges: ownerBadgesFor({ name: participant.name, deviceId: deviceId || '' }) },
         server: serverSummary,
         membersOnline: [...serverOnlineList(serverId, deviceId), guardOnline],
         tempRooms: listTempRooms(serverId),
@@ -2191,13 +2194,13 @@ export function attachRealtime(io, {
         serverMembership.tempRoomId = id;
         socket.data.serverTempRoomId = id;
         socket.data.serverVoiceChannelId = null;
-        trackTemp(fresh.id, id, socket.id, { id: socket.id, name: participant.name });
+        trackTemp(fresh.id, id, socket.id, { id: socket.id, name: participant.name, deviceId: serverMembership.deviceId });
         socket.join(tempChannelFor(fresh.id, id));
         emitTempRooms(fresh.id);
         emitVoiceOccupancy(fresh.id);
         io.to(serverChannelFor(fresh.id)).emit('server:tempRoom:joined', { roomId: id, name });
         recordAudit({ type: 'voice.temp-room.created', actor: participant.name, serverId: fresh.id, detail: name });
-        safeAck(ack, { ok: true, room: { id, name, creatorName: participant.name, memberCount: 1, members: [{ id: socket.id, name: participant.name }] }, tempRooms: listTempRooms(fresh.id) });
+        safeAck(ack, { ok: true, room: { id, name, creatorName: participant.name, memberCount: 1, members: [{ id: socket.id, name: participant.name, badges: ownerBadgesFor({ name: participant.name, deviceId: serverMembership.deviceId }) }] }, tempRooms: listTempRooms(fresh.id) });
       } catch (error) {
         console.error('server:tempRoom:create failed', error);
         safeAck(ack, { ok: false, error: 'room-failed' });
@@ -2224,9 +2227,9 @@ export function attachRealtime(io, {
         serverMembership.tempRoomId = roomId;
         socket.data.serverTempRoomId = roomId;
         socket.data.serverVoiceChannelId = null;
-        trackTemp(fresh.id, roomId, socket.id, { id: socket.id, name: serverMembership.participant.name });
+        trackTemp(fresh.id, roomId, socket.id, { id: socket.id, name: serverMembership.participant.name, deviceId: serverMembership.deviceId });
         socket.join(tempChannelFor(fresh.id, roomId));
-        socket.to(tempChannelFor(fresh.id, roomId)).emit('server:peer:joined', { participant: { id: socket.id, name: serverMembership.participant.name } });
+        socket.to(tempChannelFor(fresh.id, roomId)).emit('server:peer:joined', { participant: { id: socket.id, name: serverMembership.participant.name, badges: ownerBadgesFor({ name: serverMembership.participant.name, deviceId: serverMembership.deviceId }) } });
         socket.to(tempChannelFor(fresh.id, roomId)).emit('server:voice:connect', { id: socket.id, name: serverMembership.participant.name });
         emitTempRooms(fresh.id);
         emitVoiceOccupancy(fresh.id);
@@ -2343,10 +2346,10 @@ export function attachRealtime(io, {
         serverMembership.voiceChannelId = channelId;
         socket.data.serverVoiceChannelId = channelId;
         socket.data.serverTempRoomId = null;
-        trackVoice(fresh.id, channelId, socket.id, { id: socket.id, name: serverMembership.participant.name });
+        trackVoice(fresh.id, channelId, socket.id, { id: socket.id, name: serverMembership.participant.name, deviceId: serverMembership.deviceId });
         socket.join(voiceChannelFor(fresh.id, channelId));
         socket.to(voiceChannelFor(fresh.id, channelId)).emit('server:peer:joined', {
-          participant: { id: socket.id, name: serverMembership.participant.name }
+          participant: { id: socket.id, name: serverMembership.participant.name, badges: ownerBadgesFor({ name: serverMembership.participant.name, deviceId: serverMembership.deviceId }) }
         });
         // Tell existing voice members to connect to the newcomer (P2P: the
         // server only relays signaling, media goes browser-to-browser).
@@ -2370,7 +2373,7 @@ export function attachRealtime(io, {
       let room = serverChannelFor(serverMembership.server.id);
       if (serverMembership.tempRoomId) room = tempChannelFor(serverMembership.server.id, serverMembership.tempRoomId);
       else if (serverMembership.voiceChannelId) room = voiceChannelFor(serverMembership.server.id, serverMembership.voiceChannelId);
-      io.to(room).emit('server:peer:updated', { id: participant.id, name: participant.name, micOn: participant.micOn, cameraOn: participant.cameraOn, screenOn: participant.screenOn, deafened: participant.deafened, memberId: servers.memberIdFor(serverMembership.deviceId) });
+      io.to(room).emit('server:peer:updated', { id: participant.id, name: participant.name, micOn: participant.micOn, cameraOn: participant.cameraOn, screenOn: participant.screenOn, deafened: participant.deafened, memberId: servers.memberIdFor(serverMembership.deviceId), badges: ownerBadgesFor({ name: participant.name, deviceId: serverMembership.deviceId }) });
     });
 
     socket.on('server:soundboard:play', (payload = {}, ack) => {

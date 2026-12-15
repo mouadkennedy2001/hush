@@ -4,6 +4,7 @@ import path from 'node:path';
 import { CUSTOM_EMOJI_SET, MAX_CUSTOM_SOUNDS_PER_SERVER, MAX_BOARD_AUDIO_BYTES } from './constants.js';
 import { cleanAttachmentCrypto, cleanE2eeEnvelope } from './e2ee.js';
 import { DEFAULT_UPLOAD_TTL_MS, collectUploadRefs, sweepUploadDir } from './upload-cleanup.js';
+import { ownerBadgesFor } from './owner-identity.js';
 
 export const MAX_SERVERS = 100;
 export const MAX_SERVERS_PER_DEVICE = 10; // N2: per-user cap instead of only global 100 (A16)
@@ -481,6 +482,7 @@ export class ServerManager {
           joinedAt: m.joinedAt,
           isOwner: m.deviceId === server.ownerDeviceId,
           isYou: isSelf,
+          badges: ownerBadgesFor({ name: m.name, deviceId: m.deviceId }),
           roleIds: [...(m.roleIds || ['member'])],
           ...(exposeDevice ? { deviceId: m.deviceId } : {})
         };
@@ -504,6 +506,7 @@ export class ServerManager {
         permissions: [...role.permissions]
       })),
       ownerName: server.ownerName,
+      ownerBadges: ownerBadgesFor({ name: server.ownerName, deviceId: server.ownerDeviceId }),
       // A2/C2: never broadcast raw ownerDeviceId to non-owners/members.
       ownerDeviceId: isOwnerViewer ? server.ownerDeviceId : null,
       inviteCode: showInvite ? server.inviteCode : null,

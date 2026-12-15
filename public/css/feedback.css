@@ -7,7 +7,9 @@
 /* Keep the form reachable on short screens: the whole sheet scrolls. */
 @media (max-height: 760px) {
   .feedback-inner { overflow-y: auto; overscroll-behavior: contain; }
-  .feedback-list { max-height: none; overflow: visible; }
+  /* flex:none so a tall card sizes the list instead of overflowing it
+     (flex shrink + overflow:visible made cards overlap the form). */
+  .feedback-list { flex: none; max-height: none; overflow: visible; }
 }
 .feedback-lead { margin-top: 6px; }
 .feedback-cycle { flex: none; margin: 6px 0 0; color: var(--color-text-2); font-size: .75rem; line-height: 1.5; overflow-wrap: anywhere; }
@@ -165,10 +167,39 @@ html[data-theme="dark"] .feedback-form-status[data-kind="error"] { color: #fca5a
   .room-bar-actions [data-feature-label] { display: none; }
 }
 
+/* Owner (mouad) reply inside a suggestion/report card */
+.fb-reply {
+  margin-top: 10px;
+  padding: 10px 12px;
+  border: 1px solid var(--color-border, #ddd);
+  border-inline-start: 3px solid var(--color-signal-blue, #2563eb);
+  border-radius: 10px;
+  background: color-mix(in srgb, var(--color-signal-blue, #2563eb) 6%, transparent);
+  min-width: 0;
+}
+.fb-reply-head {
+  display: flex;
+  align-items: center;
+  flex-wrap: wrap;
+  gap: 6px;
+  margin-bottom: 4px;
+}
+.fb-reply-author { font-weight: 700; font-size: .85rem; }
+.fb-reply-label, .fb-reply-date { color: var(--color-text-2); font-size: .72rem; }
+.fb-reply-text {
+  margin: 0;
+  font-size: .85rem;
+  /* Roomy leading: Arabic ascenders/diacritics paint outside a tight
+     line box at this size and would clip against the box border. */
+  line-height: 1.9;
+  white-space: pre-wrap;
+  overflow-wrap: anywhere;
+}
+
 @media (max-width: 560px) {
   .feedback-dialog { width: calc(100vw - 16px); max-height: calc(100dvh - 16px); }
   .feedback-inner { max-height: calc(100dvh - 16px); padding: 14px; overflow-y: auto; overscroll-behavior: contain; }
-  .feedback-list { max-height: none; overflow: visible; min-height: 0; }
+  .feedback-list { flex: none; max-height: none; overflow: visible; min-height: 0; }
   .fb-card { grid-template-columns: auto minmax(0, 1fr); gap: 10px; padding: 12px; }
   .fb-report { grid-template-columns: minmax(0, 1fr); }
   .fb-badge { grid-column: 1 / -1; justify-self: start; }

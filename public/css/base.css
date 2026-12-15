@@ -818,3 +818,27 @@ html[data-lang="ar"] .theme-toggle {
 .app-prompt-download { color: var(--color-signal-blue); font-weight: 700; }
 .app-update { bottom: 16px; }
 .app-prompt ~ .app-update, .app-update ~ .app-prompt { bottom: 150px; }
+
+/* Owner (mouad) Admin/Developer badges — shared by feedback replies,
+   profiles, room/server people lists and tiles. */
+.owner-badge {
+  display: inline-flex;
+  align-items: center;
+  vertical-align: middle;
+  margin-inline-start: 6px;
+  padding: 1px 7px;
+  border-radius: 999px;
+  font-size: 0.65rem;
+  font-weight: 700;
+  line-height: 1.5;
+  letter-spacing: 0.02em;
+  white-space: nowrap;
+  color: #fff;
+  background: var(--color-signal-blue, #2563eb);
+}
+.owner-badge--developer {
+  background: linear-gradient(135deg, #7c3aed, #2563eb);
+}
+.owner-badge--admin {
+  background: #b45309;
+}
