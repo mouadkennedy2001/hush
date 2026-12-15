@@ -2,6 +2,7 @@ import { initI18n, onLanguageChange, t, getLanguage } from './i18n.js';
 import { initTheme } from './theme.js';
 import { renderProfileAvatar } from './profile-store.js';
 import { appendOwnerBadges } from './owner-badges.js';
+import { emojiUrl } from './emoji.js';
 
 initI18n();
 initTheme();
@@ -18,8 +19,22 @@ const TYPE_LABELS = {
   'name-color': ['Name colors', 'ألوان الاسم'],
   theme: ['Themes', 'الثيمات'],
   'emoji-pack': ['Emoji packs', 'حزم الإيموجي'],
-  'sound-pack': ['Sound packs', 'حزم الأصوات']
+  'sound-pack': ['Sound packs', 'حزم الأصوات'],
+  badge: ['Badges', 'الشارات']
 };
+
+// v15.21 badge rarity tiers (mirrors src/store-catalog.js).
+const BADGE_RARITY_PERCENT = { common: 60, rare: 25, epic: 10, legendary: 5 };
+
+function badgeRarityId(item) {
+  const rarity = String(item?.payload?.rarity || '');
+  return rarity in BADGE_RARITY_PERCENT ? rarity : 'common';
+}
+
+function rarityLabel(item) {
+  const rarity = badgeRarityId(item);
+  return t(`store.rarity${rarity[0].toUpperCase()}${rarity.slice(1)}`);
+}
 
 const els = {
   loading: document.querySelector('#profile-loading'),
@@ -143,6 +158,27 @@ function renderProfile() {
   if (els.badges) {
     els.badges.replaceChildren();
     appendOwnerBadges(els.badges, profile);
+    // v15.21: the equipped store badge sits next to the owner badges.
+    const equippedBadge = equipped.badge;
+    if (equippedBadge && typeof equippedBadge === 'object') {
+      const chip = document.createElement('span');
+      chip.className = 'store-equipped-badge-chip';
+      chip.title = rarityLabel(equippedBadge);
+      const badgeColor = safeColor(equippedBadge.payload?.color);
+      if (badgeColor) chip.style.setProperty('--store-badge-color', badgeColor);
+      const icon = String(equippedBadge.payload?.icon || '');
+      if (/^[a-z0-9_]+$/i.test(icon)) {
+        const img = document.createElement('img');
+        img.src = emojiUrl(icon);
+        img.alt = '';
+        img.loading = 'lazy';
+        chip.append(img);
+      } else {
+        chip.append(document.createTextNode('\u2605'));
+      }
+      chip.append(document.createTextNode(rarityLabel(equippedBadge)));
+      els.badges.append(chip);
+    }
   }
 
   if (els.copy) els.copy.textContent = t('store.profileIntro');
@@ -164,7 +200,10 @@ function renderProfile() {
       title.textContent = itemName(item);
       const meta = document.createElement('span');
       const isEquipped = equippedIds[item.type] === item.id;
-      meta.textContent = isEquipped ? `${typeLabel(item.type)} · ${t('profile.equipped')}` : typeLabel(item.type);
+      const rarityBit = item.type === 'badge' ? ` · ${rarityLabel(item)}` : '';
+      meta.textContent = isEquipped
+        ? `${typeLabel(item.type)}${rarityBit} · ${t('profile.equipped')}`
+        : `${typeLabel(item.type)}${rarityBit}`;
       const desc = document.createElement('p');
       desc.textContent = itemDescription(item);
       card.append(title, meta, desc);

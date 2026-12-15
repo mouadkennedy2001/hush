@@ -591,6 +591,76 @@ body.store-equipped-banner .room-bar {
     var(--store-banner, linear-gradient(135deg, var(--color-accent), var(--color-signal-mist)));
 }
 
+/* Badges (v15.21): rarity chips, card previews and the equipped pill. */
+.store-rarity-chip {
+  display: inline-flex;
+  align-items: center;
+  gap: 4px;
+  padding: 1px 8px;
+  border: 1px solid currentColor;
+  border-radius: 999px;
+  font-size: 11px;
+  font-weight: 700;
+  line-height: 1.5;
+  white-space: nowrap;
+}
+
+.store-rarity--common { color: #64748b; }
+.store-rarity--rare { color: #0284c7; }
+.store-rarity--epic { color: #9333ea; }
+.store-rarity--legendary { color: #b45309; }
+
+.store-badge-sample {
+  display: inline-flex;
+  align-items: center;
+  gap: 6px;
+  padding: 4px 12px 4px 8px;
+  border: 2px solid var(--store-frame-color, var(--color-accent));
+  border-radius: 999px;
+  font-weight: 700;
+  background: color-mix(in srgb, var(--color-paper) 82%, transparent);
+}
+
+.store-badge-sample img {
+  width: 20px;
+  height: 20px;
+}
+
+.store-equipped-badge-chip {
+  display: inline-flex;
+  align-items: center;
+  gap: 4px;
+  margin-inline-start: 6px;
+  padding: 1px 8px;
+  border: 1px solid var(--store-badge-color, var(--color-accent));
+  border-radius: 999px;
+  font-size: 12px;
+  font-weight: 700;
+  vertical-align: middle;
+  background: color-mix(in srgb, var(--store-badge-color, var(--color-accent)) 16%, transparent);
+  color: var(--store-badge-color, var(--color-accent));
+}
+
+.store-equipped-badge-chip img {
+  width: 14px;
+  height: 14px;
+}
+
+body.store-equipped-badge .message.is-self .message-author::after,
+body.store-equipped-badge .person.is-self .person-name::after,
+body.store-equipped-badge .tile.is-self .tile-name::after {
+  content: " \2605";
+  margin-inline-start: 4px;
+  padding: 0 6px;
+  border-radius: 999px;
+  font-size: 11px;
+  font-weight: 800;
+  color: var(--store-badge-color, var(--color-accent));
+  background: linear-gradient(135deg,
+    color-mix(in srgb, var(--store-badge-color, var(--color-accent)) 30%, transparent),
+    color-mix(in srgb, var(--store-badge-accent, var(--store-badge-color, var(--color-accent))) 30%, transparent));
+}
+
 @media (max-width: 640px) {
   .store-shell {
     width: min(100% - 20px, 1120px);

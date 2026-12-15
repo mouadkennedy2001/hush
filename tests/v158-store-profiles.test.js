@@ -28,12 +28,18 @@ const DEVICE = 'dev-store-test-1234';
 
 /* ---------------- Catalog ---------------- */
 
-test('v15.8 store catalog is free, unique and covers all six types', () => {
-  assert.equal(STORE_CATALOG.length, 18);
-  assert.equal(new Set(STORE_CATALOG.map((i) => i.id)).size, 18, 'ids unique');
-  assert.equal(STORE_TYPES.length, 6);
+test('v15.8 store catalog is free (badges aside), unique and covers all seven types', () => {
+  // v15.21 adds 20 coin-priced rarity badges on top of the 18 free seeds.
+  assert.equal(STORE_CATALOG.length, 38);
+  assert.equal(new Set(STORE_CATALOG.map((i) => i.id)).size, 38, 'ids unique');
+  assert.equal(STORE_TYPES.length, 7);
   for (const item of STORE_CATALOG) {
-    assert.equal(item.price, 'free', `${item.id} is free`);
+    if (item.type === 'badge') {
+      assert.equal(item.price, 'coins', `${item.id} is a paid badge`);
+      assert.ok(item.priceCoins > 0, `${item.id} has a coin price`);
+    } else {
+      assert.equal(item.price, 'free', `${item.id} is free`);
+    }
     assert.ok(isStoreItemId(item.id), `${item.id} id shape`);
     assert.ok(isStoreType(item.type), `${item.id} type valid`);
     assert.ok(item.nameEn && item.nameAr, `${item.id} bilingual name`);
@@ -48,7 +54,8 @@ test('v15.8 store catalog is free, unique and covers all six types', () => {
     }
   }
   for (const type of STORE_TYPES) {
-    assert.equal(STORE_CATALOG.filter((i) => i.type === type.id).length, 3, `${type.id} has 3 items`);
+    const expected = type.id === 'badge' ? 20 : 3;
+    assert.equal(STORE_CATALOG.filter((i) => i.type === type.id).length, expected, `${type.id} has ${expected} items`);
   }
   assert.equal(normalizeStoreCatalogItem({ id: 'Bad Id!', type: 'banner' }), null);
   assert.equal(normalizeStoreCatalogItem({ id: 'ok-item', type: 'nope' }), null);
@@ -171,11 +178,12 @@ test('v15.8 Supabase store seeds the catalog and persists claims/equips/profile'
   const store = new SupabaseHushStoreStore({ client, log: { warn() {} } });
   await store.init();
   assert.equal(store.backend, 'supabase');
-  assert.equal(client.tables.hush_store_items.length, 18, 'catalog seeded into Supabase');
+  assert.equal(client.tables.hush_store_items.length, 38, 'catalog seeded into Supabase');
 
   const catalog = await store.getCatalog();
-  assert.equal(catalog.length, 18);
-  assert.ok(catalog.every((i) => i.price === 'free'));
+  assert.equal(catalog.length, 38);
+  assert.ok(catalog.filter((i) => i.type !== 'badge').every((i) => i.price === 'free'));
+  assert.ok(catalog.filter((i) => i.type === 'badge').every((i) => i.price === 'coins'));
 
   await store.claim(DEVICE, 'midnight-sky');
   let profile = await store.equip(DEVICE, { itemId: 'midnight-sky' });
@@ -236,7 +244,7 @@ test('v15.8 HTTP store API: catalog, claim, equip guards, profile name', async (
   const catalog = await catalogRes.json();
   assert.equal(catalog.ok, true);
   assert.equal(catalog.free, true);
-  assert.equal(catalog.items.length, 18);
+  assert.equal(catalog.items.length, 38);
 
   // Equip before claiming is refused with a typed 403.
   const equipEarly = await post('/equip', { itemId: 'aurora-ring' });
@@ -311,25 +319,25 @@ test('v15.8 migration creates store tables with RLS and no public policies', asy
   assert.doesNotMatch(sql, /create policy/i, 'no permissive policies (secret key only)');
 });
 
-test('v15.8 version pins roll forward to 15.20.0 in package, constants, changelog, libraries log and desktop config', async () => {
+test('v15.8 version pins roll forward to 15.21.0 in package, constants, changelog, libraries log and desktop config', async () => {
   const pkg = await readJson('package.json');
-  assert.equal(pkg.version, '15.20.0');
+  assert.equal(pkg.version, '15.21.0');
   const constants = await read('src/constants.js');
-  assert.match(constants, /HUSH_VERSION = '15\.20\.0'/);
+  assert.match(constants, /HUSH_VERSION = '15\.21\.0'/);
   const changelog = await readJson('public/changelog.json');
-  assert.equal(changelog.version, '15.20.0');
-  assert.match(changelog.entries[0].titleEn, /^v15\.20\.0:/, 'v15.14.1 entry on top');
+  assert.equal(changelog.version, '15.21.0');
+  assert.match(changelog.entries[0].titleEn, /^v15\.21\.0:/, 'v15.14.1 entry on top');
   assert.ok(changelog.entries.some((e) => /^v15\.14:/.test(e.titleEn)), 'v15.14 entry retained below');
   assert.ok(changelog.entries.some((e) => /^v15\.8:/.test(e.titleEn)), 'v15.8 entry retained below');
   assert.ok(changelog.entries.some((e) => /^v15\.7:/.test(e.titleEn)), 'v15.7 entry retained below');
   assert.equal(changelog.entries[0].pointsEn.length, changelog.entries[0].pointsAr.length);
   const libs = await readJson('public/libraries-changelog.json');
-  assert.equal(libs.version, 'libraries-3.20.0');
+  assert.equal(libs.version, 'libraries-3.21.0');
   // v15.11 put the responsive entry on top; designer/store remain below.
   assert.ok(libs.entries.some((e) => e.library === 'designer'), 'designer entry retained below the newest entry');
   assert.ok(libs.entries.some((e) => e.library === 'store'), 'store entry retained below');
   const cargo = await read('desktop/src-tauri/Cargo.toml');
-  assert.match(cargo, /version = "15\.20\.0"/);
+  assert.match(cargo, /version = "15\.21\.0"/);
   const conf = await readJson('desktop/src-tauri/tauri.conf.json');
-  assert.equal(conf.version, '15.20.0');
+  assert.equal(conf.version, '15.21.0');
 });

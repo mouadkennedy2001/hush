@@ -15,7 +15,9 @@ const STORE_VARS = [
   '--store-name-secondary',
   '--store-theme-accent',
   '--store-theme-wash',
-  '--store-banner'
+  '--store-banner',
+  '--store-badge-color',
+  '--store-badge-accent'
 ];
 const STORE_ANIMATIONS = new Set(['pulse', 'shine', 'spin', 'float', 'bounce']);
 const STORE_PATTERNS = new Set(['dots', 'stripes', 'grid', 'sparkle', 'waves']);
@@ -79,6 +81,14 @@ export function applyStoreCosmetics(profile) {
     if (type === 'name-color') {
       const secondary = safeColor(payload.secondary);
       if (secondary) body.style.setProperty('--store-name-secondary', secondary);
+    }
+    // v15.21: equipped badge — store.css paints a colored star pill after
+    // this user's own author/member/tile names (body.store-equipped-badge).
+    if (type === 'badge') {
+      const color = safeColor(payload.color);
+      const accent = safeColor(payload.accent);
+      if (color) body.style.setProperty('--store-badge-color', color);
+      if (accent) body.style.setProperty('--store-badge-accent', accent);
     }
 
     // v15.9 designer motion: whitelisted animation / pattern / font tokens

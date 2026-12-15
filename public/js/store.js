@@ -22,8 +22,48 @@ const TYPE_LABELS = {
   'name-color': ['Name colors', 'ألوان الاسم'],
   theme: ['Themes', 'الثيمات'],
   'emoji-pack': ['Emoji packs', 'حزم الإيموجي'],
-  'sound-pack': ['Sound packs', 'حزم الأصوات']
+  'sound-pack': ['Sound packs', 'حزم الأصوات'],
+  badge: ['Badges', 'الشارات']
 };
+
+// v15.21 badge rarity tiers (mirrors BADGE_RARITIES in src/store-catalog.js).
+const BADGE_RARITY_PERCENT = { common: 60, rare: 25, epic: 10, legendary: 5 };
+
+function badgeRarityId(item) {
+  const rarity = String(item?.payload?.rarity || '');
+  return rarity in BADGE_RARITY_PERCENT ? rarity : 'common';
+}
+
+function rarityLabel(item) {
+  const rarity = badgeRarityId(item);
+  const key = `store.rarity${rarity[0].toUpperCase()}${rarity.slice(1)}`;
+  return t(key);
+}
+
+function isBadge(item) {
+  return item?.type === 'badge';
+}
+
+// Sell-back payout shown in the UI; the server recomputes it from the
+// price actually paid in the ledger (50%, always below the price paid).
+function badgeSellCoins(item) {
+  const paid = Number(item?.priceCoins) || 0;
+  return paid > 1 ? Math.max(1, Math.floor(paid / 2)) : 0;
+}
+
+function badgeIconNode(item) {
+  const icon = String(item?.payload?.icon || '');
+  if (/^[a-z0-9_]+$/i.test(icon)) {
+    const img = document.createElement('img');
+    img.src = emojiUrl(icon);
+    img.alt = '';
+    img.loading = 'lazy';
+    return img;
+  }
+  const glyph = document.createElement('span');
+  glyph.textContent = '\u2605';
+  return glyph;
+}
 
 const els = {
   grid: document.querySelector('#store-grid'),
@@ -192,6 +232,17 @@ function applyPreviewCosmetics() {
   els.avatar.className = `store-preview-avatar ${animClasses(equipped['avatar-frame']?.payload || {})}`.trim();
 
   els.previewName.textContent = displayName();
+  // v15.21: show the equipped badge chip right after the preview name.
+  const equippedBadge = equipped.badge;
+  if (equippedBadge && typeof equippedBadge === 'object') {
+    const chip = document.createElement('span');
+    chip.className = 'store-equipped-badge-chip';
+    chip.title = rarityLabel(equippedBadge);
+    const badgeColor = safeColor(equippedBadge.payload?.color);
+    if (badgeColor) chip.style.setProperty('--store-badge-color', badgeColor);
+    chip.append(badgeIconNode(equippedBadge), document.createTextNode(rarityLabel(equippedBadge)));
+    els.previewName.append(chip);
+  }
   renderProfileAvatar(els.avatar, profile?.pictureUrl || '', initials(displayName()));
   if (els.previewCopy) els.previewCopy.textContent = t('store.profileIntro');
   if (els.viewProfile) els.viewProfile.href = profileUrl();
@@ -281,6 +332,18 @@ function buildPreview(item, previewName) {
     return wrap;
   }
 
+  if (item.type === 'badge') {
+    const sample = document.createElement('span');
+    sample.className = 'store-badge-sample';
+    if (payload.color && safeColor(payload.color)) {
+      sample.style.borderColor = safeColor(payload.color);
+      sample.style.color = safeColor(payload.color);
+    }
+    sample.append(badgeIconNode(item), document.createTextNode(rarityLabel(item)));
+    wrap.append(sample);
+    return wrap;
+  }
+
   wrap.textContent = itemName(item);
   return wrap;
 }
@@ -309,14 +372,21 @@ function openConfirm(mode, item) {
   const price = Number(item.priceCoins) || 0;
   if (els.confirmEarn) els.confirmEarn.hidden = true;
   if (els.confirmNote) els.confirmNote.hidden = true;
-  if (mode === 'refund') {
+  if (mode === 'sell') {
+    const sell = badgeSellCoins(item);
+    if (els.confirmTitle) els.confirmTitle.textContent = t('store.confirmSellTitle', { name: itemName(item) });
+    if (els.confirmBody) els.confirmBody.textContent = t('store.confirmSellBody', { coins: sell });
+    if (els.confirmYes) els.confirmYes.textContent = t('store.confirmSell', { coins: sell });
+    if (els.confirmYes) els.confirmYes.disabled = sell <= 0;
+  } else if (mode === 'refund') {
     if (els.confirmTitle) els.confirmTitle.textContent = t('store.confirmRefundTitle', { name: itemName(item) });
     if (els.confirmBody) els.confirmBody.textContent = t('store.confirmRefundBody', { coins: price });
     if (els.confirmYes) els.confirmYes.textContent = t('store.confirmRefund', { coins: price });
   } else {
     if (els.confirmTitle) els.confirmTitle.textContent = t('store.confirmBuyTitle', { name: itemName(item) });
     if (els.confirmBody) {
-      els.confirmBody.textContent = t('store.confirmBuyBody', { coins: price, balance, after: balance - price });
+      els.confirmBody.textContent = t('store.confirmBuyBody', { coins: price, balance, after: balance - price })
+        + (isBadge(item) ? ` ${t('store.badgeSellNote', { coins: badgeSellCoins(item) })}` : '');
     }
     if (els.confirmYes) els.confirmYes.textContent = t('store.confirmBuy', { coins: price });
     if (balance < price) {
@@ -346,7 +416,15 @@ async function executeConfirm() {
   busyItemId = item.id;
   renderGrid();
   try {
-    if (mode === 'refund') {
+    if (mode === 'sell') {
+      const data = await requestJson(`/api/store/${encodeURIComponent(getDeviceId())}/badge/sell`, {
+        method: 'POST',
+        body: JSON.stringify({ itemId: item.id })
+      });
+      profile = data.profile || profile;
+      if (data.wallet) { wallet = data.wallet; publishBalance(); }
+      setStatus(t('store.badgeSold', { coins: Number(data.soldCoins ?? badgeSellCoins(item)) }));
+    } else if (mode === 'refund') {
       const data = await requestJson(`/api/store/${encodeURIComponent(getDeviceId())}/refund`, {
         method: 'POST',
         body: JSON.stringify({ itemId: item.id })
@@ -371,6 +449,8 @@ async function executeConfirm() {
     if (error?.message === 'insufficient-coins') {
       setStatus(t('store.insufficient'));
       openConfirm('buy', item);
+    } else if (mode === 'sell') {
+      setStatus(error?.message === 'badge-sold' ? t('store.badgeGone') : t('store.sellBadgeFailed'));
     } else if (mode === 'refund') {
       setStatus(t('store.refundFailed'));
     } else {
@@ -397,6 +477,7 @@ function historyReasonLabel(reason) {
   if (value === 'ad') return t('store.reasonAd');
   if (value === 'purchase') return t('store.reasonPurchase');
   if (value === 'refund') return t('store.reasonRefund');
+  if (value === 'badge-sell') return t('store.reasonBadgeSell');
   if (value === 'sale-commission') return t('store.reasonSaleCommission');
   if (value === 'commission-clawback') return t('store.reasonCommissionClawback');
   if (value.startsWith('achievement:')) return `${t('store.reasonAchievement')} · ${value.slice('achievement:'.length)}`;
@@ -442,6 +523,7 @@ function renderGrid() {
   clearSkeleton(els.grid);
   els.grid.replaceChildren();
   const owned = new Set(Array.isArray(profile?.ownedItemIds) ? profile.ownedItemIds : []);
+  const soldBadges = new Set(Array.isArray(profile?.soldBadgeIds) ? profile.soldBadgeIds : []);
   const equipped = profile?.equipped && typeof profile.equipped === 'object' ? profile.equipped : {};
   const previewName = displayName();
   const visible = catalog.filter((item) => activeFilter === 'all' || item.type === activeFilter);
@@ -466,6 +548,12 @@ function renderGrid() {
       ? t('store.coinsBadge', { coins: Number(item.priceCoins) })
       : t('store.freeBadge');
     head.append(titleWrap, badge);
+    if (isBadge(item)) {
+      const rarityChip = document.createElement('span');
+      rarityChip.className = `store-rarity-chip store-rarity--${badgeRarityId(item)}`;
+      rarityChip.textContent = rarityLabel(item);
+      head.append(rarityChip);
+    }
 
     const desc = document.createElement('p');
     desc.className = 'store-card-desc';
@@ -484,21 +572,24 @@ function renderGrid() {
     const foot = document.createElement('div');
     foot.className = 'store-card-foot';
     const isOwned = owned.has(item.id);
+    const isSoldBadge = isBadge(item) && soldBadges.has(item.id);
     const isEquipped = equipped[item.type] === item.id;
     const isBusy = busyItemId === item.id;
 
     const state = document.createElement('span');
     state.className = 'store-owned';
-    state.textContent = isEquipped
-      ? t('store.applied')
-      : isOwned
-        ? t('store.owned')
-        : isCoinItem(item)
-          ? t('store.coinsBadge', { coins: Number(item.priceCoins) })
-          : t('store.freeBadge');
+    state.textContent = isSoldBadge
+      ? t('store.badgeSoldState')
+      : isEquipped
+        ? t('store.applied')
+        : isOwned
+          ? t('store.owned')
+          : isCoinItem(item)
+            ? t('store.coinsBadge', { coins: Number(item.priceCoins) })
+            : t('store.freeBadge');
     foot.append(state);
 
-    if (!isOwned) {
+    if (!isOwned && !isSoldBadge) {
       const button = document.createElement('button');
       button.type = 'button';
       button.className = 'btn btn-primary btn-sm';
@@ -570,7 +661,17 @@ function renderGrid() {
         });
         actions.append(equip);
       }
-      if (isCoinItem(item)) {
+      if (isBadge(item)) {
+        // v15.21: badges sell back to the store once at half price (the
+        // server computes the payout from the price actually paid).
+        const sell = document.createElement('button');
+        sell.type = 'button';
+        sell.className = 'btn btn-quiet btn-sm';
+        sell.textContent = t('store.sellBadge', { coins: badgeSellCoins(item) });
+        sell.disabled = isBusy || badgeSellCoins(item) <= 0;
+        sell.addEventListener('click', () => openConfirm('sell', item));
+        actions.append(sell);
+      } else if (isCoinItem(item)) {
         const refund = document.createElement('button');
         refund.type = 'button';
         refund.className = 'btn btn-quiet btn-sm';

@@ -952,7 +952,9 @@ export async function createHushServer({
       'item-exists': 409,
       'ad-limit': 429,
       'not-purchased': 400,
-      'not-designer': 403
+      'not-designer': 403,
+      'badge-sold': 409,
+      'not-badge': 400
     };
     const status = statusByCode[error?.code];
     if (status) return res.status(status).json({ error: error.code });
@@ -1093,6 +1095,19 @@ export async function createHushServer({
       const result = await store.refund(req.params.deviceId, itemId);
       const profile = await withProfilePicture(result.profile);
       res.json({ ok: true, profile, wallet: result.wallet, refundedCoins: result.refundedCoins, commissionClawed: result.commissionClawed });
+    } catch (error) {
+      storeFailure(error, res, next);
+    }
+  });
+
+  // v15.21: sell a badge back to the store exactly once (50% of the price
+  // paid); the same badge can never be claimed by this device again.
+  app.post('/api/store/:deviceId/badge/sell', storeWriteLimit, async (req, res, next) => {
+    try {
+      const itemId = req.body?.itemId ?? req.body?.item_id ?? '';
+      const result = await store.sellBadge(req.params.deviceId, itemId);
+      const profile = await withProfilePicture(result.profile);
+      res.json({ ok: true, profile, wallet: result.wallet, soldCoins: result.soldCoins, paidCoins: result.paidCoins });
     } catch (error) {
       storeFailure(error, res, next);
     }

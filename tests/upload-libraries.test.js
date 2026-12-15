@@ -101,7 +101,7 @@ test('libraries changelog: dedicated bilingual log + header button', async () =>
     assert.ok(e.titleEn && e.titleAr, 'both languages');
     assert.ok(Array.isArray(e.pointsEn) && e.pointsEn.length);
     assert.ok(Array.isArray(e.pointsAr) && e.pointsAr.length);
-    assert.ok(['mic', 'ping-op', 'giphy', 'soundboard', 'hush-guard', 'commands', 'audit', 'deps', 'store', 'designer', 'responsive', 'accounts', 'admin', 'e2ee', 'steam'].includes(e.library));
+    assert.ok(['mic', 'ping-op', 'giphy', 'soundboard', 'hush-guard', 'commands', 'audit', 'deps', 'store', 'designer', 'responsive', 'accounts', 'admin', 'e2ee', 'steam', 'badges'].includes(e.library));
   }
   assert.ok(data.entries.some((e) => e.library === 'ping-op' && e.titleAr.includes('تحسين البنق')));
   assert.ok(data.entries.some((e) => e.library === 'mic'));

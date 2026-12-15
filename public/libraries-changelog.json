@@ -1,7 +1,26 @@
 {
-  "version": "libraries-3.20.0",
+  "version": "libraries-3.21.0",
   "updated": "2026-12-15",
   "entries": [
+    {
+      "date": "2026-12-15",
+      "ts": 1798170000000,
+      "library": "badges",
+      "version": "1.0.0",
+      "kind": "feature",
+      "titleEn": "badges 1.0.0 — Hush Store rarity badges: 20 official collectibles in four tiers (common 60% · 4 coins, rare 25% · 10, epic 10% · 25, legendary 5% · 60) with validated rarity + whitelisted emoji icons in the catalog payload; one-time sell-back at 50% of the price actually paid via POST /badge/sell, a permanent sold-badge record (local state + Supabase hush_store_sold_badges) that blocks re-buying the same badge forever, and equipped-badge display in the store preview, the public profile and your own room/server name entries",
+      "titleAr": "badges 1.0.0 — شارات ندرة متجر Hush: 20 قطعة رسمية قابلة للجمع في أربع طبقات (شائع 60% · 4 عملات، نادر 25% · 10، ملحمي 10% · 25، أسطوري 5% · 60) مع ندرة موثّقة وأيقونات إيموجي من القائمة البيضاء في حمولة الكتالوج؛ وبيع مجدد مرة واحدة بنصف السعر المدفوع فعلًا عبر POST /badge/sell، وسجل دائم للشارات المباعة (حالة محلية + جدول Supabase ‏hush_store_sold_badges) يمنع إعادة شراء الشارة نفسها إلى الأبد، وعرض الشارة المجهزة في معاينة المتجر والبروفايل العام وإدخالات الأسماء الخاصة بك في الغرف والسيرفرات",
+      "pointsEn": [
+        "src/store-catalog.js: STORE_TYPES gains 'badge'; BADGE_RARITIES pins each tier's catalog share (60/25/10/5) and coin price (4/10/25/60); badgeSellPrice() returns floor(50% of paid) clamped to always stay below the amount paid. Seed badges mirror the shares exactly (12 common, 5 rare, 2 epic, 1 legendary); cleanPayload for badges keeps only a validated rarity, one whitelisted site-emoji icon and hex colors; buildDesignerItem rejects badge publishes (official-only).",
+        "src/store-store.js + src/app.js: sellBadge (mirrored Local/Supabase) verifies badge type, ownership and no prior sold record, reads the actually-paid amount from the ledger (latestOpenPurchaseCoins), removes ownership/equip, credits 50%, logs 'badge-sell', grants first-badge-sell, and persists the sold record forever — later claims fail with badge-sold (409). Supabase init seeds catalog items the install predates and requires the new hush_store_sold_badges table (migration 20261216000000), falling back to the local store with a warning when it is missing.",
+        "No dependency changes: nothing in package.json moved this release; badges reuse the existing coin ledger, claims/equip machinery and the site emoji set (public/emoji/*.svg) — the only new surface is one POST route and one Supabase table."
+      ],
+      "pointsAr": [
+        "src/store-catalog.js: ‏STORE_TYPES يكسب نوع «badge»؛ وBADGE_RARITIES تثبّت حصة كل طبقة في الكتالوج (60/25/10/5) وسعرها بالعملات (4/10/25/60)؛ وbadgeSellPrice() تُعيد ‎floor(50% مما دُفع)‎ مقيدة لتبقى دائمًا أقل من المدفوع. والشارات الأولية تعكس النسب تمامًا (12 شائعًا و5 نادرًا و2 ملحميًا و1 أسطوريًا)؛ وcleanPayload للشارات يحتفظ فقط بندرة موثقة وأيقونة إيموجي واحدة من قائمة الموقع وألوان hex؛ وbuildDesignerItem يرفض نشر الشارات (رسمية فقط).",
+        "src/store-store.js + src/app.js: ‏sellBadge (بمرآتها المحلية وSupabase) تتحقق من نوع الشارة والملكية وعدم وجود سجل بيع سابق، وتقرأ المبلغ المدفوع فعلًا من الدفتر (latestOpenPurchaseCoins)، وتزيل الملكية والتجهيز، وتمنح 50%، وتسجّل «badge-sell»، وتمنح first-badge-sell، وتثبّت سجل البيع إلى الأبد — وكل شراء لاحق يفشل بـbadge-sold ‏(409). وتهيئة Supabase تزرع عناصر الكتالوج التي تسبقها النسخة وتشترط جدول hush_store_sold_badges الجديد (ترحيل 20261216000000)، مع رجوع لمتجر محلي وتحذير عند غيابه.",
+        "لا تغييرات في التبعيات: لم يتحرك شيء في package.json بهذا الإصدار؛ والشارات تعيد استخدام دفتر العملات وآلية المطالبات/التجهيز الحاليتين ومجموعة إيموجي الموقع (public/emoji/*.svg) — فالسطح الجديد الوحيد راوت POST واحد وجدول Supabase واحد."
+      ]
+    },
     {
       "date": "2026-12-15",
       "ts": 1798162000000,

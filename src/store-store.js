@@ -4,6 +4,7 @@ import { createAdminClient } from '@supabase/server/core';
 import {
   STORE_CATALOG,
   STORE_TYPES,
+  badgeSellPrice,
   buildDesignerItem,
   isStoreItemId,
   isStoreType,
@@ -14,7 +15,8 @@ import {
 // Hush Store persistence (v15.8).
 //
 // Preferred backend: Supabase tables `hush_store_items`,
-// `hush_store_claims`, and `hush_store_profiles` (see
+// `hush_store_claims`, `hush_store_profiles`, `hush_store_wallets`,
+// `hush_store_coin_events`, and (v15.21) `hush_store_sold_badges` (see
 // supabase/migrations/20261213000000_hush_store.sql). The server uses the
 // secret key, so RLS can stay enabled with no public policies.
 //
@@ -29,6 +31,9 @@ const CLAIMS_TABLE = 'hush_store_claims';
 const PROFILES_TABLE = 'hush_store_profiles';
 const WALLETS_TABLE = 'hush_store_wallets';
 const COIN_EVENTS_TABLE = 'hush_store_coin_events';
+// v15.21: permanent record of badges sold back to the store — once a
+// device sells a badge, that badge can never be claimed by it again.
+const SOLD_BADGES_TABLE = 'hush_store_sold_badges';
 
 /* ---------------- Hush Coins (v15.9) ---------------- */
 
@@ -44,7 +49,10 @@ export const COIN_ACHIEVEMENTS = Object.freeze({
   'first-refund': 1,
   'first-equip': 1,
   'collector-5': 2,
-  'seller-5': 3
+  'seller-5': 3,
+  // v15.21 badge milestones.
+  'first-badge': 1,
+  'first-badge-sell': 2
 });
 
 // v15.10: a designer earns 80% of every coin sale (rounded down, at
@@ -125,7 +133,7 @@ function sanitizeEquipped(equipped, catalogById, ownedIds) {
   return clean;
 }
 
-function profileShape({ deviceId, displayName = '', catalog, ownedIds = new Set(), equipped = {} }) {
+function profileShape({ deviceId, displayName = '', catalog, ownedIds = new Set(), equipped = {}, soldBadgeIds = [] }) {
   const catalogById = new Map(catalog.map((item) => [item.id, item]));
   const cleanEquipped = sanitizeEquipped(equipped, catalogById, ownedIds);
   const ownedItems = [...ownedIds].map((id) => catalogById.get(id)).filter(Boolean);
@@ -134,14 +142,36 @@ function profileShape({ deviceId, displayName = '', catalog, ownedIds = new Set(
   for (const { id: type } of STORE_TYPES) {
     if (cleanEquipped[type]) equippedItems[type] = catalogById.get(cleanEquipped[type]);
   }
+  // v15.21: badges this device already sold back (permanently unbuyable).
+  const cleanSoldBadgeIds = [...new Set([...soldBadgeIds].map(String))]
+    .filter((id) => catalogById.get(id)?.type === 'badge');
   return {
     deviceId,
     displayName: cleanStoreDisplayName(displayName),
     ownedItemIds: ownedItems.map((item) => item.id),
     ownedItems,
     equipped: cleanEquipped,
-    equippedItems
+    equippedItems,
+    soldBadgeIds: cleanSoldBadgeIds
   };
+}
+
+/**
+ * v15.21: coins actually paid for the still-open purchase of one item —
+ * the latest `purchase` ledger event that no later `refund`/`badge-sell`
+ * has closed. Returns 0 when there is no open purchase.
+ */
+export function latestOpenPurchaseCoins(events, itemId) {
+  let paidCoins = 0;
+  for (const event of events || []) {
+    if (!event || event.refId !== itemId) continue;
+    if (event.reason === 'purchase' && event.delta < 0) {
+      paidCoins = Math.abs(Math.trunc(Number(event.delta) || 0));
+    } else if (event.reason === 'refund' || event.reason === 'badge-sell') {
+      paidCoins = 0;
+    }
+  }
+  return paidCoins;
 }
 
 function catalogItemOrThrow(catalogById, itemId) {
@@ -171,7 +201,8 @@ function emptyLocalState() {
     claims: {},
     profiles: {},
     wallets: {},
-    coinEvents: []
+    coinEvents: [],
+    soldBadges: {}
   };
 }
 
@@ -194,6 +225,14 @@ function normalizeLocalState(raw) {
     for (const [deviceId, ids] of Object.entries(raw.claims)) {
       if (!cleanStoreDeviceId(deviceId) || !Array.isArray(ids)) continue;
       state.claims[deviceId] = [...new Set(ids.map(String).filter(isStoreItemId))];
+    }
+  }
+
+  // v15.21: permanent sold-badge records (never pruned with the ledger).
+  if (raw.soldBadges && typeof raw.soldBadges === 'object') {
+    for (const [deviceId, ids] of Object.entries(raw.soldBadges)) {
+      if (!cleanStoreDeviceId(deviceId) || !Array.isArray(ids)) continue;
+      state.soldBadges[deviceId] = [...new Set(ids.map(String).filter(isStoreItemId))];
     }
   }
 
@@ -288,7 +327,8 @@ export class LocalHushStoreStore {
       displayName: profile.displayName,
       catalog: this.catalog(),
       ownedIds: new Set(this.state.claims[deviceId] || []),
-      equipped: profile.equipped
+      equipped: profile.equipped,
+      soldBadgeIds: this.state.soldBadges[deviceId] || []
     });
   }
 
@@ -386,6 +426,10 @@ export class LocalHushStoreStore {
     const deviceId = requireDeviceId(deviceIdValue);
     const catalog = this.catalog();
     const item = catalogItemOrThrow(new Map(catalog.map((entry) => [entry.id, entry])), itemIdValue);
+    // v15.21: a badge sold back to the store is gone for this device forever.
+    if (item.type === 'badge' && (this.state.soldBadges[deviceId] || []).includes(item.id)) {
+      throw storeError('badge-sold', 'This badge was sold back to the store and can never be bought again.');
+    }
     const owned = new Set(this.state.claims[deviceId] || []);
     if (!owned.has(item.id) && item.price === 'coins' && item.priceCoins > 0) {
       const wallet = this.#wallet(deviceId);
@@ -413,8 +457,10 @@ export class LocalHushStoreStore {
       }
       this.#grantAchievementSync(deviceId, 'first-purchase');
     }
+    const wasOwned = owned.has(item.id);
     owned.add(item.id);
     this.state.claims[deviceId] = [...owned];
+    if (!wasOwned && item.type === 'badge') this.#grantAchievementSync(deviceId, 'first-badge');
     if (owned.size >= 5) this.#grantAchievementSync(deviceId, 'collector-5');
     this.#profile(deviceId).updatedAt = Date.now();
     await this.#persist();
@@ -482,6 +528,51 @@ export class LocalHushStoreStore {
       wallet: walletShape(wallet, deviceId),
       refundedCoins: paidCoins,
       commissionClawed
+    };
+  }
+
+  // v15.21: sell a badge back to the store — exactly once per badge per
+  // device. The payout is 50% of the price actually paid (ledger-based,
+  // like refunds), ownership + equip are removed, and a permanent
+  // sold-badge record blocks every later re-purchase of that badge.
+  async sellBadge(deviceIdValue, itemIdValue) {
+    const deviceId = requireDeviceId(deviceIdValue);
+    const catalog = this.catalog();
+    const item = catalogItemOrThrow(new Map(catalog.map((entry) => [entry.id, entry])), itemIdValue);
+    if (item.type !== 'badge') throw storeError('not-badge', 'Only badges can be sold back to the store.');
+    const owned = new Set(this.state.claims[deviceId] || []);
+    if (!owned.has(item.id)) throw storeError('not-owned', 'You do not own this badge.');
+    const sold = new Set(this.state.soldBadges[deviceId] || []);
+    if (sold.has(item.id)) throw storeError('badge-sold', 'This badge was already sold back to the store.');
+    const myEvents = this.state.coinEvents.filter((event) => event.deviceId === deviceId);
+    const paidCoins = latestOpenPurchaseCoins(myEvents, item.id);
+    const soldCoins = badgeSellPrice(paidCoins);
+    if (paidCoins <= 0 || soldCoins <= 0 || soldCoins >= paidCoins) {
+      throw storeError('not-purchased', 'This badge cannot be sold back.');
+    }
+    owned.delete(item.id);
+    this.state.claims[deviceId] = [...owned];
+    const profile = this.#profile(deviceId);
+    for (const [type, equippedId] of Object.entries(profile.equipped || {})) {
+      if (equippedId === item.id) delete profile.equipped[type];
+    }
+    profile.updatedAt = Date.now();
+    sold.add(item.id);
+    if (!this.state.soldBadges) this.state.soldBadges = {};
+    this.state.soldBadges[deviceId] = [...sold];
+    const stored = this.state.catalog.find((entry) => entry.id === item.id);
+    if (stored) stored.salesCount = Math.max(0, (stored.salesCount || 0) - 1);
+    const wallet = this.#wallet(deviceId);
+    wallet.balance += soldCoins;
+    wallet.updatedAt = Date.now();
+    this.#logCoinEvent(deviceId, soldCoins, 'badge-sell', item.id);
+    this.#grantAchievementSync(deviceId, 'first-badge-sell');
+    await this.#persist();
+    return {
+      profile: this.#shape(deviceId),
+      wallet: walletShape(wallet, deviceId),
+      soldCoins,
+      paidCoins
     };
   }
 
@@ -575,7 +666,7 @@ function throwSupabaseError(operation, error) {
   if (!error) return;
   if (error.code === 'PGRST205') {
     throw new Error(
-      `Supabase schema is not installed or its schema cache is stale. Apply supabase/migrations/20261213000000_hush_store.sql in the Supabase SQL Editor, then restart Hush. Original error: ${error.message}`,
+      `Supabase schema is not installed or its schema cache is stale. Apply supabase/migrations/20261213000000_hush_store.sql (and, for badges, supabase/migrations/20261216000000_hush_store_badges.sql) in the Supabase SQL Editor, then restart Hush. Original error: ${error.message}`,
       { cause: error }
     );
   }
@@ -627,7 +718,8 @@ export class SupabaseHushStoreStore {
       [CLAIMS_TABLE, 'device_id'],
       [PROFILES_TABLE, 'device_id'],
       [WALLETS_TABLE, 'device_id'],
-      [COIN_EVENTS_TABLE, 'device_id']
+      [COIN_EVENTS_TABLE, 'device_id'],
+      [SOLD_BADGES_TABLE, 'device_id']
     ]) {
       const { error } = await this.client.from(table).select(column).limit(1);
       throwSupabaseError(`schema check (${table})`, error);
@@ -638,7 +730,17 @@ export class SupabaseHushStoreStore {
       throwSupabaseError('seed store catalog', error);
       this.catalogCache = sortedStoreCatalog(structuredClone(STORE_CATALOG));
     } else {
-      this.catalogCache = catalog;
+      // v15.21: seed any catalog items this install predates (badges)
+      // without touching rows that already exist (sales counters safe).
+      const knownIds = new Set(catalog.map((item) => item.id));
+      const missing = STORE_CATALOG.filter((item) => !knownIds.has(item.id));
+      if (missing.length) {
+        const { error } = await this.client.from(ITEMS_TABLE).upsert(missing.map(catalogRow));
+        throwSupabaseError('seed missing store catalog items', error);
+        this.catalogCache = sortedStoreCatalog([...catalog, ...structuredClone(missing)]);
+      } else {
+        this.catalogCache = catalog;
+      }
     }
     return this;
   }
@@ -678,17 +780,28 @@ export class SupabaseHushStoreStore {
     return new Set((data || []).map((row) => String(row.item_id || '')).filter(isStoreItemId));
   }
 
+  async #soldBadgeIds(deviceId) {
+    const { data, error } = await this.client
+      .from(SOLD_BADGES_TABLE)
+      .select('item_id')
+      .eq('device_id', deviceId);
+    throwSupabaseError('load sold badges', error);
+    return new Set((data || []).map((row) => String(row.item_id || '')).filter(isStoreItemId));
+  }
+
   async getUser(deviceIdValue) {
     const deviceId = requireDeviceId(deviceIdValue);
     const catalog = await this.#catalog();
     const ownedIds = await this.#ownedIds(deviceId);
+    const soldBadgeIds = await this.#soldBadgeIds(deviceId);
     const profile = await this.#profileRow(deviceId);
     return profileShape({
       deviceId,
       displayName: profile?.display_name || '',
       catalog,
       ownedIds,
-      equipped: profile?.equipped || {}
+      equipped: profile?.equipped || {},
+      soldBadgeIds: [...soldBadgeIds]
     });
   }
 
@@ -800,6 +913,10 @@ export class SupabaseHushStoreStore {
     const catalog = await this.#catalog();
     const item = catalogItemOrThrow(new Map(catalog.map((entry) => [entry.id, entry])), itemIdValue);
     const ownedIds = await this.#ownedIds(deviceId);
+    // v15.21: a badge sold back to the store is gone for this device forever.
+    if (item.type === 'badge' && (await this.#soldBadgeIds(deviceId)).has(item.id)) {
+      throw storeError('badge-sold', 'This badge was sold back to the store and can never be bought again.');
+    }
     // Free items never touch the wallet tables (keeps the v15.8 path intact).
     if (!ownedIds.has(item.id) && item.price === 'coins' && item.priceCoins > 0) {
       const row = await this.#ensureWallet(deviceId);
@@ -847,6 +964,9 @@ export class SupabaseHushStoreStore {
     throwSupabaseError('claim store item', error);
     if (!alreadyOwned && ownedIds.size + 1 >= 5) {
       await this.grantAchievement(deviceId, 'collector-5').catch(() => {});
+    }
+    if (!alreadyOwned && item.type === 'badge') {
+      await this.grantAchievement(deviceId, 'first-badge').catch(() => {});
     }
     return this.getUser(deviceId);
   }
@@ -967,6 +1087,70 @@ export class SupabaseHushStoreStore {
     };
   }
 
+  // v15.21: sell a badge back to the store exactly once — 50% of the
+  // price actually paid, ownership removed, permanent sold record.
+  async sellBadge(deviceIdValue, itemIdValue) {
+    const deviceId = requireDeviceId(deviceIdValue);
+    const catalog = await this.#catalog();
+    const item = catalogItemOrThrow(new Map(catalog.map((entry) => [entry.id, entry])), itemIdValue);
+    if (item.type !== 'badge') throw storeError('not-badge', 'Only badges can be sold back to the store.');
+    const ownedIds = await this.#ownedIds(deviceId);
+    if (!ownedIds.has(item.id)) throw storeError('not-owned', 'You do not own this badge.');
+    if ((await this.#soldBadgeIds(deviceId)).has(item.id)) {
+      throw storeError('badge-sold', 'This badge was already sold back to the store.');
+    }
+    const events = await this.#coinEvents(deviceId);
+    const paidCoins = latestOpenPurchaseCoins(events, item.id);
+    const soldCoins = badgeSellPrice(paidCoins);
+    if (paidCoins <= 0 || soldCoins <= 0 || soldCoins >= paidCoins) {
+      throw storeError('not-purchased', 'This badge cannot be sold back.');
+    }
+    ownedIds.delete(item.id);
+    const { error: deleteError } = await this.client
+      .from(CLAIMS_TABLE)
+      .delete()
+      .eq('device_id', deviceId)
+      .eq('item_id', item.id);
+    throwSupabaseError('sell badge claim', deleteError);
+    const { error: soldError } = await this.client.from(SOLD_BADGES_TABLE).upsert({
+      device_id: deviceId,
+      item_id: item.id,
+      price_paid: paidCoins,
+      sell_price: soldCoins
+    });
+    throwSupabaseError('record sold badge', soldError);
+    const profileRow = await this.#profileRow(deviceId);
+    const equipped = sanitizeEquipped(profileRow?.equipped || {}, new Map(catalog.map((e2) => [e2.id, e2])), ownedIds);
+    const { error: profileError } = await this.client.from(PROFILES_TABLE).upsert({
+      device_id: deviceId,
+      display_name: profileRow?.display_name || '',
+      equipped
+    });
+    throwSupabaseError('sell badge profile', profileError);
+    const { error: salesError } = await this.client
+      .from(ITEMS_TABLE)
+      .update({ sales_count: Math.max(0, (item.salesCount || 0) - 1) })
+      .eq('id', item.id);
+    throwSupabaseError('sell badge sale', salesError);
+    this.catalogCache = null;
+    const row = await this.#ensureWallet(deviceId);
+    const balance = Math.max(0, Math.trunc(Number(row.balance) || 0)) + soldCoins;
+    await this.#saveWallet(deviceId, {
+      balance,
+      ad_day: String(row.ad_day || ''),
+      ad_count: Math.trunc(Number(row.ad_count) || 0),
+      achievements: Array.isArray(row.achievements) ? row.achievements : []
+    });
+    await this.#logCoinEvent(deviceId, soldCoins, 'badge-sell', item.id, balance);
+    await this.grantAchievement(deviceId, 'first-badge-sell').catch(() => {});
+    return {
+      profile: await this.getUser(deviceId),
+      wallet: await this.getWallet(deviceId),
+      soldCoins,
+      paidCoins
+    };
+  }
+
   async getDesignerStats(deviceIdValue) {
     const deviceId = requireDeviceId(deviceIdValue);
     const catalog = await this.#catalog();
@@ -1062,7 +1246,7 @@ export async function createHushStoreStore({ dataDir, env = process.env, client,
     log.warn?.(
       'Supabase Hush Store is not enabled because its schema is missing. ' +
       'Hush will continue with the local store file. Apply ' +
-      'supabase/migrations/20261213000000_hush_store.sql in the Supabase SQL Editor, ' +
+      'supabase/migrations/20261213000000_hush_store.sql (and the later store migrations, incl. 20261216000000_hush_store_badges.sql) in the Supabase SQL Editor, ' +
       'then restart Hush to enable cloud store storage.'
     );
     return new LocalHushStoreStore({ dataDir, log }).init();

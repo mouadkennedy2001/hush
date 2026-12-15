@@ -18,8 +18,53 @@ export const STORE_TYPES = Object.freeze([
   Object.freeze({ id: 'name-color', nameEn: 'Name colors', nameAr: 'ألوان الاسم' }),
   Object.freeze({ id: 'theme', nameEn: 'Themes', nameAr: 'الثيمات' }),
   Object.freeze({ id: 'emoji-pack', nameEn: 'Emoji packs', nameAr: 'حزم الإيموجي' }),
-  Object.freeze({ id: 'sound-pack', nameEn: 'Sound packs', nameAr: 'حزم الأصوات' })
+  Object.freeze({ id: 'sound-pack', nameEn: 'Sound packs', nameAr: 'حزم الأصوات' }),
+  // v15.21: rarity badges — official-only collectibles (designers cannot
+  // publish them), bought once with Hush Coins and sellable back to the
+  // store exactly once at half the price paid.
+  Object.freeze({ id: 'badge', nameEn: 'Badges', nameAr: 'الشارات' })
 ]);
+
+/* ---------------- Badges (v15.21) ---------------- */
+
+// Rarity tiers. The seed catalog mirrors these shares exactly
+// (12 common / 5 rare / 2 epic / 1 legendary out of 20 badges), and the
+// sell-back price is a fixed percentage of what the buyer actually paid.
+export const BADGE_RARITIES = Object.freeze({
+  common: Object.freeze({ id: 'common', percent: 60, priceCoins: 4 }),
+  rare: Object.freeze({ id: 'rare', percent: 25, priceCoins: 10 }),
+  epic: Object.freeze({ id: 'epic', percent: 10, priceCoins: 25 }),
+  legendary: Object.freeze({ id: 'legendary', percent: 5, priceCoins: 60 })
+});
+export const BADGE_RARITY_IDS = Object.freeze(Object.keys(BADGE_RARITIES));
+const BADGE_RARITY_SET = new Set(BADGE_RARITY_IDS);
+
+export const BADGE_SELL_PERCENT = 50;
+
+/** Coins returned when a badge is sold back: 50% of the price paid, always less than paid. */
+export function badgeSellPrice(paidCoins) {
+  const paid = Math.max(0, Math.trunc(Number(paidCoins) || 0));
+  if (paid <= 1) return 0;
+  return Math.max(1, Math.floor(paid * BADGE_SELL_PERCENT / 100));
+}
+
+export function cleanBadgeRarity(value, fallback = 'common') {
+  const rarity = String(value || '');
+  return BADGE_RARITY_SET.has(rarity) ? rarity : fallback;
+}
+
+export function badgeRarityOf(item) {
+  return cleanBadgeRarity(item?.payload?.rarity, 'common');
+}
+
+// Badge icons reuse the site's own emoji set (public/emoji/*.svg), so a
+// badge chip never needs an external asset or an arbitrary URL.
+export const BADGE_ICON_IDS = Object.freeze([
+  'star', 'heart', 'moon', 'flower', 'coffee', 'ball', 'music', 'gift',
+  'dice', 'pizza', 'game', 'rocket', 'gem', 'trophy', 'fox', 'ghost',
+  'rainbow', 'crown', 'fire', 'glowstar'
+]);
+const BADGE_ICON_SET = new Set(BADGE_ICON_IDS);
 
 const STORE_TYPE_IDS = new Set(STORE_TYPES.map((type) => type.id));
 const STORE_ITEM_ID_RE = /^[a-z][a-z0-9-]{2,63}$/;
@@ -38,6 +83,24 @@ function item(id, type, nameEn, nameAr, descriptionEn, descriptionAr, sortOrder,
     salesCount: 0,
     sortOrder,
     payload: Object.freeze(payload)
+  });
+}
+
+function badgeItem(id, rarity, nameEn, nameAr, descriptionEn, descriptionAr, sortOrder, payload) {
+  const tier = BADGE_RARITIES[cleanBadgeRarity(rarity)];
+  return Object.freeze({
+    id,
+    type: 'badge',
+    nameEn,
+    nameAr,
+    descriptionEn,
+    descriptionAr,
+    price: 'coins',
+    priceCoins: tier.priceCoins,
+    designerDeviceId: '',
+    salesCount: 0,
+    sortOrder,
+    payload: Object.freeze({ rarity: tier.id, ...payload })
   });
 }
 
@@ -226,7 +289,35 @@ export const STORE_CATALOG = Object.freeze([
     'تصفيق وفرقعات احتفال للغرف السعيدة.',
     180,
     { soundIds: Object.freeze(['achievement', 'success', 'pop', 'drum_clap']) }
-  )
+  ),
+
+  // Badges (v15.21): 20 official collectibles — 12 common (60%), 5 rare
+  // (25%), 2 epic (10%), 1 legendary (5%). Buy once with Hush Coins, equip
+  // next to your name; selling back pays half the price paid and the same
+  // badge can never be bought again by that device.
+  badgeItem('badge-star', 'common', 'Star badge', 'شارة النجمة', 'A friendly common star for your name.', 'نجمة شائعة وودودة بجانب اسمك.', 190, { icon: 'star', color: '#94a3b8', accent: '#cbd5e1' }),
+  badgeItem('badge-heart', 'common', 'Heart badge', 'شارة القلب', 'A common heart that says plenty.', 'قلب شائع يقول الكثير.', 200, { icon: 'heart', color: '#f43f5e', accent: '#fda4af' }),
+  badgeItem('badge-moon', 'common', 'Moon badge', 'شارة القمر', 'For quiet night owls.', 'لمحبي الليل الهادئ.', 210, { icon: 'moon', color: '#818cf8', accent: '#c7d2fe' }),
+  badgeItem('badge-flower', 'common', 'Flower badge', 'شارة الزهرة', 'A soft common flower for calm profiles.', 'زهرة شائعة ناعمة للبروفايلات الهادئة.', 220, { icon: 'flower', color: '#f472b6', accent: '#fbcfe8' }),
+  badgeItem('badge-coffee', 'common', 'Coffee badge', 'شارة القهوة', 'Powered by coffee, like all of us.', 'وقود القهوة، مثلنا جميعًا.', 230, { icon: 'coffee', color: '#b45309', accent: '#fcd34d' }),
+  badgeItem('badge-ball', 'common', 'Ball badge', 'شارة الكرة', 'A common ball for match-day moods.', 'كرة شائعة لأجواء المباريات.', 240, { icon: 'ball', color: '#38bdf8', accent: '#bae6fd' }),
+  badgeItem('badge-music', 'common', 'Music badge', 'شارة الموسيقى', 'For everyone who lives in a soundtrack.', 'لمن يعيش على أنغام الموسيقى.', 250, { icon: 'music', color: '#a78bfa', accent: '#ddd6fe' }),
+  badgeItem('badge-gift', 'common', 'Gift badge', 'شارة الهدية', 'A small common gift, always unwrapped.', 'هدية صغيرة شائعة، دائمًا مفتوحة.', 260, { icon: 'gift', color: '#fb923c', accent: '#fed7aa' }),
+  badgeItem('badge-dice', 'common', 'Dice badge', 'شارة النرد', 'Leave your luck next to your name.', 'اترك حظك بجانب اسمك.', 270, { icon: 'dice', color: '#34d399', accent: '#a7f3d0' }),
+  badgeItem('badge-pizza', 'common', 'Pizza badge', 'شارة البيتزا', 'A common slice of pure joy.', 'شريحة شائعة من السعادة الخالصة.', 280, { icon: 'pizza', color: '#f59e0b', accent: '#fde68a' }),
+  badgeItem('badge-game', 'common', 'Game badge', 'شارة الألعاب', 'For players in every room.', 'للاعبين في كل غرفة.', 290, { icon: 'game', color: '#60a5fa', accent: '#bfdbfe' }),
+  badgeItem('badge-rocket', 'common', 'Rocket badge', 'شارة الصاروخ', 'A common launch straight from your name.', 'انطلاق شائع من اسمك مباشرة.', 300, { icon: 'rocket', color: '#f87171', accent: '#fecaca' }),
+
+  badgeItem('badge-gem', 'rare', 'Gem badge', 'شارة الجوهرة', 'A rare gem that catches every eye.', 'جوهرة نادرة تلفت كل العيون.', 310, { icon: 'gem', color: '#22d3ee', accent: '#a5f3fc' }),
+  badgeItem('badge-trophy', 'rare', 'Trophy badge', 'شارة الكأس', 'A rare trophy for room champions.', 'كأس نادر لأبطال الغرف.', 320, { icon: 'trophy', color: '#eab308', accent: '#fde68a' }),
+  badgeItem('badge-fox', 'rare', 'Fox badge', 'شارة الثعلب', 'A rare fox — clever and quick.', 'ثعلب نادر — ذكي وسريع.', 330, { icon: 'fox', color: '#fb923c', accent: '#ffedd5' }),
+  badgeItem('badge-ghost', 'rare', 'Ghost badge', 'شارة الشبح', 'A rare friendly ghost for late-night rooms.', 'شبح نادر وودود لغرف آخر الليل.', 340, { icon: 'ghost', color: '#c4b5fd', accent: '#ede9fe' }),
+  badgeItem('badge-rainbow', 'rare', 'Rainbow badge', 'شارة قوس القزح', 'A rare rainbow after every storm.', 'قوس قزح نادر بعد كل عاصفة.', 350, { icon: 'rainbow', color: '#f472b6', accent: '#fbcfe8' }),
+
+  badgeItem('badge-crown', 'epic', 'Crown badge', 'شارة التاج', 'An epic crown for whoever runs the room.', 'تاج ملحمي لمن يدير الغرفة.', 360, { icon: 'crown', color: '#f59e0b', accent: '#fde68a' }),
+  badgeItem('badge-fire', 'epic', 'Fire badge', 'شارة النار', 'An epic flame that never cools down.', 'شعلة ملحمية لا تبرد أبدًا.', 370, { icon: 'fire', color: '#ef4444', accent: '#fdba74' }),
+
+  badgeItem('badge-legend', 'legendary', 'Legend badge', 'شارة الأسطورة', 'The legendary glowstar — one badge, worn by few.', 'وهج الأسطورة — شارة واحدة يرتديها القليلون.', 380, { icon: 'glowstar', color: '#eab308', accent: '#fde68a' })
 ]);
 
 export function isStoreType(value) {
@@ -268,6 +359,17 @@ const STORE_FONT_SET = new Set(STORE_FONTS);
 
 function cleanPayload(type, payload) {
   const source = payload && typeof payload === 'object' && !Array.isArray(payload) ? payload : {};
+  if (type === 'badge') {
+    // v15.21: badges carry a validated rarity tier + one whitelisted site
+    // emoji icon; colors follow the same hex rules as every other type.
+    const clean = { rarity: cleanBadgeRarity(source.rarity, 'common') };
+    const icon = String(source.icon || '');
+    if (BADGE_ICON_SET.has(icon) && CUSTOM_EMOJI_SET.has(icon)) clean.icon = icon;
+    for (const key of ['color', 'accent']) {
+      if (typeof source[key] === 'string' && HEX_RE.test(source[key].trim())) clean[key] = source[key].trim();
+    }
+    return clean;
+  }
   if (type === 'emoji-pack') {
     return {
       emojiIds: [...new Set((Array.isArray(source.emojiIds) ? source.emojiIds : [])
@@ -326,6 +428,9 @@ export function buildDesignerItem(input, designerDeviceId) {
   const type = String(source.type || '');
   if (!isStoreItemId(id)) fail('invalid-item', 'Pick a short item id like my-_frame.');
   if (!isStoreType(type)) fail('invalid-type', 'Pick a valid design type.');
+  // v15.21: badges are official-only collectibles with store-managed
+  // rarity pricing and one-time sell-back; designers cannot mint them.
+  if (type === 'badge') fail('invalid-type', 'Badges are official Hush items and cannot be designer-published.');
   const nameEn = cleanText(source.nameEn ?? source.name_en ?? source.name, 80);
   if (!nameEn) fail('invalid-item', 'Give your design a name.');
   const priceCoins = cleanPriceCoins(source.priceCoins ?? source.price_coins);
@@ -361,10 +466,13 @@ export function normalizeStoreCatalogItem(row) {
   const id = String(row.id || '');
   const type = String(row.type || '');
   if (!isStoreItemId(id) || !isStoreType(type)) return null;
+  const payload = cleanPayload(type, row.payload);
   // v15.9: only a well-formed coins price is honored; anything else
   // (including legacy 'paid' rows) stays free with 0 coins.
-  const priceCoins = cleanPriceCoins(row.priceCoins ?? row.price_coins);
-  const price = String(row.price || 'free') === 'coins' && priceCoins > 0 ? 'coins' : 'free';
+  let priceCoins = cleanPriceCoins(row.priceCoins ?? row.price_coins);
+  // v15.21: a badge row without a price falls back to its rarity tier price.
+  if (type === 'badge' && priceCoins <= 0) priceCoins = BADGE_RARITIES[payload.rarity].priceCoins;
+  const price = (String(row.price || 'free') === 'coins' || type === 'badge') && priceCoins > 0 ? 'coins' : 'free';
   const designerRaw = String(row.designerDeviceId ?? row.designer_device_id ?? '');
   return {
     id,
@@ -378,7 +486,7 @@ export function normalizeStoreCatalogItem(row) {
     designerDeviceId: DEVICE_ID_RE.test(designerRaw) ? designerRaw : '',
     salesCount: Math.max(0, Math.trunc(Number(row.salesCount ?? row.sales_count) || 0)),
     sortOrder: Number.isFinite(Number(row.sortOrder ?? row.sort_order)) ? Number(row.sortOrder ?? row.sort_order) : 0,
-    payload: cleanPayload(type, row.payload)
+    payload
   };
 }
 
