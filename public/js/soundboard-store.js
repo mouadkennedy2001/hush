@@ -64,11 +64,16 @@ export async function putPersonalSound(record) {
 
 export async function deletePersonalSound(id) {
   try { await tx('readwrite', (store) => store.delete(id)); } catch { /* ignore */ }
+  // v15.23 review: release the cached blob URL with the record.
+  const cached = blobUrlCache.get(String(id || ''));
+  if (cached) { try { URL.revokeObjectURL(cached); } catch { /* ignore */ } blobUrlCache.delete(String(id || '')); }
   writeIndex();
 }
 
 export async function clearPersonalSounds() {
   try { await tx('readwrite', (store) => store.clear()); } catch { /* ignore */ }
+  for (const url of blobUrlCache.values()) { try { URL.revokeObjectURL(url); } catch { /* ignore */ } }
+  blobUrlCache.clear();
   try { localStorage.removeItem(INDEX_KEY); } catch { /* ignore */ }
 }
 

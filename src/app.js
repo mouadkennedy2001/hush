@@ -161,6 +161,20 @@ const INLINE_UPLOAD_EXTENSION = /\.(?:png|jpe?g|gif|webp|avif|mp3|wav|ogg|oga|op
 // while still making uploaded HTML/JSON impossible to execute.
 const TEXT_UPLOAD_EXTENSION = /\.(?:txt|md|csv|html?|json|log)$/i;
 
+/** Read-through cache for tiny public JSON files (changelogs): re-reads
+ *  from disk only when the mtime changes (v15.23 review). */
+function createJsonFileCache() {
+  const entries = new Map();
+  return async function readJsonCached(file) {
+    const stat = await fs.stat(file);
+    const cached = entries.get(file);
+    if (cached && cached.mtimeMs === stat.mtimeMs) return cached.raw;
+    const raw = await fs.readFile(file, 'utf8');
+    entries.set(file, { mtimeMs: stat.mtimeMs, raw });
+    return raw;
+  };
+}
+
 async function verifiedUploadMime(file, allowedExtensions, allowedMimes) {
   const extension = path.extname(file.originalname).toLowerCase();
   if (!allowedExtensions.has(extension)) return null;
@@ -172,6 +186,21 @@ async function verifiedUploadMime(file, allowedExtensions, allowedMimes) {
     // The size cap is enforced by the caller's maxUploadBytesForAttachment
     // check below (413), so oversized text still reports "too large"
     // rather than "unsupported".
+    // v15.23 review: never buffer a whole oversized text file just to
+    // sniff it (multer allows up to 100 MB for video) — files over the
+    // text cap only get a 64 KB NUL sample; the caller 413s them anyway.
+    const declaredSize = Number(file.size) || 0;
+    if (declaredSize > MAX_UPLOAD_BYTES) {
+      const handle = await fs.open(file.path, 'r');
+      try {
+        const buffer = Buffer.alloc(64 * 1024);
+        const { bytesRead } = await handle.read(buffer, 0, buffer.length, 0);
+        if (buffer.subarray(0, bytesRead).includes(0)) return null;
+      } finally {
+        await handle.close();
+      }
+      return allowedMimes.has('text/plain') ? 'text/plain' : null;
+    }
     const bytes = await fs.readFile(file.path);
     if (bytes.includes(0)) return null;
     try {
@@ -263,6 +292,7 @@ export async function createHushServer({
   // and servers. Best-effort persistence; never blocks a request.
   const audit = new AuditLog({ dataDir, log });
   await audit.init();
+  const readJsonCached = createJsonFileCache();
   const uploadTtlMs = uploadTtlMsFromEnv();
   const rooms = new RoomManager({ dataDir, uploadsDir, idleTtlMs, historyTtlMs, uploadTtlMs, log });
   await rooms.init();
@@ -764,7 +794,7 @@ export async function createHushServer({
   app.get('/api/changelog', async (req, res, next) => {
     try {
       res.setHeader('Cache-Control', 'public, max-age=300');
-      const raw = await fs.readFile(path.join(publicDir, 'changelog.json'), 'utf8');
+      const raw = await readJsonCached(path.join(publicDir, 'changelog.json'));
       res.type('application/json').send(raw);
     } catch {
       res.json({ version: '1.0.0', entries: [] });
@@ -775,7 +805,7 @@ export async function createHushServer({
   app.get('/api/libraries-changelog', async (req, res) => {
     try {
       res.setHeader('Cache-Control', 'public, max-age=300');
-      const raw = await fs.readFile(path.join(publicDir, 'libraries-changelog.json'), 'utf8');
+      const raw = await readJsonCached(path.join(publicDir, 'libraries-changelog.json'));
       res.type('application/json').send(raw);
     } catch {
       res.json({ version: 'libraries-1.0.0', entries: [] });
@@ -856,7 +886,9 @@ export async function createHushServer({
   // the latest GitHub release to offer an update. Public and cheap.
   app.get('/api/version', (req, res) => {
     res.setHeader('Cache-Control', 'no-store');
-    res.json({ ok: true, name: 'hush', version: HUSH_VERSION, channel: 'stable', node: process.version });
+    // v15.23 review: no `node` field — the exact runtime version is
+    // fingerprinting surface the update probe does not need.
+    res.json({ ok: true, name: 'hush', version: HUSH_VERSION, channel: 'stable' });
   });
 
   // Live Steam player counts for the "Playing now" chips (v15.20). Needs a
@@ -974,17 +1006,18 @@ export async function createHushServer({
     try {
       const items = await store.getCatalog();
       // v15.9: credit each designer design with its designer's public name.
-      const names = new Map();
-      for (const item of items) {
-        const designerId = item?.designerDeviceId || '';
-        if (!designerId || names.has(designerId)) continue;
+      // v15.23 review: fetch all designer names in parallel (the old
+      // serial loop made catalog latency grow with the designer count).
+      const designerIds = [...new Set(items.map((item) => item?.designerDeviceId || '').filter(Boolean))];
+      const nameEntries = await Promise.all(designerIds.map(async (designerId) => {
         try {
           const designer = await store.getUser(designerId);
-          names.set(designerId, String(designer?.displayName || ''));
+          return [designerId, String(designer?.displayName || '')];
         } catch {
-          names.set(designerId, '');
+          return [designerId, ''];
         }
-      }
+      }));
+      const names = new Map(nameEntries);
       const enriched = items.map((item) => ({
         ...item,
         designerName: item?.designerDeviceId ? (names.get(item.designerDeviceId) || '') : ''

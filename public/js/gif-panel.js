@@ -69,12 +69,18 @@ export function buildGifPanel(grid, { query = '', t, toast, onInsert, onSendCust
   panel.append(results);
 
   let controller = null;
+  let loadSeq = 0;
   async function load(loader) {
+    // v15.23 review: generation token — a slow earlier response must not
+    // overwrite a newer load's results (abort alone races when a fetch
+    // already resolved).
+    const seq = ++loadSeq;
     controller?.abort();
     controller = typeof AbortController !== 'undefined' ? new AbortController() : null;
     results.replaceChildren(el('p', 'emoji-empty', pickText(t, 'gif.loading')));
     try {
       const data = await loader(controller?.signal);
+      if (seq !== loadSeq) return;
       results.replaceChildren();
       const gifs = Array.isArray(data?.gifs) ? data.gifs : (data?.gif ? [data.gif] : []);
       if (!gifs.length) { results.append(el('p', 'emoji-empty', pickText(t, 'gif.empty'))); return; }
@@ -89,7 +95,7 @@ export function buildGifPanel(grid, { query = '', t, toast, onInsert, onSendCust
         results.append(button);
       }
     } catch (error) {
-      if (error?.name === 'AbortError') return;
+      if (seq !== loadSeq || error?.name === 'AbortError') return;
       results.replaceChildren(el('p', 'emoji-empty', pickText(t, 'gif.failed')));
     }
   }

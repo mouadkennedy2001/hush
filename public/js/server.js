@@ -492,6 +492,8 @@ function previewProfilePicture() {
     showError('error.joinFailed');
     return;
   }
+  // v15.23 review: revoke the previous preview URL before replacing it.
+  if (els.profilePicturePreview.src?.startsWith('blob:')) { try { URL.revokeObjectURL(els.profilePicturePreview.src); } catch { /* ignore */ } }
   els.profilePicturePreview.src = URL.createObjectURL(file);
   els.profilePicturePreview.hidden = false;
 }
@@ -859,7 +861,7 @@ function applyServerUi() {
       if (els.serverSettingsName && document.activeElement !== els.serverSettingsName) els.serverSettingsName.value = server.name || '';
       if (els.serverSettingsDesc && document.activeElement !== els.serverSettingsDesc) els.serverSettingsDesc.value = server.description || '';
       if (els.serverSettingsPreview) {
-        if (server.iconUrl) { els.serverSettingsPreview.src = server.iconUrl; els.serverSettingsPreview.hidden = false; }
+        if (server.iconUrl) { els.serverSettingsPreview.src = serverIconUrl(server); els.serverSettingsPreview.hidden = false; }
         else els.serverSettingsPreview.hidden = true;
       }
       if (els.serverSettingsRemoveIcon) els.serverSettingsRemoveIcon.hidden = !server.iconUrl;

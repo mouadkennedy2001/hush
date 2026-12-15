@@ -103,6 +103,16 @@ function buffersEqual(a, b) {
   return timingSafeEqual(left, right);
 }
 
+/** True when a URL path escapes its prefix once %-decoded (v15.23 review:
+ *  "/uploads/CODE/%2e%2e/board/x" must not slip past the ".." check). */
+export function hasPathTraversal(url) {
+  const raw = String(url ?? '');
+  if (raw.includes('\\')) return true;
+  let decoded = raw;
+  try { decoded = decodeURIComponent(raw); } catch { return true; }
+  return decoded.includes('..') || decoded.includes('\\');
+}
+
 export function cleanMessageText(value) {
   const text = String(value ?? '')
     .replace(/\r\n/g, '\n')
@@ -129,7 +139,7 @@ export function normalizeCustomSound(raw, code) {
   if (!raw || typeof raw !== 'object' || typeof raw.id !== 'string') return null;
   const url = String(raw.url ?? '');
   const prefix = `/uploads/${code}/board/`;
-  if (!url.startsWith(prefix) || url.includes('..') || url.includes('\\')) return null;
+  if (!url.startsWith(prefix) || hasPathTraversal(url)) return null;
   const emojiId = CUSTOM_EMOJI_SET.has(String(raw.emojiId)) ? String(raw.emojiId) : 'star';
   const size = Number(raw.size);
   if (!Number.isFinite(size) || size < 0 || size > MAX_BOARD_AUDIO_BYTES) return null;
@@ -140,7 +150,7 @@ export function normalizeCustomSound(raw, code) {
     name: String(raw.name ?? 'Sound').replace(/[\u0000-\u001f\u007f]/g, '').trim().slice(0, 40) || 'Sound',
     emojiId,
     url,
-    imageUrl: imageUrl.startsWith(imagePrefix) && !imageUrl.includes('..') && !imageUrl.includes('\\') && /\.(png|jpe?g|webp|gif|avif)$/i.test(imageUrl) ? imageUrl : '',
+    imageUrl: imageUrl.startsWith(imagePrefix) && !hasPathTraversal(imageUrl) && /\.(png|jpe?g|webp|gif|avif)$/i.test(imageUrl) ? imageUrl : '',
     size,
     mime: String(raw.mime ?? 'audio/mpeg').slice(0, 60),
     addedById: typeof raw.addedById === 'string' ? raw.addedById : '',
@@ -167,7 +177,7 @@ function normalizeStoredMessage(raw, code) {
     const url = String(raw.attachment.url ?? '');
     const prefix = `/uploads/${code}/`;
     const size = Number(raw.attachment.size);
-    if (url.startsWith(prefix) && !url.includes('..') && !url.includes('\\') && Number.isFinite(size) && size >= 0 && size <= 8 * 1024 * 1024) {
+    if (url.startsWith(prefix) && !hasPathTraversal(url) && Number.isFinite(size) && size >= 0 && size <= 8 * 1024 * 1024) {
       attachment = {
         url,
         name: String(raw.attachment.name ?? 'File').replace(/[\u0000-\u001f\u007f]/g, '').slice(0, 120) || 'File',
@@ -763,8 +773,11 @@ export class RoomManager {
       if (!entry.isFile()) continue;
       const isHistory = entry.name.endsWith('.json');
       const isTemp = entry.name.includes('.tmp');
-      // servers.json holds permanent server metadata — never purge it.
-      if (entry.name === 'servers.json') continue;
+      // v15.23 review: ONLY room-history files (<CODE>.json) may be purged.
+      // The data dir is shared with accounts.json / hush-store.json /
+      // feedback.json / admin-settings.json / servers.json — purging by
+      // ".json" alone deleted those once they aged past the TTL.
+      if (isHistory && !CODE_RE.test(entry.name.replace(/\.json$/, ''))) continue;
       if (!isHistory && !isTemp) continue;
       // Server channel rooms are permanent and keep their history.
       if (isHistory && this.#protectedCodes.has(entry.name.replace(/\.json$/, ''))) continue;

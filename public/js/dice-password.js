@@ -33,8 +33,23 @@ const DICE_WORDS = [
 
 const ROLL_MS = 560;
 
+/** Uniform int in [0, max) from a CSPRNG (v15.23 review: room passwords
+ *  must not come from Math.random). Rejection sampling avoids modulo bias. */
+function randomIntBelow(max) {
+  const limit = Math.floor(0xffffffff / max) * max;
+  const buf = new Uint32Array(1);
+  for (;;) {
+    if (typeof crypto !== 'undefined' && typeof crypto.getRandomValues === 'function') {
+      crypto.getRandomValues(buf);
+    } else {
+      buf[0] = Math.floor(Math.random() * 0xffffffff);
+    }
+    if (buf[0] < limit) return buf[0] % max;
+  }
+}
+
 function pick(list) {
-  return list[Math.floor(Math.random() * list.length)];
+  return list[randomIntBelow(list.length)];
 }
 
 function pickDistinctWords(count) {
@@ -55,7 +70,7 @@ function pickDistinctWords(count) {
  */
 export function generateRoomPassword() {
   const words = pickDistinctWords(3);
-  const digits = String(Math.floor(Math.random() * 90) + 10);
+  const digits = String(randomIntBelow(90) + 10);
   return [...words.slice(0, 2), digits, words[2]].join('-');
 }
 

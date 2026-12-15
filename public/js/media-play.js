@@ -41,6 +41,24 @@ function offsetSeconds(state, now = Date.now()) {
   return Math.max(0, (now - Number(state?.startedAt || now)) / 1000);
 }
 
+/**
+ * Only same-origin paths and https: URLs may become media sources
+ * (v15.23 review): a relayed play state must never point a <video>/<img>
+ * at javascript:/data: or cleartext http: URLs. Defense-in-depth — the
+ * server validates play attachments too, but clients should not trust
+ * relayed state blindly.
+ */
+export function safeMediaUrl(value) {
+  const raw = String(value ?? '').trim();
+  if (!raw) return '';
+  if (raw.startsWith('/') && !raw.startsWith('//')) return raw;
+  try {
+    return new URL(raw).protocol === 'https:' ? raw : '';
+  } catch {
+    return '';
+  }
+}
+
 export class MediaPlaybackController {
   constructor({
     panel = null,
@@ -161,6 +179,8 @@ export class MediaPlaybackController {
     if (this.current?.state?.id === state.id) return;
     // Stale state replayed from history must not autoplay old videos.
     if (Date.now() - Number(state.startedAt || 0) > 4 * 60 * 60 * 1000) return;
+    // v15.23 review: non-YouTube sources must pass the scheme allowlist.
+    if (state.kind !== 'youtube' && !safeMediaUrl(state.url)) return;
     this._teardown(false);
     const isPublisher = this._isSelfPublisher(state);
     this.current = { state, isPublisher, mediaEl: null, iframe: null, published: false, canvasStream: null };
@@ -209,7 +229,8 @@ export class MediaPlaybackController {
     const isAudio = state.kind === 'audio';
     const media = document.createElement(isAudio ? 'audio' : 'video');
     media.className = 'media-stage-media';
-    media.src = state.url;
+    media.src = safeMediaUrl(state.url);
+    media.referrerPolicy = 'no-referrer';
     media.controls = true;
     media.playsInline = true;
     media.preload = 'auto';
@@ -241,7 +262,10 @@ export class MediaPlaybackController {
     if (!this.bodyEl) return;
     const img = document.createElement('img');
     img.className = 'media-stage-media';
-    img.src = state.url;
+    // crossOrigin must be set before src for the canvas publish path (CORS).
+    if (this.current?.isPublisher) img.crossOrigin = 'anonymous';
+    img.src = safeMediaUrl(state.url);
+    img.referrerPolicy = 'no-referrer';
     img.alt = state.name || '';
     this.bodyEl.replaceChildren(img);
     if (this.current) this.current.mediaEl = img;

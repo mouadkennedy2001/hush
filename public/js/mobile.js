@@ -90,19 +90,33 @@ export function initViewportVars() {
 
 let wakeLockSentinel = null;
 let wakeLockWanted = false;
+let wakeLockRequest = null;
 
 async function acquireWakeLock() {
   if (!wakeLockWanted || !isBrowser || document.visibilityState !== 'visible') return;
   if (!('wakeLock' in navigator)) return;
-  if (wakeLockSentinel) return;
-  try {
-    wakeLockSentinel = await navigator.wakeLock.request('screen');
-    wakeLockSentinel.addEventListener('release', () => {
+  if (wakeLockSentinel || wakeLockRequest) return;
+  // v15.23 review: guard the in-flight request too. Two rapid acquires
+  // previously both awaited request() and the first sentinel was leaked
+  // (screen stuck awake after releaseWakeLock ran).
+  wakeLockRequest = (async () => {
+    try {
+      const sentinel = await navigator.wakeLock.request('screen');
+      if (!wakeLockWanted) {
+        try { await sentinel.release?.(); } catch { /* already released */ }
+        return;
+      }
+      wakeLockSentinel = sentinel;
+      sentinel.addEventListener('release', () => {
+        if (wakeLockSentinel === sentinel) wakeLockSentinel = null;
+      });
+    } catch {
       wakeLockSentinel = null;
-    });
-  } catch {
-    wakeLockSentinel = null;
-  }
+    } finally {
+      wakeLockRequest = null;
+    }
+  })();
+  return wakeLockRequest;
 }
 
 function releaseWakeLock() {

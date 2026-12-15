@@ -106,6 +106,8 @@ export function createEmailService({ env = process.env, fetchImpl, log = console
     try {
       const res = await doFetch(RESEND_API_URL, {
         method: 'POST',
+        // v15.23 review: a hung Resend endpoint must not pin the request.
+        signal: AbortSignal.timeout(10_000),
         headers: {
           Authorization: `Bearer ${apiKey}`,
           'Content-Type': 'application/json',

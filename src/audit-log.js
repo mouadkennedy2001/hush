@@ -187,13 +187,14 @@ export class AuditLog {
   }
 
   stats() {
+    // v15.23 review: no filePath — stats ride on public /api/health, and
+    // the absolute server path is needless reconnaissance surface.
     return {
       version: AUDIT_VERSION,
       total: this.#total,
       kept: this.#entries.length,
       dropped: this.#dropped,
-      persisted: Boolean(this.#file),
-      filePath: this.#file
+      persisted: Boolean(this.#file)
     };
   }
 

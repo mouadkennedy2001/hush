@@ -102,6 +102,11 @@ export function knownSteamAppId(activityOrName) {
 
 let memoryCache = null; // Map<normalizedName, appid>
 
+// v15.23 review: negative cache (memory-only) — a name Steam doesn't know
+// used to re-hit store-search on every chip render forever.
+const missCache = new Map(); // normalizedName → expiresAtMs
+const MISS_TTL_MS = 10 * 60 * 1000;
+
 function loadCache() {
   if (memoryCache) return memoryCache;
   memoryCache = new Map();
@@ -145,11 +150,17 @@ export async function lookupSteamAppId(name, { fetchFn } = {}) {
   if (!normalized) return '';
   const known = KNOWN_BY_NAME.get(normalized) || cachedAppId(normalized);
   if (known) return known;
+  const missUntil = missCache.get(normalized) || 0;
+  if (missUntil > Date.now()) return '';
+  if (missUntil) missCache.delete(normalized);
   const doFetch = fetchFn || (typeof fetch === 'function' ? fetch : null);
   if (!doFetch) return '';
   try {
     const res = await doFetch(steamSearchUrl(String(name).trim().slice(0, 64)));
-    if (!res?.ok) return '';
+    if (!res?.ok) {
+      missCache.set(normalized, Date.now() + MISS_TTL_MS);
+      return '';
+    }
     const data = await res.json();
     const items = Array.isArray(data?.items) ? data.items : [];
     for (const item of items) {
@@ -175,6 +186,7 @@ export async function lookupSteamAppId(name, { fetchFn } = {}) {
       }
     }
   } catch { /* offline / CORS / blocked: no artwork */ }
+  missCache.set(normalized, Date.now() + MISS_TTL_MS);
   return '';
 }
 
@@ -216,7 +228,12 @@ export async function fetchPlayerCount(appid, { fetchFn, now = Date.now(), ttlMs
   if (!doFetch) return { available: false, count: null };
   try {
     const res = await doFetch(`/api/steam/players?appid=${id}`);
-    if (!res?.ok) return { available: false, count: null };
+    if (!res?.ok) {
+      // v15.23 review: negative-cache failures too (short TTL) so a
+      // broken endpoint isn't hammered by every chip render.
+      playerCache.set(id, { at: now, available: false, count: null });
+      return { available: false, count: null };
+    }
     const data = await res.json();
     const available = data?.available === true;
     const rawCount = available ? Number(data?.players?.[id]) : NaN;
@@ -224,6 +241,7 @@ export async function fetchPlayerCount(appid, { fetchFn, now = Date.now(), ttlMs
     playerCache.set(id, { at: now, available, count });
     return { available, count };
   } catch {
+    playerCache.set(id, { at: now, available: false, count: null });
     return { available: false, count: null };
   }
 }

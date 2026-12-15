@@ -36,6 +36,7 @@
 
 import { promises as fs } from 'node:fs';
 import path from 'node:path';
+import { randomBytes } from 'node:crypto';
 import { createAdminClient } from '@supabase/server/core';
 
 const PROFILES_TABLE = 'hush_account_profiles';
@@ -99,7 +100,17 @@ export class LocalAccountStore {
     try {
       const parsed = JSON.parse(await fs.readFile(this.file, 'utf8'));
       if (parsed && typeof parsed === 'object') assignState(this.state, parsed);
-    } catch { /* first run: empty state */ }
+    } catch (error) {
+      if (error?.code !== 'ENOENT') {
+        // v15.23 review: a corrupt (non-ENOENT) file is quarantined, not
+        // silently swallowed — otherwise the next save() would overwrite
+        // the only copy of the accounts with an empty state.
+        const quarantine = `${this.file}.corrupt-${Date.now()}`;
+        try { await fs.rename(this.file, quarantine); } catch { /* best effort */ }
+        this.log?.warn?.(`accounts file could not be read; quarantined to ${quarantine} (${error?.message || error})`);
+      }
+      /* first run (ENOENT): empty state */
+    }
     return this;
   }
 
@@ -107,7 +118,9 @@ export class LocalAccountStore {
     if (!this.file) return;
     try {
       await fs.mkdir(path.dirname(this.file), { recursive: true });
-      const tmp = `${this.file}.tmp`;
+      // Unique tmp per save (v15.23): a fixed ".tmp" name collided when
+      // two saves overlapped, corrupting the rename.
+      const tmp = `${this.file}.${process.pid}.${randomBytes(4).toString('hex')}.tmp`;
       await fs.writeFile(tmp, JSON.stringify(this.state), 'utf8');
       await fs.rename(tmp, this.file);
     } catch (error) {
@@ -124,6 +137,10 @@ export class SupabaseAccountStore {
     this.state = state || emptyAccountState();
     this.backend = 'supabase';
     this._warnedNonUuid = false;
+    // Keys loaded at init(); save() deletes rows that vanished from the
+    // in-memory state since (v15.23 review: upsert-only sync resurrected
+    // deleted sessions/devices after every restart).
+    this._knownKeys = null;
   }
 
   async init() {
@@ -214,6 +231,12 @@ export class SupabaseAccountStore {
       };
     }
     assignState(this.state, next);
+    this._knownKeys = {
+      profiles: new Set(Object.keys(next.accounts)),
+      sessions: new Set(Object.keys(next.sessions)),
+      devices: new Set(Object.keys(next.devices)),
+      tokens: new Set(Object.keys(next.emailTokens))
+    };
     return this;
   }
 
@@ -285,10 +308,15 @@ export class SupabaseAccountStore {
   }
 
   async save() {
-    // Upsert-only sync: the service never deletes rows (revocation is a
-    // timestamp), so upserting the full snapshot is safe and simple.
+    // Upsert the full snapshot, then delete rows that disappeared from
+    // the in-memory state since init() (v15.23 review: upsert-only sync
+    // resurrected deleted sessions/devices on every restart). Revocation
+    // stays a timestamp, so deletions here are only for rows the service
+    // actually removed.
+    let rowsByTable;
     try {
-      const { profiles, sessions, devices, tokens } = this._rows();
+      rowsByTable = this._rows();
+      const { profiles, sessions, devices, tokens } = rowsByTable;
       for (const [table, rows] of [
         [PROFILES_TABLE, profiles],
         [SESSIONS_TABLE, sessions],
@@ -304,6 +332,43 @@ export class SupabaseAccountStore {
       }
     } catch (error) {
       this.log?.warn?.(`accounts supabase save failed: ${error?.message || error}`);
+      return;
+    }
+    try {
+      await this._syncDeletions(rowsByTable);
+    } catch (error) {
+      this.log?.warn?.(`accounts supabase deletion sync failed: ${error?.message || error}`);
+    }
+  }
+
+  async _syncDeletions(rowsByTable) {
+    if (!this._knownKeys) return; // only sync rows we actually loaded
+    const keyOf = {
+      profiles: (row) => row.user_id,
+      sessions: (row) => row.token_hash,
+      devices: (row) => row.device_id,
+      tokens: (row) => row.token_hash
+    };
+    const columnOf = { profiles: 'user_id', sessions: 'token_hash', devices: 'device_id', tokens: 'token_hash' };
+    const tableOf = { profiles: PROFILES_TABLE, sessions: SESSIONS_TABLE, devices: DEVICES_TABLE, tokens: TOKENS_TABLE };
+    // Children first: tokens/sessions/devices reference profiles.
+    for (const name of ['tokens', 'sessions', 'devices', 'profiles']) {
+      const current = new Set((rowsByTable[name] || []).map(keyOf[name]));
+      const stale = [...this._knownKeys[name]].filter((key) => !current.has(key));
+      if (stale.length) {
+        const builder = this.client.from(tableOf[name]);
+        // Clients without delete support (e.g. test fakes) skip the sync
+        // quietly instead of failing the whole save.
+        if (typeof builder?.delete !== 'function') return;
+        for (let i = 0; i < stale.length; i += 500) {
+          const query = this.client.from(tableOf[name]).delete();
+          if (typeof query?.in !== 'function') return;
+          const { error } = await query.in(columnOf[name], stale.slice(i, i + 500));
+          const wrapped = supabaseSchemaError(`delete ${tableOf[name]}`, error);
+          if (wrapped) throw wrapped;
+        }
+      }
+      this._knownKeys[name] = current;
     }
   }
 }

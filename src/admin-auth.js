@@ -10,8 +10,12 @@
  *   hashed once at startup and used only for server-to-server peer probes.
  *   It must never be committed or placed in public/.
  * - Unlocking exchanges the key for a short-lived HMAC session token
- *   (8h, stateless). The HMAC secret is derived from the stored hash, so
- *   rotating the key invalidates every outstanding admin session.
+ *   (8h, stateless). The HMAC secret is NEVER derived from the stored
+ *   hash (the built-in fallback hash ships in this source file, so a
+ *   derived secret would be computable by anyone — v15.23 review): it is
+ *   HUSH_ADMIN_SESSION_SECRET when set (use this on multi-instance
+ *   deployments so sessions survive restarts), otherwise a fresh random
+ *   secret per process (restarting invalidates admin sessions).
  * - Verification always pays the full scrypt cost and finishes with a
  *   timing-safe comparison, so wrong guesses leak nothing through timing.
  */
@@ -87,9 +91,14 @@ export class AdminAuth {
     }
     this.storedHash = stored;
     this.parsed = parseScryptHash(stored);
-    // HMAC secret derived from the stored hash: rotating the key (new hash)
-    // automatically invalidates all sessions minted under the old one.
-    this.secret = createHash('sha256').update(`hush-admin:${stored}`).digest();
+    // HMAC secret: explicit env secret (multi-instance deploys) or a fresh
+    // random per-process secret. Never derived from the stored hash — the
+    // built-in fallback hash is public source, so a derived secret would
+    // let anyone forge admin session tokens without the key (v15.23).
+    const envSecret = String(env.HUSH_ADMIN_SESSION_SECRET || '').trim();
+    this.secret = envSecret
+      ? createHash('sha256').update(`hush-admin-session:${envSecret}`).digest()
+      : randomBytes(32);
   }
 
   /** Constant-work verification of a candidate key against the stored hash. */

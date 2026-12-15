@@ -7,7 +7,8 @@ import {
   isAllowedFloatingReaction,
   normalizeFloatingReaction,
   isValidCode,
-  normalizeCode
+  normalizeCode,
+  hasPathTraversal
 } from './rooms.js';
 import {
   MAX_MESSAGE_LENGTH,
@@ -98,7 +99,7 @@ function cleanAttachment(raw, code) {
   if (!raw || typeof raw !== 'object') return null;
   const url = String(raw.url ?? '');
   const prefix = `/uploads/${code}/`;
-  if (!url.startsWith(prefix) || url.includes('..') || url.includes('\\')) return null;
+  if (!url.startsWith(prefix) || hasPathTraversal(url)) return null;
 
   const name = String(raw.name ?? 'File')
     .replace(/[\u0000-\u001f\u007f]/g, '')
@@ -1438,6 +1439,9 @@ export function attachRealtime(io, {
     socket.on('chat:pin', async (payload = {}, ack) => {
       try {
         if (!membership) return safeAck(ack, { ok: false, error: 'not-in-room' });
+        // v15.23 review: pinning is a host-only moderation action (the old
+        // handler let any member pin/unpin).
+        if (!isHost()) return safeAck(ack, { ok: false, error: 'not-admin' });
         if (!allowRateFor(socket, 'pinRate', RATE_MAX)) {
           return safeAck(ack, { ok: false, error: 'rate-limited' });
         }
@@ -2507,6 +2511,10 @@ export function attachRealtime(io, {
     socket.on('server:presence', (payload = {}) => {
       if (!serverMembership) return;
       if (!allowRateFor(socket, 'presenceRate', PRESENCE_RATE_MAX)) return;
+      // v15.23 review: re-verify membership fresh — a removed/banned
+      // member's cached membership must stop working immediately.
+      const freshServer = servers?.get(serverMembership.server.id);
+      if (!freshServer || !servers.isMember(freshServer, serverMembership.deviceId) || servers.isBanned(freshServer, serverMembership.deviceId)) return;
       const participant = serverMembership.participant;
       participant.micOn = asBoolean(payload.micOn);
       participant.cameraOn = asBoolean(payload.cameraOn);
@@ -2521,6 +2529,11 @@ export function attachRealtime(io, {
     socket.on('server:soundboard:play', (payload = {}, ack) => {
       if (!servers || !serverMembership) return safeAck(ack, { ok: false, error: 'not-in-server' });
       if (!allowRateFor(socket, 'boardRate', SOUNDBOARD_MAX_PER_5S)) return safeAck(ack, { ok: false, error: 'rate-limited' });
+      // v15.23 review: fresh membership check (cached membership can outlive a kick/ban).
+      const freshServer = servers.get(serverMembership.server.id);
+      if (!freshServer || !servers.isMember(freshServer, serverMembership.deviceId) || servers.isBanned(freshServer, serverMembership.deviceId)) {
+        return safeAck(ack, { ok: false, error: 'not-member' });
+      }
       const id = String(payload?.id ?? '');
       if (SOUNDBOARD_SET.has(id)) {
         io.to(serverChannelFor(serverMembership.server.id)).emit('server:soundboard:play', {
@@ -2569,6 +2582,8 @@ export function attachRealtime(io, {
     socket.on('server:reaction:send', (payload = {}) => {
       if (!serverMembership) return;
       if (!allowRateFor(socket, 'floatRate', REACTION_RATE_MAX)) return;
+      const freshServer = servers?.get(serverMembership.server.id);
+      if (!freshServer || !servers.isMember(freshServer, serverMembership.deviceId) || servers.isBanned(freshServer, serverMembership.deviceId)) return;
       const raw = String(payload.emoji ?? '');
       if (!isAllowedFloatingReaction(raw)) return;
       io.to(serverChannelFor(serverMembership.server.id)).emit('server:reaction:receive', {
@@ -2579,6 +2594,8 @@ export function attachRealtime(io, {
     socket.on('server:typing', (payload = {}) => {
       if (!serverMembership) return;
       if (!allowRateFor(socket, 'typingRate', TYPING_RATE_MAX)) return;
+      const freshServer = servers?.get(serverMembership.server.id);
+      if (!freshServer || !servers.isMember(freshServer, serverMembership.deviceId) || servers.isBanned(freshServer, serverMembership.deviceId)) return;
       socket.to(serverChannelFor(serverMembership.server.id)).emit('server:typing', {
         id: socket.id, name: serverMembership.participant.name, typing: asBoolean(payload.typing)
       });

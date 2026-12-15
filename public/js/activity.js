@@ -223,6 +223,7 @@ let detectedGame = null; // { name, platform } from Tauri, or null
 let firstSeenAt = new Map(); // activityKey -> epoch ms (client-side "since")
 let lastSentKey = ''; // `${socketId}|${activityKey}` last acked by the server
 let pollTimer = null;
+let pollInFlight = false;
 let initialized = false;
 
 function effectiveActivity(now = Date.now()) {
@@ -275,20 +276,28 @@ function publishActivity(force = false) {
 async function pollDetectedGames() {
   if (!desktop) return;
   if (document.hidden) return;
+  // v15.23 review: never overlap polls (interval + focus can race a slow
+  // invoke and double-publish).
+  if (pollInFlight) return;
+  pollInFlight = true;
   try {
-    if (!invokeFn) invokeFn = await waitForInvoke(1500);
-    if (!invokeFn) return;
-    const games = await invokeFn('get_running_games');
-    const list = Array.isArray(games) ? games : [];
-    const first = list.find((g) => g && typeof g.name === 'string' && g.name.trim());
-    detectedGame = first ? cleanClientActivity({ name: first.name, platform: first.platform, source: 'detected' }) : null;
-  } catch {
-    // Older shell without the command (or ACL): detection stays unavailable,
-    // manual mode keeps working.
-    detectedGame = null;
+    try {
+      if (!invokeFn) invokeFn = await waitForInvoke(1500);
+      if (!invokeFn) return;
+      const games = await invokeFn('get_running_games');
+      const list = Array.isArray(games) ? games : [];
+      const first = list.find((g) => g && typeof g.name === 'string' && g.name.trim());
+      detectedGame = first ? cleanClientActivity({ name: first.name, platform: first.platform, source: 'detected' }) : null;
+    } catch {
+      // Older shell without the command (or ACL): detection stays unavailable,
+      // manual mode keeps working.
+      detectedGame = null;
+    }
+    refreshSettingsStatus();
+    publishActivity();
+  } finally {
+    pollInFlight = false;
   }
-  refreshSettingsStatus();
-  publishActivity();
 }
 
 /* ---------------- settings card ---------------- */

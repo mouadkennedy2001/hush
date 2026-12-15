@@ -147,7 +147,7 @@ export const SOUNDBOARD_SOUNDS = [
 export const LEGACY_BOARD_MAP = {
   airhorn: 'alarm', rimshot: 'drum_snare', applause: 'drum_clap',
   trombone: 'undo', boing: 'bubble', ding: 'ding', pop: 'pop',
-  fart: 'boop', cat: 'boop', wow: 'surprised', crickets: 'clock_tick',
+  fart: 'boop', cat: 'boop', wow: 'sparkle', crickets: 'clock_tick',
   tada: 'victory', laser: 'laser', siren: 'alarm', drumroll: 'drum_snare',
   yay: 'achievement'
 };

@@ -134,14 +134,14 @@ test('v15.11 HTTP: landing ships the More button and nav-more.js serves', async 
 
 /* ---------------- Version pins ---------------- */
 
-test('v15.11 version pins roll forward to 15.22.0 everywhere', async () => {
+test('v15.11 version pins roll forward to 15.23.0 everywhere', async () => {
   const pkg = await readJson('package.json');
-  assert.equal(pkg.version, '15.22.0');
+  assert.equal(pkg.version, '15.23.0');
   const constants = await read('src/constants.js');
-  assert.match(constants, /HUSH_VERSION = '15\.22\.0'/);
+  assert.match(constants, /HUSH_VERSION = '15\.23\.0'/);
   const changelog = await readJson('public/changelog.json');
-  assert.equal(changelog.version, '15.22.0');
-  assert.match(changelog.entries[0].titleEn, /^v15\.22\.0:/, 'v15.14.1 entry on top');
+  assert.equal(changelog.version, '15.23.0');
+  assert.match(changelog.entries[0].titleEn, /^v15\.23\.0:/, 'v15.14.1 entry on top');
   assert.ok(changelog.entries.some((e) => /^v15\.14:/.test(e.titleEn)), 'v15.14 entry retained below');
   assert.equal(changelog.entries[0].pointsEn.length, changelog.entries[0].pointsAr.length);
   assert.ok(
@@ -149,7 +149,7 @@ test('v15.11 version pins roll forward to 15.22.0 everywhere', async () => {
     'v15.10 entry retained below'
   );
   const cargo = await read('desktop/src-tauri/Cargo.toml');
-  assert.match(cargo, /version = "15\.22\.0"/);
+  assert.match(cargo, /version = "15\.23\.0"/);
   const conf = await readJson('desktop/src-tauri/tauri.conf.json');
-  assert.equal(conf.version, '15.22.0');
+  assert.equal(conf.version, '15.23.0');
 });

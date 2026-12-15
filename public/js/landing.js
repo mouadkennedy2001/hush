@@ -104,7 +104,12 @@ let selectedServerImage = null;
 serverImageInput?.addEventListener('change', () => {
   const file = serverImageInput.files?.[0] || null;
   selectedServerImage = file;
-  if (file && serverImagePreview) { serverImagePreview.src = URL.createObjectURL(file); serverImagePreview.hidden = false; }
+  if (file && serverImagePreview) {
+    // v15.23 review: revoke the previous preview URL (repeated picks leaked one per change).
+    if (serverImagePreview.src?.startsWith('blob:')) { try { URL.revokeObjectURL(serverImagePreview.src); } catch { /* ignore */ } }
+    serverImagePreview.src = URL.createObjectURL(file);
+    serverImagePreview.hidden = false;
+  }
   else if (serverImagePreview) serverImagePreview.hidden = true;
 });
 

@@ -1298,6 +1298,8 @@ function previewProfilePicture() {
     showJoinError('error.joinFailed');
     return;
   }
+  // v15.23 review: revoke the previous preview URL before replacing it.
+  if (els.profilePicturePreview.src?.startsWith('blob:')) { try { URL.revokeObjectURL(els.profilePicturePreview.src); } catch { /* ignore */ } }
   els.profilePicturePreview.src = URL.createObjectURL(file);
   els.profilePicturePreview.hidden = false;
 }
@@ -5558,8 +5560,8 @@ function renderSoundboardGrid() {
       if (mine || state.isHost) {
         const del = el('button', 'custom-btn-delete', '×');
         del.type = 'button';
-        del.title = t('soundboard.delete');
-        del.setAttribute('aria-label', t('soundboard.delete'));
+        del.title = t('soundboard.deleteCustom');
+        del.setAttribute('aria-label', t('soundboard.deleteCustom'));
         del.addEventListener('click', (event) => { event.stopPropagation(); deleteCustomSound(sound.id); });
         wrap.append(del);
       }

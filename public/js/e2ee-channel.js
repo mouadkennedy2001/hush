@@ -97,14 +97,22 @@ export class E2eeKeyExchange {
     this.socket.emit(this.events.hello, { to, kid: this.expectedKid() || '' });
   }
 
-  async startOffer(peerId) {
-    if (this.destroyed || this.peers.has(peerId)) return;
+  /** Evict the oldest peer when at capacity. Called before AND after the
+   *  async ICE fetch (v15.23 review): two concurrent offers could both
+   *  pass the pre-fetch check and overshoot MAX_PEERS. */
+  _evictIfFull() {
     if (this.peers.size >= MAX_PEERS) {
       const oldest = this.peers.keys().next().value;
-      this.closePeer(oldest, 'replaced');
+      if (oldest) this.closePeer(oldest, 'replaced');
     }
+  }
+
+  async startOffer(peerId) {
+    if (this.destroyed || this.peers.has(peerId)) return;
+    this._evictIfFull();
     const iceServers = await getIceServers();
     if (this.destroyed || this.peers.has(peerId)) return;
+    this._evictIfFull();
     const pc = new RTCPeerConnection({ iceServers });
     const record = {
       peerId,
@@ -169,12 +177,10 @@ export class E2eeKeyExchange {
   async handleOffer(peerId, data) {
     if (!E2eeKeyExchange.available()) return;
     this.closePeer(peerId, 'replaced');
-    if (this.peers.size >= MAX_PEERS) {
-      const oldest = this.peers.keys().next().value;
-      this.closePeer(oldest, 'replaced');
-    }
+    this._evictIfFull();
     const iceServers = await getIceServers();
     if (this.destroyed || this.peers.has(peerId)) return;
+    this._evictIfFull();
     const pc = new RTCPeerConnection({ iceServers });
     const record = {
       peerId,

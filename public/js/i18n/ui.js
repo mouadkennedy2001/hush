@@ -1037,7 +1037,7 @@ export const ui = {
   'soundboard.boardFull': ['This room already has 12 custom sounds.', 'هذه الغرفة لديها 12 صوتًا مخصصًا بالفعل.'],
   'soundboard.invalidFile': ['That file is not a supported audio file (2 MB max).', 'هذا الملف ليس صوتًا مدعومًا (بحد أقصى 2 ميغابايت).'],
   'soundboard.custom': ['Custom', 'مخصص'],
-  'soundboard.delete': ['Delete this custom sound', 'حذف هذا الصوت المخصص'],
+  'soundboard.deleteCustom': ['Delete this custom sound', 'حذف هذا الصوت المخصص'],
   'soundboard.uploading': ['Adding sound…', 'جارٍ إضافة الصوت…'],
   'soundboard.emoji.hush': ['Hush', 'همس'],
   'soundboard.emoji.heart': ['Heart', 'قلب'],
@@ -1052,6 +1052,7 @@ export const ui = {
   'chat.imageViewerHint': ['Click outside or press Esc to close. The call keeps running.', 'انقر خارج الصورة أو اضغط Esc للإغلاق. المكالمة تستمر.'],
 
   'server.title': ['Servers', 'الخوادم'],
+  'server.e2eeBadge': ['End-to-end encrypted', 'مشفر من الطرف إلى الطرف'],
   'server.open': ['Open server', 'فتح الخادم'],
   'server.copyInvite': ['Copy invite link', 'نسخ رابط الدعوة'],
   'server.inviteNotFound': ['No server found for that invite code.', 'لا يوجد خادم بهذا الرمز.'],

@@ -735,7 +735,14 @@ function renderSites() {
 
     if (site.url) {
       const link = make('a', 'site-url', site.url);
-      link.href = site.url;
+      // v15.23 review: only http(s) URLs become clickable hrefs — a
+      // javascript: site url must stay inert text.
+      let safeHref = '';
+      try {
+        const parsed = new URL(site.url);
+        if (parsed.protocol === 'https:' || parsed.protocol === 'http:') safeHref = site.url;
+      } catch { /* leave text-only */ }
+      if (safeHref) link.href = safeHref;
       link.target = '_blank';
       link.rel = 'noopener noreferrer';
       card.append(link);

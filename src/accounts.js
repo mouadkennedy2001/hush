@@ -157,7 +157,10 @@ export class SupabaseAuthVerifier {
         apikey: this.publishableKey,
         'Content-Type': 'application/json'
       },
-      body: JSON.stringify(body)
+      body: JSON.stringify(body),
+      // v15.23 review: bound every upstream auth call so a hung Supabase
+      // endpoint cannot pin a sign-in request forever.
+      signal: AbortSignal.timeout(10_000)
     });
     const data = await res.json().catch(() => ({}));
     if (!res.ok) {
@@ -243,7 +246,8 @@ export class SupabaseAuthVerifier {
         Authorization: `Bearer ${this.secretKey}`,
         'Content-Type': 'application/json'
       },
-      body: body ? JSON.stringify(body) : undefined
+      body: body ? JSON.stringify(body) : undefined,
+      signal: AbortSignal.timeout(10_000)
     });
     if (!res.ok) {
       if (res.status === 429) {
@@ -697,6 +701,14 @@ export function createAccountService({
     const key = cleanPublicKey(publicKey);
     if (!deviceId || !fp || !key) {
       throw accountError('invalid-device-key', 'A device id, fingerprint and public key are required.');
+    }
+    // v15.23 review: the guest path is unauthenticated, so it must never
+    // overwrite the key/fingerprint of a device that belongs to an
+    // account, and never resurrect a revoked device (upsertDevice clears
+    // revokedAt). Those rotations require a real sign-in.
+    const existingDevice = state.devices[deviceId];
+    if (existingDevice && (existingDevice.accountId || existingDevice.revokedAt)) {
+      throw accountError('device-key-conflict', 'This device is already registered. Sign in to update its key.');
     }
     const recordEntry = {
       deviceId,

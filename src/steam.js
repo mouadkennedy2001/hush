@@ -48,7 +48,12 @@ export async function fetchSteamPlayerCounts(appids, {
   for (const appid of valid) {
     const hit = cache.get(appid);
     if (hit && now - hit.at < ttlMs) players[appid] = hit.count;
-    else missing.push(appid);
+    else {
+      // v15.23 review: evict expired entries on sight so the cache does
+      // not grow without bound across distinct appids.
+      if (hit) cache.delete(appid);
+      missing.push(appid);
+    }
   }
   await Promise.all(missing.map(async (appid) => {
     try {
@@ -63,5 +68,12 @@ export async function fetchSteamPlayerCounts(appids, {
       }
     } catch { /* one flaky appid must not fail the whole batch */ }
   }));
+  // v15.23 review: sweep expired entries; hard-cap the cache size.
+  if (cache.size > 1000) {
+    for (const [key, entry] of cache) {
+      if (now - entry.at >= ttlMs) cache.delete(key);
+    }
+    if (cache.size > 1000) cache.clear();
+  }
   return { available: true, players };
 }

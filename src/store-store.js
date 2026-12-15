@@ -297,7 +297,12 @@ export class LocalHushStoreStore {
       this.state = normalizeLocalState(raw);
     } catch (error) {
       if (error?.code !== 'ENOENT') {
-        this.log.warn?.(`Hush Store local file could not be read (${this.filePath}); starting from the seed catalog.`);
+        // v15.23 review: quarantine the unreadable file instead of
+        // overwriting it with the seed state on the next persist — the
+        // corrupt copy may still be recoverable by hand.
+        const quarantine = `${this.filePath}.corrupt-${Date.now()}`;
+        try { await fs.rename(this.filePath, quarantine); } catch { /* best effort */ }
+        this.log.warn?.(`Hush Store local file could not be read (${this.filePath}); quarantined to ${quarantine}; starting from the seed catalog.`);
       }
       this.state = emptyLocalState();
       await this.#persist();
@@ -352,7 +357,16 @@ export class LocalHushStoreStore {
       balanceAfter: wallet.balance,
       at: Date.now()
     });
-    if (this.state.coinEvents.length > 2000) this.state.coinEvents = this.state.coinEvents.slice(-1000);
+    // v15.23 review: never prune recent money-moving events (purchases /
+    // refunds / badge sales) — refund verification and dispute history
+    // read them back. Only old, non-critical events are dropped.
+    if (this.state.coinEvents.length > 4000) {
+      const cutoff = Date.now() - 90 * 24 * 60 * 60 * 1000;
+      const moneyReasons = new Set(['purchase', 'refund', 'badge-sell']);
+      const events = this.state.coinEvents;
+      this.state.coinEvents = events.filter((event, index) =>
+        index >= events.length - 1000 || (moneyReasons.has(event.reason) && Number(event.at) >= cutoff));
+    }
   }
 
   #grantAchievementSync(deviceId, key) {
@@ -652,11 +666,17 @@ export class LocalHushStoreStore {
 
   #persist() {
     const snapshot = structuredClone(this.state);
-    this.writeQueue = this.writeQueue.then(async () => {
+    const run = async () => {
       const temporaryPath = `${this.filePath}.${process.pid}.tmp`;
       await fs.mkdir(path.dirname(this.filePath), { recursive: true });
       await fs.writeFile(temporaryPath, `${JSON.stringify(snapshot, null, 2)}\n`, 'utf8');
       await fs.rename(temporaryPath, this.filePath);
+    };
+    // v15.23 review: the queue must survive a failed write. Chaining
+    // .then() onto a rejected promise skips every later write forever;
+    // run both ways and log instead of poisoning the queue.
+    this.writeQueue = this.writeQueue.then(run, run).catch((error) => {
+      this.log.warn?.(`Hush Store save failed: ${error?.message || error}`);
     });
     return this.writeQueue;
   }
