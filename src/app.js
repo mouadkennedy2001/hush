@@ -55,6 +55,7 @@ import { createAdminRouter, createMaintenanceGuard } from './admin.js';
 import { AuditLog } from './audit-log.js';
 import { voiceChannelTtlFromEnv, voiceReaperIntervalFromEnv } from './voice-reaper.js';
 import { ownerBadgesFor } from './owner-identity.js';
+import { parseSteamAppIds, fetchSteamPlayerCounts } from './steam.js';
 
 const ROOT = path.resolve(path.dirname(fileURLToPath(import.meta.url)), '..');
 
@@ -856,6 +857,22 @@ export async function createHushServer({
   app.get('/api/version', (req, res) => {
     res.setHeader('Cache-Control', 'no-store');
     res.json({ ok: true, name: 'hush', version: HUSH_VERSION, channel: 'stable', node: process.version });
+  });
+
+  // Live Steam player counts for the "Playing now" chips (v15.20). Needs a
+  // free STEAM_API_KEY on the host; without one it reports available:false
+  // and clients hide the counter (artwork still works, no key required).
+  const steamPlayersLimit = rateLimiter({ windowMs: 60_000, max: 120 });
+  const steamPlayerCache = new Map();
+  app.get('/api/steam/players', steamPlayersLimit, async (req, res) => {
+    res.setHeader('Cache-Control', 'no-store');
+    const appids = parseSteamAppIds(req.query.appid ?? '');
+    if (!appids.length) return res.status(400).json({ ok: false, error: 'invalid-appid' });
+    const { available, players } = await fetchSteamPlayerCounts(appids, {
+      apiKey: process.env.STEAM_API_KEY || '',
+      cache: steamPlayerCache
+    });
+    res.json({ ok: true, available, players });
   });
 
   app.get('/api/health', async (req, res, next) => {

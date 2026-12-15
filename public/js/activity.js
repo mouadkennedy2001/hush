@@ -23,6 +23,7 @@
  */
 
 import { t } from './i18n.js';
+import { cleanSteamAppId, knownSteamAppId, lookupSteamAppId, enhanceActivityElement } from './game-art.js';
 import { inDesktopApp } from './app-prompt.js';
 import { tauriInvoke, waitForInvoke } from './app-update.js';
 
@@ -150,7 +151,10 @@ export function cleanClientActivity(raw) {
   const startedAt = Number.isFinite(Number(raw.startedAt)) && Number(raw.startedAt) > 0
     ? Math.trunc(Number(raw.startedAt))
     : null;
-  return { name, platform, source, startedAt };
+  const appid = cleanSteamAppId(raw.appid);
+  const cleaned = { name, platform, source, startedAt };
+  if (appid) cleaned.appid = appid;
+  return cleaned;
 }
 
 export function activityPlatformLabel(platform) {
@@ -195,6 +199,7 @@ export function createPlayingChip(rawActivity, extraClass = '') {
   if (activity.source === 'manual') bits.push(t('activity.modeManual'));
   chip.title = bits.length ? `${activityTitle(activity)} · ${bits.join(' · ')}` : activityTitle(activity);
   chip.setAttribute('aria-label', chip.title);
+  enhanceActivityElement(chip, activity);
   return chip;
 }
 
@@ -205,6 +210,7 @@ export function createPlayingLine(rawActivity) {
   const line = document.createElement('span');
   line.className = 'activity-line';
   line.append(gamepadIcon(), document.createTextNode(activityTitle(activity)));
+  enhanceActivityElement(line, activity);
   return line;
 }
 
@@ -228,7 +234,7 @@ function effectiveActivity(now = Date.now()) {
     candidate = current.manual ? { ...current.manual, source: 'manual' } : null;
   } else {
     candidate = detectedGame
-      ? { name: detectedGame.name, platform: detectedGame.platform || 'other', source: 'detected' }
+      ? { name: detectedGame.name, platform: detectedGame.platform || 'other', source: 'detected', appid: detectedGame.appid || knownSteamAppId(detectedGame.name) }
       : (current.manual ? { ...current.manual, source: 'manual' } : null);
   }
   const cleaned = cleanClientActivity(candidate);
@@ -417,7 +423,20 @@ function mountSettings(root) {
     const name = isCustom ? customInput.value.trim() : gameSelect.value.split('|')[0];
     const cleaned = cleanClientActivity({ name, platform: platformSelect.value, source: 'manual', startedAt: Date.now() });
     if (!cleaned) return;
+    const knownAppId = knownSteamAppId(cleaned);
+    if (knownAppId) cleaned.appid = knownAppId;
     saveActivityPrefs({ mode: 'manual', manual: { ...cleaned, setAt: Date.now() } });
+    if (!knownAppId) {
+      // One-off store lookup for custom names so artwork/counter can attach.
+      void lookupSteamAppId(cleaned.name).then((appid) => {
+        if (!appid) return;
+        const prefsNow = getActivityPrefs();
+        if (prefsNow.manual?.name === cleaned.name) {
+          saveActivityPrefs({ manual: { ...prefsNow.manual, appid } });
+          publishActivity(true);
+        }
+      }).catch(() => {});
+    }
     // A fresh manual choice restarts the "since" clock.
     firstSeenAt.delete(`${cleaned.name}|${cleaned.platform}|manual`);
     refreshSettingsStatus();

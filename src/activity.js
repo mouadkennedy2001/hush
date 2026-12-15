@@ -10,6 +10,8 @@
 // - platform: 'pc' | 'steam' | 'xbox' | 'playstation' | 'nintendo' | 'other'
 // - source:   'detected' (desktop app auto-detection) | 'manual' (user picked)
 // - startedAt: epoch ms when this activity was first reported
+// - appid:    optional Steam app id (digits only, v15.20) — powers the
+//             game artwork + live player counter on viewer clients
 //
 // Only the desktop app reports activities (it is the only client that can
 // detect running games), but the server accepts the same cleaned shape from
@@ -57,7 +59,14 @@ export function cleanActivity(raw, now = Date.now()) {
     ? Math.trunc(ts)
     : now;
 
-  return { name, platform, source, startedAt };
+  // Optional Steam app id: digits only (1–7), anything else is dropped so
+  // the field can never smuggle a URL or markup into a client <img src>.
+  const appidRaw = String(raw.appid ?? '').trim();
+  const appid = /^\d{1,7}$/.test(appidRaw) ? appidRaw : '';
+
+  const cleaned = { name, platform, source, startedAt };
+  if (appid) cleaned.appid = appid;
+  return cleaned;
 }
 
 /** Public copy of a stored activity (already cleaned or not). */
@@ -68,5 +77,7 @@ export function publicActivity(activity) {
 /** Stable identity key for "did the activity actually change?" checks. */
 export function activityKey(activity) {
   const cleaned = activity ? cleanActivity(activity) : null;
-  return cleaned ? `${cleaned.name}|${cleaned.platform}|${cleaned.source}` : '';
+  if (!cleaned) return '';
+  const base = `${cleaned.name}|${cleaned.platform}|${cleaned.source}`;
+  return cleaned.appid ? `${base}|${cleaned.appid}` : base;
 }

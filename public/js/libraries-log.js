@@ -32,6 +32,7 @@ function libraryLabel(lib) {
   if (lib === 'accounts') return getLanguage() === 'ar' ? 'accounts — الحسابات والمفاتيح' : 'accounts — Accounts & keys';
   if (lib === 'admin') return getLanguage() === 'ar' ? 'admin — لوحة الإدارة' : 'admin — Site admin';
   if (lib === 'e2ee') return getLanguage() === 'ar' ? 'e2ee — التشفير والمفاتيح' : 'e2ee — Encryption & keys';
+  if (lib === 'steam') return getLanguage() === 'ar' ? 'steam — الألعاب واللاعبون' : 'steam — Games & players';
   if (lib === 'mic') return getLanguage() === 'ar' ? 'mic — المايك' : 'mic — Microphone';
   // v15.7 fix: unknown/newer libraries (commands, audit, hush-guard, ...) used
   // to be mislabeled as "mic". Show their own id instead of a wrong name.
@@ -101,7 +102,8 @@ function renderTabs(dialog) {
     { id: 'responsive', label: getLanguage() === 'ar' ? 'التجاوب' : 'Responsive' },
     { id: 'accounts', label: getLanguage() === 'ar' ? 'الحسابات والمفاتيح' : 'Accounts & keys' },
     { id: 'admin', label: getLanguage() === 'ar' ? 'لوحة الإدارة' : 'Site admin' },
-    { id: 'e2ee', label: getLanguage() === 'ar' ? 'التشفير والمفاتيح' : 'Encryption & keys' }
+    { id: 'e2ee', label: getLanguage() === 'ar' ? 'التشفير والمفاتيح' : 'Encryption & keys' },
+    { id: 'steam', label: getLanguage() === 'ar' ? 'الألعاب واللاعبون' : 'Games & players' }
   ];
   for (const f of filters) {
     const tab = el('button', 'emoji-tab', f.label);

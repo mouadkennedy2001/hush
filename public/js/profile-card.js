@@ -12,10 +12,12 @@ import { t } from './i18n.js';
 import { renderProfileAvatar } from './profile-store.js';
 import { appendOwnerBadges } from './owner-badges.js';
 import { cleanClientActivity, activityPlatformLabel, formatDurationMs } from './activity.js';
+import { resolveGameArt, fetchPlayerCount, formatPlayerCount } from './game-art.js';
 
 let openCard = null;
 let openAnchor = null;
 let detachHandlers = null;
+let detachPlayersTimer = null;
 
 function el(tagName, className, text) {
   const node = document.createElement(tagName);
@@ -31,6 +33,10 @@ export function closeProfileCard() {
   if (detachHandlers) {
     detachHandlers();
     detachHandlers = null;
+  }
+  if (detachPlayersTimer) {
+    clearInterval(detachPlayersTimer);
+    detachPlayersTimer = null;
   }
 }
 
@@ -90,7 +96,15 @@ export function openProfileCard(anchor, data = {}) {
 
   const activity = cleanClientActivity(data.activity);
   const block = el('div', 'profile-card-activity');
+  let artImg = null;
+  let playersLine = null;
   if (activity) {
+    // Steam capsule banner (v15.20): inserted once artwork resolves; the
+    // gamepad icon hides itself when the banner loads successfully.
+    artImg = el('img', 'profile-card-art');
+    artImg.alt = '';
+    artImg.hidden = true;
+    const row = el('div', 'profile-card-activity-row');
     const icon = el('span', 'profile-card-activity-icon');
     icon.innerHTML = '<svg class="icon" aria-hidden="true"><use href="#i-gamepad"></use></svg>';
     const textWrap = el('div', 'profile-card-activity-text');
@@ -103,7 +117,13 @@ export function openProfileCard(anchor, data = {}) {
     }
     if (activity.source === 'manual') bits.push(t('activity.modeManual'));
     if (bits.length) textWrap.append(el('span', 'profile-card-activity-sub', bits.join(' · ')));
-    block.append(icon, textWrap);
+    playersLine = el('span', 'profile-card-players');
+    playersLine.hidden = true;
+    textWrap.append(playersLine);
+    row.append(icon, textWrap);
+    block.append(artImg, row);
+    block.dataset.activityName = activity.name;
+    block.dataset.activityAppid = activity.appid || '';
   } else {
     block.append(el('span', 'profile-card-activity-none', t('activity.notPlaying')));
   }
@@ -113,6 +133,36 @@ export function openProfileCard(anchor, data = {}) {
   openCard = card;
   openAnchor = anchor;
   positionCard(card, anchor);
+
+  if (activity && artImg && playersLine) {
+    void (async () => {
+      const art = await resolveGameArt(activity).catch(() => null);
+      if (!art || openCard !== card) return;
+      artImg.src = art.capsuleUrl;
+      artImg.referrerPolicy = 'no-referrer';
+      artImg.decoding = 'async';
+      artImg.addEventListener('load', () => {
+        if (openCard !== card) return;
+        artImg.hidden = false;
+        block.classList.add('has-art');
+        block.querySelector('.profile-card-activity-icon')?.classList.add('is-hidden');
+        positionCard(card, anchor);
+      }, { once: true });
+      artImg.addEventListener('error', () => { artImg.remove(); }, { once: true });
+
+      const refreshPlayers = async () => {
+        const { available, count } = await fetchPlayerCount(art.appid).catch(() => ({ available: false, count: null }));
+        if (openCard !== card || !available || count == null) return;
+        playersLine.textContent = t('activity.playingCount', { count: formatPlayerCount(count) });
+        playersLine.hidden = false;
+        positionCard(card, anchor);
+      };
+      await refreshPlayers();
+      if (openCard === card) {
+        detachPlayersTimer = setInterval(() => { void refreshPlayers(); }, 60_000);
+      }
+    })();
+  }
 
   const onScroll = () => { if (openCard) positionCard(openCard, anchor); };
   document.addEventListener('pointerdown', onDocumentPointerDown, true);

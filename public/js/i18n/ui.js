@@ -351,6 +351,7 @@ export const ui = {
   'activity.title': ['Playing status', 'حالة اللعب'],
   'activity.playing': ['Playing {name}', 'يلعب {name}'],
   'activity.playingOn': ['Playing {name} · {platform}', 'يلعب {name} · {platform}'],
+  'activity.playingCount': ['{count} playing now', '{count} يلعب الآن'],
   'activity.modeAuto': ['Auto', 'تلقائي'],
   'activity.modeManual': ['Manual', 'يدوي'],
   'activity.modeHidden': ['Hidden', 'مخفي'],

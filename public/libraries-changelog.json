@@ -1,7 +1,26 @@
 {
-  "version": "libraries-3.19.0",
+  "version": "libraries-3.20.0",
   "updated": "2026-12-15",
   "entries": [
+    {
+      "date": "2026-12-15",
+      "ts": 1798162000000,
+      "library": "steam",
+      "version": "1.0.0",
+      "kind": "feature",
+      "titleEn": "steam 1.0.0 — game artwork + live player counts for Playing-now presence: known-title appid table plus free store-search lookup (cached in localStorage) feeding Steam CDN capsule/header images with icon fallback; new same-origin /api/steam/players proxy for GetNumberOfCurrentPlayers (optional free STEAM_API_KEY, 60s cache) behind compact live counters in chips, lines and the profile card",
+      "titleAr": "steam 1.0.0 — صور الألعاب وعدّادات اللاعبين المباشرة لحالة «يلعب الآن»: جدول appid للألعاب المعروفة إضافة إلى بحث متجر مجاني (مخزّن في localStorage) يغذّي صور الكبسولة/الترويسة من شبكة Steam CDN مع رجوع للأيقونة؛ ووكيل جديد على نفس الأصل /api/steam/players لواجهة GetNumberOfCurrentPlayers (بمفتاح STEAM_API_KEY مجاني اختياري، وتخزين 60 ثانية) يقف خلف عدّادات مباشرة مدمجة في الشرائح والأسطر وبطاقة الملف الشخصي",
+      "pointsEn": [
+        "Artwork needs no key and no server: known Steam titles (Counter-Strike 2, Elden Ring, Baldur's Gate 3, Helldivers 2, …) resolve from the in-repo appid table in public/js/game-art.js; any other detected/manual name is matched once against Steam's public storesearch API and cached under hush:gameArt. Images come straight from cdn.fastly.steamstatic.com (header.jpg for chips/lines, capsule_616x353.jpg for the profile banner) with error fallback to the previous gamepad icon.",
+        "Player counts are server-proxied so the key never reaches browsers: GET /api/steam/players?appid=730,570 (src/steam.js) validates appids (digits, dedupe, max 10), fans out to ISteamUserStats/GetNumberOfCurrentPlayers with a 5s timeout and 60s in-memory cache, and answers available:false when STEAM_API_KEY is unset. Client cache: 60s for counts, 5min for unavailable; compact formatting (15.4K, 1.3M) shared by chips, lines and the profile card (60s refresh while open).",
+        "No dependency changes: nothing in package.json moved this release; the integration is plain fetch + <img> against Steam's public endpoints and the new first-party proxy route."
+      ],
+      "pointsAr": [
+        "الصور لا تحتاج مفتاحًا ولا خادمًا: ألعاب Steam المعروفة (Counter-Strike 2 وElden Ring وBaldur's Gate 3 وHelldivers 2…) تُحل من جدول appid الداخلي في public/js/game-art.js؛ وأي اسم مكتشف/يدوي آخر يُطابَق مرة واحدة مع واجهة storesearch العامة في Steam ويُخزّن تحت hush:gameArt. والصور تأتي مباشرة من cdn.fastly.steamstatic.com (‏header.jpg للشرائح والأسطر، وcapsule_616x353.jpg لبنر الملف الشخصي) مع رجوع عند الخطأ لأيقونة عصا التحكم السابقة.",
+        "عدّادات اللاعبين تمر عبر الخادم فلا يصل المفتاح للمتصفحات أبدًا: ‏GET /api/steam/players?appid=730,570 (في src/steam.js) يتحقق من المعرفات (أرقام، بلا تكرار، بحد أقصى 10)، ويوزّع الطلبات على ISteamUserStats/GetNumberOfCurrentPlayers بمهلة 5 ثوانٍ وتخزين داخلي 60 ثانية، ويرد available:false عند غياب STEAM_API_KEY. وتخزين العميل: 60 ثانية للأعداد و5 دقائق لعدم التوفر؛ وتنسيق مدمج (15.4K و1.3M) مشترك بين الشرائح والأسطر وبطاقة الملف الشخصي (تحديث كل 60 ثانية أثناء الفتح).",
+        "لا تغييرات في التبعيات: لم يتحرك شيء في package.json بهذا الإصدار؛ والتكامل كله fetch و<img> عادي ضد نقاط Steam العامة والمسار الوكيل الجديد من الطرف الأول."
+      ]
+    },
     {
       "date": "2026-12-15",
       "ts": 1798150000000,

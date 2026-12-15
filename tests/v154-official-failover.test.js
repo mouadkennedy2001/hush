@@ -31,16 +31,16 @@ test('v15.4 desktop start page fails over Render -> Vercel -> localhost via HTTP
   assert.match(main, /desktop=1/, 'marks in-app URLs so the web banner stays hidden');
 });
 
-test('v15.4 Rust shell exposes probe_http and ships ureq + version 15.19.0', async () => {
+test('v15.4 Rust shell exposes probe_http and ships ureq + version 15.20.0', async () => {
   const lib = await read('desktop/src-tauri/src/lib.rs');
   assert.match(lib, /fn probe_http\(url: String\) -> bool/);
   assert.match(lib, /probe_http/);
   assert.match(lib, /api\/health/);
   const cargo = await read('desktop/src-tauri/Cargo.toml');
   assert.match(cargo, /ureq = \{ version = "2", features = \["tls"\] \}/);
-  assert.match(cargo, /version = "15\.19\.0"/);
+  assert.match(cargo, /version = "15\.20\.0"/);
   const conf = JSON.parse(await read('desktop/src-tauri/tauri.conf.json'));
-  assert.equal(conf.version, '15.19.0');
+  assert.equal(conf.version, '15.20.0');
 });
 
 /* ---------------- Web failover + app prompt ---------------- */

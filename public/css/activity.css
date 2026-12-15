@@ -34,6 +34,35 @@
   padding: 0 6px;
 }
 
+/* Steam artwork thumbnail + live player counter (v15.20) */
+.activity-chip-icon.is-hidden,
+.profile-card-activity-icon.is-hidden {
+  display: none !important;
+}
+.activity-art-thumb {
+  width: 20px;
+  height: 20px;
+  border-radius: 5px;
+  object-fit: cover;
+  flex: none;
+  background: var(--wash-sky);
+}
+.activity-line .activity-art-thumb {
+  width: 18px;
+  height: 18px;
+}
+.activity-players {
+  font-variant-numeric: tabular-nums;
+  opacity: 0.85;
+  flex: none;
+}
+.activity-players::before {
+  content: '● ';
+  color: #3fbf5a;
+  font-size: 0.72em;
+  vertical-align: 1px;
+}
+
 /* Second line under a person's name (member list / people list). */
 .activity-line {
   display: flex;
@@ -225,4 +254,34 @@
   text-align: center;
   color: var(--color-text-2);
   font-size: 0.9em;
+}
+.profile-card-activity.has-art {
+  flex-direction: column;
+  align-items: stretch;
+}
+.profile-card-activity-row {
+  display: flex;
+  align-items: center;
+  gap: 10px;
+}
+.profile-card-art {
+  display: block;
+  width: 100%;
+  aspect-ratio: 616 / 353;
+  object-fit: cover;
+  border-radius: 10px;
+  background: var(--wash-sky);
+}
+.profile-card-players {
+  display: block;
+  font-size: 0.82em;
+  font-weight: 600;
+  color: var(--color-accent-2);
+  font-variant-numeric: tabular-nums;
+}
+.profile-card-players::before {
+  content: '● ';
+  color: #3fbf5a;
+  font-size: 0.8em;
+  vertical-align: 1px;
 }
