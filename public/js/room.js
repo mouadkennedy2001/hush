@@ -58,6 +58,7 @@ import { initServerFailover } from './server-failover.js';
 import { initAppPrompt } from './app-prompt.js';
 import { initDesktopDownload } from './desktop-download.js';
 import { initAppUpdate } from './app-update.js';
+import { showSkeletonMessages, showSkeletonRows, clearSkeleton } from './skeleton.js';
 import { initActivity, getOutgoingActivity, createPlayingChip, createPlayingLine, cleanClientActivity, activityVisibleIn } from './activity.js';
 import { openProfileCard } from './profile-card.js';
 import { initAccounts } from './accounts.js';
@@ -1053,6 +1054,9 @@ async function joinRoom(event) {
       ? getStoredRoomPassword()
       : normalizeRoomPassword(els.joinPassword.value);
     const roomKey = await prepareRoomKey();
+    // v15.18: skeleton placeholders while history + presence load.
+    showSkeletonMessages(els.messages, 5);
+    showSkeletonRows(els.peopleList, 4);
     const response = await emitAck('room:join', {
       code: state.code,
       name,
@@ -1064,6 +1068,8 @@ async function joinRoom(event) {
       ...(password ? { password } : {})
     });
     if (!response?.ok) {
+      clearSkeleton(els.messages);
+      clearSkeleton(els.peopleList);
       handleJoinPasswordError(response?.error);
       showJoinError(joinErrorKey(response?.error));
       setStatus('offline', 'status.notConnected');
@@ -2099,6 +2105,7 @@ function syncTileMedia() {
 
 function renderPeople() {
   if (!els.peopleList) return;
+  clearSkeleton(els.peopleList);
   const list = sortedParticipants();
   const fragment = document.createDocumentFragment();
 
@@ -2488,6 +2495,7 @@ function focusSearch() {
 
 function renderMessages() {
   if (!els.messages) return;
+  clearSkeleton(els.messages);
   state.lastDay = null;
   els.messages.replaceChildren();
   const list = filteredMessages();
@@ -4888,6 +4896,33 @@ function handleShortcut(event) {
   }
 
   if (els.shortcutsDialog?.open || els.micDialog?.open || els.roomSettingsDialog?.open) return;
+
+  // v15.18 modifier shortcuts — these work even while typing in the
+  // composer, unlike the single-letter keys below.
+  const modifier = event.ctrlKey || event.metaKey;
+  if (modifier && !event.altKey) {
+    const key = event.key.toLowerCase();
+    if (key === 'k') {
+      event.preventDefault();
+      focusSearch();
+      return;
+    }
+    if (key === '/') {
+      event.preventDefault();
+      openShortcuts();
+      return;
+    }
+    if (event.shiftKey && state.online) {
+      if (key === 'm') { event.preventDefault(); toggleMic(); return; }
+      if (key === 'v') { event.preventDefault(); toggleCamera(); return; }
+      if (key === 's') { event.preventDefault(); toggleScreen(); return; }
+    }
+    return; // other Ctrl/Cmd combos stay with the browser/OS
+  }
+  if (event.altKey && !modifier) {
+    if (event.key === '1') { event.preventDefault(); switchTab('chat'); return; }
+    if (event.key === '2') { event.preventDefault(); switchTab('people'); return; }
+  }
 
   const target = event.target;
   const inField =

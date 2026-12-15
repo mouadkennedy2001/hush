@@ -1,0 +1,85 @@
+/* Skeleton loading states (v15.18) — placeholder shapes shown while chat
+   history, people/member lists, or the store catalog are loading.
+   Built from the shared design tokens so light/dark themes match the real
+   content, and the shimmer stops under prefers-reduced-motion. */
+
+.skel-wrap {
+  display: flex;
+  flex-direction: column;
+  gap: 14px;
+  padding: 10px 2px;
+  width: 100%;
+}
+
+.skel-row {
+  display: flex;
+  align-items: flex-start;
+  gap: 10px;
+}
+
+.skel-avatar {
+  width: 40px;
+  height: 40px;
+  flex: none;
+  border-radius: 50%;
+}
+
+.skel-lines {
+  display: flex;
+  flex-direction: column;
+  gap: 8px;
+  flex: 1;
+  min-width: 0;
+  padding-top: 4px;
+}
+
+.skel-bar {
+  display: block;
+  height: 12px;
+  border-radius: 999px;
+}
+
+.skel-bar-name {
+  width: 34%;
+  max-width: 170px;
+  height: 13px;
+}
+
+.skel-shimmer {
+  background: linear-gradient(
+    100deg,
+    var(--color-fog) 40%,
+    color-mix(in srgb, var(--color-fog) 45%, var(--color-white)) 50%,
+    var(--color-fog) 60%
+  );
+  background-size: 220% 100%;
+  animation: skel-shimmer 1.5s ease-in-out infinite;
+}
+
+@keyframes skel-shimmer {
+  0% { background-position: 180% 0; }
+  100% { background-position: -80% 0; }
+}
+
+@media (prefers-reduced-motion: reduce) {
+  .skel-shimmer { animation: none; }
+}
+
+/* Store catalog cards */
+.skel-card {
+  display: flex;
+  flex-direction: column;
+  gap: 10px;
+  padding: 16px;
+  border: 1px solid var(--color-border);
+  border-radius: 16px;
+}
+
+.skel-thumb {
+  height: 96px;
+  border-radius: 12px;
+}
+
+.skel-card .skel-bar-name { width: 55%; max-width: none; }
+.skel-card .skel-bar { width: 100%; }
+.skel-card .skel-bar-short { width: 62%; }

@@ -29,6 +29,7 @@ import { initFeedback } from './feedback.js';
 import { initViewportVars, supportsPictureInPicture, togglePictureInPicture } from './mobile.js';
 import { loadProfile, saveProfile, uploadProfilePicture, renderProfileAvatar } from './profile-store.js';
 import { appendOwnerBadges } from './owner-badges.js';
+import { showSkeletonMessages, showSkeletonRows, clearSkeleton } from './skeleton.js';
 import {
   UPLOAD_EXTENSIONS,
   shouldCompressImage,
@@ -633,6 +634,14 @@ function bindEvents() {
       closeImageLightbox(); closeEmojiMenu(); closeGifMenu(); closeStickerMenu(); toggleSoundboard(false);
       closeReactionPopover();
       if (wasOpen && state.reactionPopoverAnchor) { try { state.reactionPopoverAnchor.focus({ preventScroll: true }); } catch { /* ignore */ } }
+      return;
+    }
+    // v15.18: Ctrl/Cmd+Shift+M/V/S media toggles — work even while typing.
+    if ((e.ctrlKey || e.metaKey) && e.shiftKey && !e.altKey) {
+      const key = e.key.toLowerCase();
+      if (key === 'm') { e.preventDefault(); toggleMic(); }
+      else if (key === 'v') { e.preventDefault(); toggleCamera(); }
+      else if (key === 's') { e.preventDefault(); toggleScreen(); }
     }
   });
   window.addEventListener('pagehide', () => {
@@ -661,6 +670,9 @@ async function join(event) {
   try {
     ensureSocket();
     await waitForConnection(state.socket);
+    // v15.18: skeleton placeholders while history + members load.
+    showSkeletonMessages(els.messages, 5);
+    showSkeletonRows(els.membersList, 4);
     const response = await emitAck('server:join', {
       serverId: state.serverId, name, deviceId: state.deviceId,
       inviteCode: state.inviteCode, pictureUrl: state.profilePictureUrl,
@@ -1905,6 +1917,7 @@ function removeEmptyChatState() {
 }
 
 function renderMessages() {
+  clearSkeleton(els.messages);
   els.messages.replaceChildren();
   if (!state.messages.length) {
     const empty = el('div', 'chat-empty');
@@ -3274,6 +3287,7 @@ function renderTiles() {
 
 function renderMembers() {
   if (!els.membersList) return;
+  clearSkeleton(els.membersList);
   const activeId = document.activeElement?.closest?.('[data-member-key]')?.getAttribute('data-member-key') || '';
   els.membersList.replaceChildren();
   const onlineDeviceIds = new Set([...state.online.values()].map((p) => p.deviceId).filter(Boolean));

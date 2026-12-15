@@ -39,6 +39,9 @@ Zerouki Ahmed Mouad (زروقي احمد معاذ)
 - **Voice transport (SFU)** — an integrated mediasoup SFU carries voice/video/screen (one Router per scope, each track produced once) so groups of 6–7+ stay smooth; the WebRTC mesh remains an automatic fallback. Configure with `HUSH_SFU=off`, `HUSH_SFU_WORKERS`, and `HUSH_SFU_ANNOUNCED_IP`; regenerate the browser client bundle with `npm run build:sfu-client`.
 - **Voice channel lifecycle** — temporary voice rooms are deleted as soon as the last member leaves; empty permanent voice channels are removed after 50 hours of inactivity (configurable) so servers do not accumulate dead channels.
 - **Audit log** — joins, kicks, bans, channel/server deletions, upload disclosures, temporary rooms, and Hush Guard actions are kept in a bounded memory ring and appended to `<DATA_DIR>/audit.log`; owners can read `GET /api/servers/:id/audit`.
+- **Skeleton loading (v15.18)** — token-based shimmer placeholders (`public/css/skeleton.css` + `public/js/skeleton.js`, reduced-motion aware) for room/server chat history, people/member lists, and the store catalog while data loads.
+- **Web auto-update check (v15.18)** — the public `GET /api/version` probe reports the running release; the web client (`public/js/web-update.js`) compares it with the latest GitHub release and offers the release page when upstream is newer, and offers a one-click reload when a new service worker takes over. The desktop app keeps its native installer update flow (see [Desktop app](#desktop-app)).
+- **Libraries kept current** — dependencies are rolled to their latest compatible releases every version (including the mediasoup SFU client, rebuilt into `public/js/vendor/mediasoup-client.js`); the in-app Libraries log documents each update, and `npm audit` is expected to stay at zero findings.
 
 ## Quick start
 
@@ -286,7 +289,13 @@ lost, encrypted history cannot be recovered.
 | Key | Action |
 | --- | --- |
 | `/` | Jump to chat search (inside an empty composer: open the command menu) |
+| `Ctrl+K` / `Cmd+K` | Jump to chat search — works even while typing |
 | `?` | Open the shortcuts dialog |
+| `Ctrl+/` / `Cmd+/` | Open the shortcuts dialog — works even while typing |
+| `Ctrl+Shift+M` / `Cmd+Shift+M` | Mute / unmute microphone — works even while typing (rooms and servers) |
+| `Ctrl+Shift+V` / `Cmd+Shift+V` | Camera on / off — works even while typing (rooms and servers) |
+| `Ctrl+Shift+S` / `Cmd+Shift+S` | Start / stop screen sharing — works even while typing (rooms and servers) |
+| `Alt+1` / `Alt+2` | Switch to the Chat / People tab |
 | `M` | Mute / unmute microphone |
 | `V` | Camera on / off |
 | `S` | Start / stop screen sharing |
@@ -299,7 +308,7 @@ lost, encrypted history cannot be recovered.
 | `D` | Deafen (mute all speakers for you) |
 | `Esc` | Close menus, dialogs, and reaction popovers |
 
-Shortcuts are ignored while you are typing in a field.
+Single-letter shortcuts are ignored while you are typing in a field; the `Ctrl`/`Cmd` combinations above still work while typing.
 
 ## Tests
 

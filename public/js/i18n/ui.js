@@ -590,6 +590,10 @@ export const ui = {
   'shortcuts.theme': ['Toggle dark / light theme', 'تبديل السمة الداكنة / الفاتحة'],
   'shortcuts.focus': ['Toggle focus mode', 'تبديل وضع التركيز'],
   'shortcuts.ping': ['Refresh ping', 'تحديث الاستجابة'],
+  'shortcuts.searchAnywhere': ['Focus chat search (even while typing)', 'الانتقال إلى البحث في الدردشة (حتى أثناء الكتابة)'],
+  'shortcuts.mediaAnywhere': ['Mic, camera, or screen (even while typing)', 'الميكروفون أو الكاميرا أو الشاشة (حتى أثناء الكتابة)'],
+  'shortcuts.altTabs': ['Switch chat and people', 'التبديل بين الدردشة والأشخاص'],
+  'shortcuts.dialogAnywhere': ['Open this dialog (even while typing)', 'فتح هذه النافذة (حتى أثناء الكتابة)'],
 
   'landing.openRoom': ['Open a room', 'افتح غرفة'],
   'landing.opening': ['Opening…', 'جارٍ الفتح…'],

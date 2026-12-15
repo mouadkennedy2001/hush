@@ -1,6 +1,25 @@
 {
-  "version": "15.17.0",
+  "version": "15.18.0",
   "entries": [
+    {
+      "date": "2026-12-15",
+      "ts": 1798142800000,
+      "kind": "feature",
+      "kindEn": "Feature",
+      "kindAr": "ميزة",
+      "titleEn": "v15.18.0: polish pass — skeleton loading placeholders for chat history, people/member lists and the store catalog while data loads; expanded keyboard shortcuts (Ctrl+K focuses chat search and Ctrl+/ opens the shortcuts dialog even while typing, Ctrl+Shift+M/V/S toggles mic/camera/screen in rooms and servers, Alt+1/Alt+2 switch room tabs); web auto-update awareness via the new public /api/version probe compared against the latest GitHub release plus a one-click service-worker reload prompt (the desktop app keeps its native installer update flow); mediasoup-client updated 3.27.0 to 3.27.1 with the SFU browser bundle rebuilt and verified; service-worker shell bumped to hush-shell-v21",
+      "titleAr": "v15.18.0: جرعة تحسينات — هياكل تحميل (skeleton) لرسائل الشات وقوائم الأعضاء وكتالوج المتجر أثناء التحميل؛ واختصارات لوحة مفاتيح موسّعة (Ctrl+K للبحث في الشات وCtrl+/ لفتح نافذة الاختصارات حتى أثناء الكتابة، وCtrl+Shift+M/V/S لتبديل الميكروفون/الكاميرا/الشاشة في الغرف والسيرفرات، وAlt+1/Alt+2 للتبديل بين تبويبات الغرفة)؛ ووعي بالتحديث التلقائي على الويب عبر مسبار ‎/api/version العام الجديد مقارنًا بأحدث إصدار على GitHub مع مطالبة لإعادة تحميل الصفحة عند تحديث الـService Worker (وتطبيق الديسكتوب يبقى على تدفق المثبّت الأصلي)؛ وتحديث mediasoup-client من 3.27.0 إلى 3.27.1 مع إعادة بناء حزمة الـSFU والتحقق منها؛ ورفع غلاف الـService Worker إلى hush-shell-v21",
+      "pointsEn": [
+        "SKELETON LOADING (public/css/skeleton.css + public/js/skeleton.js): token-based shimmer placeholders (message rows, people/member rows, store catalog cards) with prefers-reduced-motion support; shown while room/server history and presence load and while the store catalog fetches, then cleared by the real renders. Built with createElement only — no markup injection surface.",
+        "SHORTCUTS (public/js/room.js, public/js/server.js, room.html): modifier shortcuts that work even while typing in the composer — Ctrl/Cmd+K focuses chat search, Ctrl+/ opens the shortcuts dialog, Ctrl+Shift+M/V/S toggles mic/camera/screen in both rooms and servers, and Alt+1/Alt+2 switch chat/people tabs. The room shortcuts dialog lists the new keys bilingually.",
+        "WEB AUTO-UPDATE (src/app.js GET /api/version, public/js/web-update.js on index/room/server pages): the client reads its own host version, compares it with the latest GitHub release (cached 6h per session, dismissed per version), and offers the release page when upstream is newer; a mid-session service-worker takeover offers a one-click reload. Silent when offline or when already current; skipped inside the desktop app, which keeps its existing native update flow. mediasoup-client 3.27.0 → 3.27.1, SFU bundle rebuilt, npm audit still reports 0 vulnerabilities."
+      ],
+      "pointsAr": [
+        "هياكل التحميل (‏public/css/skeleton.css + ‏public/js/skeleton.js): عناصر نائبة وميضية مبنية على رموز التصميم (صفوف رسائل، صفوف أعضاء، بطاقات متجر) مع احترام ‏prefers-reduced-motion؛ تظهر أثناء تحميل تاريخ ورسائل الغرف والسيرفرات وكتالوج المتجر ثم تختفي عند وصول البيانات الحقيقية. مبنية بـcreateElement فقط — بلا أي سطح لحقن الوسوم.",
+        "اختصارات (‏public/js/room.js وpublic/js/server.js وroom.html): اختصارات معدِّلة تعمل حتى أثناء الكتابة في صندوق الرسالة — ‏Ctrl/Cmd+K يركّز بحث الشات، و‏Ctrl+/ يفتح نافذة الاختصارات، و‏Ctrl+Shift+M/V/S يبدّل الميكروفون/الكاميرا/الشاشة في الغرف والسيرفرات معًا، و‏Alt+1/Alt+2 يبدّلان بين تبويبي الشات والأشخاص. ونافذة اختصارات الغرفة تدرج المفاتيح الجديدة بلغتين.",
+        "التحديث التلقائي للويب (نقطة ‎GET /api/version في ‏src/app.js وملف ‏public/js/web-update.js في صفحات الرئيسية والغرفة والسيرفر): يقرأ العميل نسخة مضيفه ويقارنها بأحدث إصدار على GitHub (بذاكرة مؤقتة 6 ساعات لكل جلسة وإهمال لكل نسخة)، ويعرض صفحة الإصدار عند توفر أحدث؛ واستلام الـService Worker للتحكم أثناء الجلسة يعرض إعادة تحميل بضغطة واحدة. صامت عند غياب الاتصال أو عند التحديث الحالي؛ ويُتخطى داخل تطبيق الديسكتوب الذي يبقى على تدفق تحديثه الأصلي. وتحديث mediasoup-client من 3.27.0 إلى 3.27.1 مع إعادة بناء حزمة الـSFU، وفحص npm audit ما زال صفر ثغرات."
+      ]
+    },
     {
       "date": "2026-12-15",
       "ts": 1798056400000,

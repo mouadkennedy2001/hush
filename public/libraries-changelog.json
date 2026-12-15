@@ -1,7 +1,26 @@
 {
-  "version": "libraries-3.17.0",
+  "version": "libraries-3.18.0",
   "updated": "2026-12-15",
   "entries": [
+    {
+      "date": "2026-12-15",
+      "ts": 1798142800000,
+      "library": "deps",
+      "version": "2026.12.1",
+      "kind": "update",
+      "titleEn": "deps 2026.12.1 — mediasoup-client 3.27.0 to 3.27.1 (SFU browser bundle rebuilt and verified), npm audit clean at 0 vulnerabilities; mic (mic_ev2 2.0.1) and PING OP (1.6.0) re-verified on their current in-repo releases with full tests green",
+      "titleAr": "deps 2026.12.1 — تحديث mediasoup-client من 3.27.0 إلى 3.27.1 (أُعيد بناء حزمة SFU للمتصفح وتُحقق منها)، وفحص npm audit نظيف بصفر ثغرات؛ وإعادة التحقق من مكتبة المايك (mic_ev2 2.0.1) ومكتبة PING OP (النسخة 1.6.0) على إصداراتهما الحالية داخل المستودع مع نجاح كل الاختبارات",
+      "pointsEn": [
+        "mediasoup-client 3.27.0 to 3.27.1 (devDependency, build-time only): the committed SFU browser bundle public/js/vendor/mediasoup-client.js was rebuilt with npm run build:sfu-client and the SFU test coverage passes on the new bundle.",
+        "No other root or desktop dependency had a newer compatible release (npm outdated reports none left; @tauri-apps/cli stays on ^2.13.1). npm audit: 0 vulnerabilities before and after the update.",
+        "In-repo libraries verified in place: mic_ev2 (MIC_DSP_VERSION 2.0.1, STFT worklet chain) and PING OP 1.6.0 keep their current releases — their suites pass unchanged, so no risky audio-core edits were bundled into this polish release."
+      ],
+      "pointsAr": [
+        "تحديث mediasoup-client من 3.27.0 إلى 3.27.1 (تبعية تطوير تُستخدم وقت البناء فقط): أُعيد بناء حزمة متصفح الـSFU المودعة ‎public/js/vendor/mediasoup-client.js بأمر ‎npm run build:sfu-client، وتغطية اختبارات الـSFU ناجحة على الحزمة الجديدة.",
+        "لا أي تبعية جذرية أو ديسكتوب أخرى لها إصدار متوافق أحدث (أمر ‎npm outdated لا يبلّغ عن شيء متبقٍّ؛ و‎@tauri-apps/cli يبقى على ‏^2.13.1). وفحص ‎npm audit: صفر ثغرات قبل التحديث وبعده.",
+        "المكتبات الداخلية موثّقة في مكانها: ‏mic_ev2 (‏MIC_DSP_VERSION 2.0.1، سلسلة STFT داخل الـworklet) ومكتبة PING OP (النسخة 1.6.0) تحتفظان بإصداراتهما الحالية — حزمتا اختباراتهما ناجحتان دون تغيير، فلم تُدمج تعديلات خطرة على نواة الصوت في جرعة التحسين هذه."
+      ]
+    },
     {
       "date": "2026-12-14",
       "ts": 1797970000000,

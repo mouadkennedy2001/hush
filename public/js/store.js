@@ -4,6 +4,7 @@ import { getDeviceId } from './servers.js';
 import { emojiUrl } from './emoji.js';
 import { renderProfileAvatar } from './profile-store.js';
 import { applyStoreCosmetics } from './store-applied.js';
+import { showSkeletonCards, clearSkeleton } from './skeleton.js';
 
 initI18n();
 initTheme();
@@ -438,6 +439,7 @@ els.historyReload?.addEventListener('click', loadHistory);
 
 function renderGrid() {
   if (!els.grid) return;
+  clearSkeleton(els.grid);
   els.grid.replaceChildren();
   const owned = new Set(Array.isArray(profile?.ownedItemIds) ? profile.ownedItemIds : []);
   const equipped = profile?.equipped && typeof profile.equipped === 'object' ? profile.equipped : {};
@@ -598,6 +600,8 @@ function afterProfileUpdate() {
 }
 
 async function loadStore() {
+  // v15.18: skeleton cards while the catalog + wallet load.
+  showSkeletonCards(els.grid, 6);
   setStatus(t('store.loading'));
   try {
     const deviceId = getDeviceId();
@@ -615,6 +619,7 @@ async function loadStore() {
     setStatus('');
   } catch {
     if (els.grid) {
+      clearSkeleton(els.grid);
       els.grid.replaceChildren();
       const message = document.createElement('p');
       message.textContent = t('store.loadFailed');

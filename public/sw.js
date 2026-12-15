@@ -2,7 +2,7 @@
    Strategy: network-first for everything same-origin, cached copy as the
    fallback when the network is gone. API, uploads and Socket.IO traffic
    is never cached. Bump CACHE_VERSION when the shell changes. */
-const CACHE_VERSION = 'hush-shell-v20';
+const CACHE_VERSION = 'hush-shell-v21';
 const SHELL = [
   '/',
   '/index.html',
@@ -13,6 +13,7 @@ const SHELL = [
   '/css/server.css',
   '/css/feedback.css',
   '/css/mobile.css',
+  '/css/skeleton.css',
   '/js/pwa.js',
   '/assets/favicon.svg',
   '/assets/icon-192.png',

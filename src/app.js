@@ -851,6 +851,13 @@ export async function createHushServer({
     res.json({ ok: true, version: HUSH_VERSION, metrics: metrics.snapshot(), roomKeys: roomKeys.stats(), turn: describeTurn() });
   });
 
+  // Running-version probe (v15.18): the web client compares this against
+  // the latest GitHub release to offer an update. Public and cheap.
+  app.get('/api/version', (req, res) => {
+    res.setHeader('Cache-Control', 'no-store');
+    res.json({ ok: true, name: 'hush', version: HUSH_VERSION, channel: 'stable', node: process.version });
+  });
+
   app.get('/api/health', async (req, res, next) => {
     try {
       res.json({
