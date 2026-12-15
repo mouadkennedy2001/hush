@@ -284,6 +284,21 @@ function showBanner(deepLink) {
 }
 
 /**
+ * Remove app-acquisition surfaces when the page is already running
+ * inside the desktop app (v15.28): download/install/open-app controls
+ * are pointless there. Browser visits keep every surface, and the
+ * in-app updater (app-update.js) is deliberately untouched.
+ */
+export function hideAppAcquisitionSurfaces(root = document) {
+  if (!root || typeof root.querySelectorAll !== 'function') return false;
+  if (!inDesktopApp()) return false;
+  root.querySelectorAll(
+    '[data-hide-in-app], [data-bar-action="download"], [data-pwa-install], [data-desktop-download], [data-app-download]'
+  ).forEach((node) => node.remove());
+  return true;
+}
+
+/**
  * Entry point for room and server pages. `deepLink` is the hush:// URL
  * for the current conversation (built from the address bar by callers).
  */

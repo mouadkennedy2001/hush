@@ -1828,6 +1828,21 @@ export async function createHushServer({
     });
   });
 
+  // Live-room upload membership (v15.28): HTTP room uploads must prove
+  // they belong to someone currently in the room (participant id or the
+  // device id whose hash realtime stored at join). Dormant rooms with
+  // nobody live keep the legacy path during the rollout; once a room is
+  // occupied, outsiders who merely know the code get 403 not-in-room.
+  const roomUploadIdentity = (req, body = {}) => ({
+    participantId: String(req.query?.participantId || req.query?.addedById || body?.participantId || body?.addedById || ''),
+    deviceId: String(req.query?.deviceId || body?.deviceId || '')
+  });
+  const roomUploadIdentitySupplied = (identity) => Boolean(identity.participantId || identity.deviceId);
+  const roomUploadAllowed = (code, identity) => {
+    if (!rooms.hasLiveParticipants(code)) return true;
+    return rooms.hasLiveParticipant(code, identity);
+  };
+
   const uploadLimit = rateLimiter({ windowMs: 60_000, max: 30 });
   const upload = multer({
     storage: multer.diskStorage({
@@ -1876,10 +1891,20 @@ export async function createHushServer({
       return res.status(404).json({ error: 'room-not-found' });
     }
     req.roomCode = code;
+    const queryIdentity = roomUploadIdentity(req);
+    if (rooms.hasLiveParticipants(code) && roomUploadIdentitySupplied(queryIdentity)
+      && !roomUploadAllowed(code, queryIdentity)) {
+      req.resume();
+      return res.status(403).json({ error: 'not-in-room' });
+    }
 
     upload.single('file')(req, res, async (error) => {
       if (error) return next(error);
       if (!req.file) return res.status(400).json({ error: 'missing-file' });
+      if (!roomUploadAllowed(code, roomUploadIdentity(req, req.body || {}))) {
+        try { await fs.unlink(req.file.path); } catch { /* ignore */ }
+        return res.status(403).json({ error: 'not-in-room' });
+      }
       let verifiedMime;
       try {
         verifiedMime = await verifiedUploadMime(req.file, UPLOAD_EXTENSIONS, UPLOAD_MIME_TYPES);
@@ -1957,6 +1982,12 @@ export async function createHushServer({
     if (!isValidCode(code)) { req.resume(); return res.status(400).json({ error: 'invalid-code' }); }
     if (!(await rooms.codeExists(code))) { req.resume(); return res.status(404).json({ error: 'room-not-found' }); }
     req.roomCode = code;
+    const queryIdentity = roomUploadIdentity(req);
+    if (rooms.hasLiveParticipants(code) && roomUploadIdentitySupplied(queryIdentity)
+      && !roomUploadAllowed(code, queryIdentity)) {
+      req.resume();
+      return res.status(403).json({ error: 'not-in-room' });
+    }
     boardUploadRoom(req, res, async (error) => {
       if (error) return next(error);
       req.file = req.files?.file?.[0] || null;
@@ -1969,6 +2000,11 @@ export async function createHushServer({
       if (!req.file) {
         try { if (imageFile) await fs.unlink(imageFile.path); } catch {}
         return res.status(400).json({ error: 'missing-file' });
+      }
+      if (!roomUploadAllowed(code, roomUploadIdentity(req, req.body || {}))) {
+        try { await fs.unlink(req.file.path); } catch {}
+        try { if (imageFile) await fs.unlink(imageFile.path); } catch {}
+        return res.status(403).json({ error: 'not-in-room' });
       }
       let audioMime;
       let imageMime = null;

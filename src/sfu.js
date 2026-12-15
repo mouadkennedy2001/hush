@@ -27,6 +27,10 @@ import * as mediasoup from 'mediasoup';
 
 export const SFU_SLOTS = Object.freeze(['audio', 'camera', 'screen', 'playAudio', 'play']);
 export const SFU_MAX_PEERS_PER_ROOM = 50;
+// One peer legitimately publishes at most one track per slot+kind (mic,
+// camera, screen video/audio, playback) — 8 leaves headroom for screen
+// audio+video and playback swaps while stopping producer spam.
+export const SFU_MAX_PRODUCERS_PER_PEER = 8;
 
 const ROUTER_CODECS = [
   {
@@ -121,6 +125,7 @@ export class SfuManager {
    * @param {string} [options.announcedIp]
    * @param {function} [options.onProducerClosed] (scopeId, peerId, producerId) => void
    * @param {function} [options.onProducerCreated] (scopeId, peerId, producer) => void
+   * @param {number} [options.maxProducersPerPeer]
    */
   constructor({
     log = console,
@@ -128,7 +133,8 @@ export class SfuManager {
     numWorkers = sfuWorkerCountFromEnv(),
     announcedIp = sfuAnnouncedIpFromEnv(),
     onProducerClosed = null,
-    onProducerCreated = null
+    onProducerCreated = null,
+    maxProducersPerPeer = SFU_MAX_PRODUCERS_PER_PEER
   } = {}) {
     this.log = log;
     this.enabled = enabled !== false;
@@ -136,6 +142,8 @@ export class SfuManager {
     this.announcedIp = announcedIp || '';
     this.onProducerClosed = onProducerClosed;
     this.onProducerCreated = onProducerCreated;
+    const cap = Math.trunc(Number(maxProducersPerPeer));
+    this.maxProducersPerPeer = Number.isFinite(cap) && cap > 0 ? cap : SFU_MAX_PRODUCERS_PER_PEER;
 
     this.workers = [];
     this.rooms = new Map(); // scopeId -> { id, router, peers: Map<peerId, session> }
@@ -345,6 +353,14 @@ export class SfuManager {
     const cleanAppData = cleanProducerAppData(appData);
     if (!cleanAppData) throw new Error('sfu-invalid-slot');
     if (kind !== 'audio' && kind !== 'video') throw new Error('sfu-invalid-kind');
+    for (const [existingId, existing] of [...session.producers]) {
+      if (existing.closed) session.producers.delete(existingId);
+    }
+    const activeProducers = [...session.producers.values()];
+    if (activeProducers.length >= this.maxProducersPerPeer) throw new Error('sfu-producer-limit');
+    if (activeProducers.some((existing) => existing.kind === kind && existing.appData?.slot === cleanAppData.slot)) {
+      throw new Error('sfu-duplicate-producer');
+    }
     const producer = await session.sendTransport.produce({ kind, rtpParameters, appData: cleanAppData });
     session.producers.set(producer.id, producer);
     producer.on('transportclose', () => {

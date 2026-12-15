@@ -18,6 +18,7 @@ import {
   maxUploadBytesForAttachment
 } from './constants.js';
 import { DEFAULT_UPLOAD_TTL_MS, collectUploadRefs, sweepUploadDir } from './upload-cleanup.js';
+import { cleanDeviceId, hashValue } from './security.js';
 
 const CODE_ALPHABET = 'ABCDEFGHJKLMNPQRSTUVWXYZ23456789';
 const CODE_RE = /^[A-Z0-9]{4,12}$/;
@@ -361,6 +362,30 @@ export class RoomManager {
     } catch {
       return false;
     }
+  }
+
+  /** True while at least one socket participant is live in the room. */
+  hasLiveParticipants(rawCode) {
+    return (this.get(rawCode)?.participants?.size || 0) > 0;
+  }
+
+  /**
+   * Live-room upload membership (v15.28): HTTP uploads (attachments and
+   * custom sounds) arrive outside the socket, so they carry the joining
+   * participant id and/or the device id. A match against a LIVE
+   * participant is required whenever the room has anyone in it; dormant
+   * rooms (nobody home) keep the legacy path so old clients and API
+   * callers are not locked out all at once.
+   */
+  hasLiveParticipant(rawCode, { participantId = '', deviceId = '' } = {}) {
+    const room = this.get(rawCode);
+    if (!room?.participants?.size) return false;
+    const claimedId = String(participantId || '').trim().slice(0, 128);
+    if (claimedId && room.participants.has(claimedId)) return true;
+    const cleanedDevice = cleanDeviceId(deviceId);
+    if (!cleanedDevice) return false;
+    const deviceHash = hashValue(cleanedDevice, 'device');
+    return [...room.participants.values()].some((participant) => participant?.deviceHash === deviceHash);
   }
 
   async generateUniqueCode(length = 6) {

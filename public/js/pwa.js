@@ -1,5 +1,6 @@
 /* PWA bootstrap: register the service worker and wire "Add to Home Screen".
-   Loaded as a classic script so it also runs on the 404 page. */
+   Loaded as a classic script so it also runs on the 404 page. Inside the
+   desktop app (v15.28) install surfaces are removed instead of shown. */
 (function () {
   if ('serviceWorker' in navigator) {
     window.addEventListener('load', function () {
@@ -9,6 +10,16 @@
     });
   }
 
+  function inDesktopApp() {
+    try {
+      return window.__HUSH_DESKTOP__ === true
+        || sessionStorage.getItem('hush:desktop') === '1'
+        || new URLSearchParams(window.location.search).get('desktop') === '1';
+    } catch {
+      return false;
+    }
+  }
+
   var deferredPrompt = null;
 
   function installButtons() {
@@ -16,14 +27,25 @@
   }
 
   function showInstall(show) {
-    document.documentElement.dataset.canInstall = show ? '1' : '0';
+    var visible = show && !inDesktopApp();
+    document.documentElement.dataset.canInstall = visible ? '1' : '0';
     installButtons().forEach(function (node) {
-      node.hidden = !show;
+      node.hidden = !visible;
     });
+  }
+
+  if (inDesktopApp()) {
+    installButtons().forEach(function (node) { node.remove(); });
+    document.querySelectorAll('[data-hide-in-app]').forEach(function (node) { node.remove(); });
   }
 
   window.addEventListener('beforeinstallprompt', function (event) {
     event.preventDefault();
+    if (inDesktopApp()) {
+      deferredPrompt = null;
+      showInstall(false);
+      return;
+    }
     deferredPrompt = event;
     showInstall(true);
   });
@@ -36,6 +58,10 @@
   document.addEventListener('click', function (event) {
     var button = event.target && event.target.closest && event.target.closest('[data-pwa-install]');
     if (!button) return;
+    if (inDesktopApp()) {
+      button.remove();
+      return;
+    }
     if (!deferredPrompt) {
       showInstall(false);
       return;

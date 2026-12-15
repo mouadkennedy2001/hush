@@ -54,7 +54,7 @@ import { parseClientActionCommand, applyClientCommandAction } from './command-ac
 import { attachCommandMenu } from './command-menu.js';
 import { initOnboarding } from './onboarding.js';
 import { initServerFailover } from './server-failover.js';
-import { initAppPrompt } from './app-prompt.js';
+import { hideAppAcquisitionSurfaces, initAppPrompt } from './app-prompt.js';
 import { initDesktopDownload } from './desktop-download.js';
 import { initAppUpdate } from './app-update.js';
 import { initActivity, getOutgoingActivity, createPlayingChip, createPlayingLine, cleanClientActivity, activityVisibleIn } from './activity.js';
@@ -539,6 +539,7 @@ function bindEvents() {
   });
   initOnboarding('server');
   initServerFailover();
+  hideAppAcquisitionSurfaces();
   initAppPrompt(`hush://${window.location.pathname.slice(1)}${window.location.search}${window.location.hash}`);
   initDesktopDownload();
   initAppUpdate();

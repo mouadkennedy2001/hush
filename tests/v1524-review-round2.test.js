@@ -430,22 +430,22 @@ test('v15.24 css/html: corrupt guard blocks gone, accept lists complete', async 
 
 /* ---------------- version pins ---------------- */
 
-test('v15.24 version pins: 15.27.0 everywhere, shell v27, libraries log untouched', async () => {
+test('v15.24 version pins: 15.28.0 everywhere, shell v27, libraries log untouched', async () => {
   const pkg = await readJson('package.json');
-  assert.equal(pkg.version, '15.27.0');
-  assert.match(await read('src/constants.js'), /HUSH_VERSION = '15\.27\.0'/);
+  assert.equal(pkg.version, '15.28.0');
+  assert.match(await read('src/constants.js'), /HUSH_VERSION = '15\.28\.0'/);
   const changelog = await readJson('public/changelog.json');
-  assert.equal(changelog.version, '15.27.0');
-  assert.match(changelog.entries[0].titleEn, /^v15\.27\.0:/, 'newest entry on top');
-  assert.match(changelog.entries[0].titleAr, /^v15\.27\.0:/, 'Arabic title matches');
+  assert.equal(changelog.version, '15.28.0');
+  assert.match(changelog.entries[0].titleEn, /^v15\.28\.0:/, 'newest entry on top');
+  assert.match(changelog.entries[0].titleAr, /^v15\.28\.0:/, 'Arabic title matches');
   assert.equal(changelog.entries[0].kind, 'feature');
   assert.equal(changelog.entries[0].pointsEn.length, changelog.entries[0].pointsAr.length);
   assert.ok(changelog.entries[0].pointsEn.length >= 3);
-  assert.match(changelog.entries[1].titleEn, /^v15\.26\.0:/, 'previous entry retained below');
+  assert.match(changelog.entries[1].titleEn, /^v15\.27\.0:/, 'previous entry retained below');
   const libs = await readJson('public/libraries-changelog.json');
   assert.equal(libs.version, 'libraries-3.23.0', 'no library changes this batch');
   assert.equal(libs.entries[0].library, 'designer');
-  assert.match(await read('desktop/src-tauri/Cargo.toml'), /version = "15\.27\.0"/);
-  assert.equal((await readJson('desktop/src-tauri/tauri.conf.json')).version, '15.27.0');
-  assert.match(await read('public/sw.js'), /hush-shell-v30/, 'SW shell bumped');
+  assert.match(await read('desktop/src-tauri/Cargo.toml'), /version = "15\.28\.0"/);
+  assert.equal((await readJson('desktop/src-tauri/tauri.conf.json')).version, '15.28.0');
+  assert.match(await read('public/sw.js'), /hush-shell-v31/, 'SW shell bumped');
 });

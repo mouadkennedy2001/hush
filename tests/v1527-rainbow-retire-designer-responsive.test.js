@@ -383,19 +383,19 @@ test('v15.27 responsive rules: two-column store grids, 44px small controls, pinn
 
 /* ---------------- Version pins ---------------- */
 
-test('v15.27 version pins: 15.27.0 everywhere, shell v30, designer 1.3.0 tops the libraries log', async () => {
+test('v15.27 version pins: 15.28.0 everywhere, shell v30, designer 1.3.0 tops the libraries log', async () => {
   const pkg = await readJson('package.json');
-  assert.equal(pkg.version, '15.27.0');
-  assert.match(await read('src/constants.js'), /export const HUSH_VERSION = '15\.27\.0';/);
-  assert.equal((await readJson('desktop/src-tauri/tauri.conf.json')).version, '15.27.0');
-  assert.match(await read('desktop/src-tauri/Cargo.toml'), /^version = "15\.27\.0"$/m);
-  assert.match(await read('public/sw.js'), /const CACHE_VERSION = 'hush-shell-v30';/);
+  assert.equal(pkg.version, '15.28.0');
+  assert.match(await read('src/constants.js'), /export const HUSH_VERSION = '15\.28\.0';/);
+  assert.equal((await readJson('desktop/src-tauri/tauri.conf.json')).version, '15.28.0');
+  assert.match(await read('desktop/src-tauri/Cargo.toml'), /^version = "15\.28\.0"$/m);
+  assert.match(await read('public/sw.js'), /const CACHE_VERSION = 'hush-shell-v31';/);
 
   const changelog = await readJson('public/changelog.json');
-  assert.equal(changelog.version, '15.27.0');
-  assert.equal(changelog.entries[0].ts, 1798230000000);
-  assert.match(changelog.entries[0].titleEn, /^v15\.27\.0:/);
-  assert.match(changelog.entries[1].titleEn, /^v15\.26\.0:/);
+  assert.equal(changelog.version, '15.28.0');
+  assert.equal(changelog.entries[0].ts, 1798240000000);
+  assert.match(changelog.entries[0].titleEn, /^v15\.28\.0:/);
+  assert.match(changelog.entries[1].titleEn, /^v15\.27\.0:/);
 
   const libs = await readJson('public/libraries-changelog.json');
   assert.equal(libs.version, 'libraries-3.23.0');

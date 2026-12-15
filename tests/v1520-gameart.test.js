@@ -292,14 +292,14 @@ test('v15.20 clients wire artwork + counter into chips, lines and the profile ca
 
 /* ---------------- version pins ---------------- */
 
-test('v15.20 version pins: 15.27.0 everywhere, steam 1.0.0 tops the libraries log', async () => {
+test('v15.20 version pins: 15.28.0 everywhere, steam 1.0.0 tops the libraries log', async () => {
   const pkg = JSON.parse(await read('package.json'));
-  assert.equal(pkg.version, '15.27.0');
-  assert.match(await read('src/constants.js'), /HUSH_VERSION = '15\.27\.0'/);
+  assert.equal(pkg.version, '15.28.0');
+  assert.match(await read('src/constants.js'), /HUSH_VERSION = '15\.28\.0'/);
   const changelog = JSON.parse(await read('public/changelog.json'));
-  assert.equal(changelog.version, '15.27.0');
-  assert.match(changelog.entries[0].titleEn, /^v15\.27\.0:/, 'newest entry on top');
-  assert.match(changelog.entries[0].titleAr, /^v15\.27\.0:/, 'Arabic title matches');
+  assert.equal(changelog.version, '15.28.0');
+  assert.match(changelog.entries[0].titleEn, /^v15\.28\.0:/, 'newest entry on top');
+  assert.match(changelog.entries[0].titleAr, /^v15\.28\.0:/, 'Arabic title matches');
   assert.equal(changelog.entries[0].pointsEn.length, changelog.entries[0].pointsAr.length);
   assert.ok(changelog.entries[0].pointsEn.length >= 3);
   const libs = JSON.parse(await read('public/libraries-changelog.json'));
@@ -308,7 +308,7 @@ test('v15.20 version pins: 15.27.0 everywhere, steam 1.0.0 tops the libraries lo
   assert.equal(libs.entries[3].version, '1.0.0');
   assert.equal(libs.entries[3].pointsEn.length, libs.entries[3].pointsAr.length);
   assert.ok(libs.entries[3].ts > libs.entries[4].ts, 'entries remain newest-first');
-  assert.match(await read('desktop/src-tauri/Cargo.toml'), /version = "15\.27\.0"/);
-  assert.equal(JSON.parse(await read('desktop/src-tauri/tauri.conf.json')).version, '15.27.0');
-  assert.match(await read('public/sw.js'), /hush-shell-v30/, 'SW shell bumped');
+  assert.match(await read('desktop/src-tauri/Cargo.toml'), /version = "15\.28\.0"/);
+  assert.equal(JSON.parse(await read('desktop/src-tauri/tauri.conf.json')).version, '15.28.0');
+  assert.match(await read('public/sw.js'), /hush-shell-v31/, 'SW shell bumped');
 });
