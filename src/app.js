@@ -16,6 +16,9 @@ import { ServerManager, cleanServerName, cleanChannelName, cleanChannelType, cle
 import { attachRealtime } from './realtime.js';
 import { SessionStore, sessions as defaultSessionsStore } from './sessions.js';
 import { createSupabaseServerStore } from './supabase-server-store.js';
+import { createSupabaseRoomStore } from './supabase-room-store.js';
+import { createAdapter } from '@socket.io/redis-adapter';
+import Redis from 'ioredis';
 import { createHushStoreStore } from './store-store.js';
 import { createPingServer } from '../PING OP/src/server.js';
 import { FeedbackStore, DEFAULT_CYCLE_DAYS, DEFAULT_GRACE_DAYS, DEFAULT_MAX_CHECKED, cleanVoterId } from './feedback.js';
@@ -287,6 +290,9 @@ export async function createHushServer({
   const serverStore = injectedServerStore === undefined
     ? await createSupabaseServerStore({ log })
     : injectedServerStore;
+  const roomStore = injectedServerStore === undefined
+    ? await createSupabaseRoomStore({ log })
+    : null;
   const hushGuard = createHushGuard({ mode: hushGuardMode, scanner: hushGuardScanner || undefined, log });
   // v15.2 audit log: bounded in-memory ring + JSONL file, shared by rooms
   // and servers. Best-effort persistence; never blocks a request.
@@ -294,7 +300,7 @@ export async function createHushServer({
   await audit.init();
   const readJsonCached = createJsonFileCache();
   const uploadTtlMs = uploadTtlMsFromEnv();
-  const rooms = new RoomManager({ dataDir, uploadsDir, idleTtlMs, historyTtlMs, uploadTtlMs, log });
+  const rooms = new RoomManager({ dataDir, uploadsDir, idleTtlMs, historyTtlMs, uploadTtlMs, roomStore, log });
   await rooms.init();
   // Servers are a SEPARATE system from rooms: own manager, own storage,
   // own chat files. No room codes involved.
@@ -383,6 +389,18 @@ export async function createHushServer({
       }
     }
   });
+
+  const redisUrl = (process.env.HUSH_REDIS_URL || process.env.REDIS_URL || '').trim();
+  let redisPub = null;
+  let redisSub = null;
+  if (redisUrl) {
+    redisPub = new Redis(redisUrl, { lazyConnect: false, maxRetriesPerRequest: 2 });
+    redisSub = redisPub.duplicate();
+    redisPub.on('error', (error) => log.warn?.('Redis pub error:', error.message));
+    redisSub.on('error', (error) => log.warn?.('Redis sub error:', error.message));
+    io.adapter(createAdapter(redisPub, redisSub));
+    log.info?.('Socket.IO Redis adapter enabled.');
+  }
 
   // PING OP socket echo lives in the library; realtime owns everything else.
   const pingVersion = pingOpServer.getStats()?.version || '1.6.0';
@@ -2486,6 +2504,8 @@ export async function createHushServer({
         }
       }
       await audit.stop().catch(() => {});
+      try { await redisPub?.quit?.(); } catch { try { redisPub?.disconnect?.(); } catch { /* ignore */ } }
+      try { await redisSub?.quit?.(); } catch { try { redisSub?.disconnect?.(); } catch { /* ignore */ } }
       started = false;
     }
   };
