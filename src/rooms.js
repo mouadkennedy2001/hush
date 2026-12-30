@@ -358,6 +358,14 @@ export class RoomManager {
 
   async codeExists(code) {
     if (this.#rooms.has(code)) return true;
+    if (this.roomStore) {
+      try {
+        const stored = await this.roomStore.loadRoom(code);
+        return Boolean(stored);
+      } catch {
+        return false;
+      }
+    }
     try {
       await fs.access(this.#file(code));
       return true;
@@ -794,7 +802,8 @@ export class RoomManager {
       passwordSalt: room.passwordHash ? room.passwordSalt : '',
       passwordHash: room.passwordHash ?? '',
       banned: room.banned ?? [],
-      customSounds: room.customSounds ?? []
+      customSounds: room.customSounds ?? [],
+      protected: this.#protectedCodes.has(room.code)
     };
   }
 

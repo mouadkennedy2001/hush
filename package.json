@@ -15,6 +15,7 @@
     "dev": "node --watch server.js",
     "check:supabase": "node scripts/check-supabase.js",
     "build:sfu-client": "esbuild scripts/sfu-client-entry.js --bundle --format=esm --minify --outfile=public/js/vendor/mediasoup-client.js",
+    "build:discord-client": "esbuild scripts/discord-client-entry.js --bundle --format=iife --minify --outfile=public/js/vendor/discord-embedded-app-sdk.js",
     "test": "node --test"
   },
   "engines": {

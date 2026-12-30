@@ -1,7 +1,7 @@
 import http from 'node:http';
 import os from 'node:os';
 import path from 'node:path';
-import { randomUUID } from 'node:crypto';
+import { randomUUID, createHash } from 'node:crypto';
 import { mkdirSync, promises as fs } from 'node:fs';
 import { fileURLToPath } from 'node:url';
 
@@ -224,6 +224,49 @@ async function verifiedUploadMime(file, allowedExtensions, allowedMimes) {
   return null;
 }
 
+async function migrateLocalRoomFiles(uploadsDir, roomStore) {
+  if (!roomStore) return;
+  const contentTypes = new Map([
+    ['.png', 'image/png'], ['.jpg', 'image/jpeg'], ['.jpeg', 'image/jpeg'],
+    ['.gif', 'image/gif'], ['.webp', 'image/webp'], ['.avif', 'image/avif'],
+    ['.pdf', 'application/pdf'], ['.txt', 'text/plain'], ['.md', 'text/markdown'],
+    ['.csv', 'text/csv'], ['.html', 'text/plain'], ['.htm', 'text/plain'],
+    ['.json', 'text/plain'], ['.log', 'text/plain'], ['.zip', 'application/zip'],
+    ['.rar', 'application/x-rar-compressed'], ['.7z', 'application/x-7z-compressed'],
+    ['.tar', 'application/x-tar'], ['.gz', 'application/gzip'],
+    ['.mp3', 'audio/mpeg'], ['.wav', 'audio/wav'], ['.ogg', 'audio/ogg'],
+    ['.oga', 'audio/ogg'], ['.opus', 'audio/opus'], ['.m4a', 'audio/mp4'],
+    ['.webm', 'video/webm'],
+    ['.mp4', 'video/mp4'], ['.m4v', 'video/mp4'], ['.mov', 'video/quicktime'],
+    ['.ogv', 'video/ogg']
+  ]);
+  for (const entry of await fs.readdir(uploadsDir, { withFileTypes: true })) {
+    if (!entry.isDirectory()) continue;
+    const code = entry.name.toUpperCase();
+    if (!/^[A-Z0-9]{4,12}$/.test(code)) continue;
+    const root = path.join(uploadsDir, entry.name);
+    const walk = async (directory, relativeDirectory = '') => {
+      for (const child of await fs.readdir(directory, { withFileTypes: true })) {
+        const relativePath = relativeDirectory ? `${relativeDirectory}/${child.name}` : child.name;
+        const localPath = path.join(directory, child.name);
+        if (child.isDirectory()) {
+          await walk(localPath, relativePath);
+        } else if (child.isFile()) {
+          const extension = path.extname(child.name).toLowerCase();
+          await roomStore.uploadFile(
+            code,
+            relativePath,
+            localPath,
+            contentTypes.get(extension) || 'application/octet-stream'
+          );
+          await fs.unlink(localPath);
+        }
+      }
+    };
+    await walk(root);
+  }
+}
+
 async function migrateLocalServerFiles(uploadsDir, serverStore) {
   if (!serverStore) return;
   const contentTypes = new Map([
@@ -277,6 +320,7 @@ export async function createHushServer({
   historyTtlMs,
   log = console,
   serverStore: injectedServerStore,
+  roomStore: injectedRoomStore,
   hushStore: injectedHushStore,
   feedbackStore: injectedFeedbackStore,
   accountService: injectedAccounts,
@@ -287,12 +331,16 @@ export async function createHushServer({
   await fs.mkdir(dataDir, { recursive: true });
   await fs.mkdir(uploadsDir, { recursive: true });
 
-  const serverStore = injectedServerStore === undefined
-    ? await createSupabaseServerStore({ log })
-    : injectedServerStore;
-  const roomStore = injectedServerStore === undefined
-    ? await createSupabaseRoomStore({ log })
-    : null;
+  // Under `node --test` (NODE_TEST_CONTEXT), never auto-connect ambient
+  // SUPABASE_URL/keys to the real cloud project: tests get local storage unless
+  // they explicitly inject a store. Prevents polluting production tables/files.
+  const isTestRunner = Boolean(process.env.NODE_TEST_CONTEXT);
+  const serverStore = injectedServerStore !== undefined
+    ? injectedServerStore
+    : (isTestRunner ? null : await createSupabaseServerStore({ log }));
+  const roomStore = injectedRoomStore !== undefined
+    ? injectedRoomStore
+    : (!isTestRunner && injectedServerStore === undefined ? await createSupabaseRoomStore({ log }) : null);
   const hushGuard = createHushGuard({ mode: hushGuardMode, scanner: hushGuardScanner || undefined, log });
   // v15.2 audit log: bounded in-memory ring + JSONL file, shared by rooms
   // and servers. Best-effort persistence; never blocks a request.
@@ -307,6 +355,7 @@ export async function createHushServer({
   const servers = new ServerManager({ dataDir, uploadsDir, uploadTtlMs, log, serverStore });
   await servers.init();
   await migrateLocalServerFiles(uploadsDir, serverStore);
+  await migrateLocalRoomFiles(uploadsDir, roomStore);
   // Public feedback board: bug reports + feature suggestions, stored on the
   // server (data/feedback.json) so votes are shared by every visitor.
   // Lifecycle defaults: 30-day voting window, 2-day grace, one ✓ winner.
@@ -325,7 +374,7 @@ export async function createHushServer({
   // schema is installed, otherwise in data/hush-store.json. Ownership is
   // keyed by the same deviceId used everywhere else (no accounts).
   const store = injectedHushStore === undefined
-    ? await createHushStoreStore({ dataDir, log })
+    ? await createHushStoreStore({ dataDir, log, ...(isTestRunner ? { env: {} } : {}) })
     : injectedHushStore;
   if (store && typeof store.init === 'function') await store.init();
   // Accounts/sessions/devices (v15.12): Supabase Auth when configured,
@@ -333,7 +382,7 @@ export async function createHushServer({
   // only — no user content ever enters them.
   const metrics = injectedMetrics || new AnonymizedMetrics();
   const accounts = injectedAccounts === undefined
-    ? createAccountService({ dataDir, log, metrics })
+    ? createAccountService({ dataDir, log, metrics, ...(isTestRunner ? { env: {} } : {}) })
     : injectedAccounts;
   if (accounts && typeof accounts.init === 'function') await accounts.init();
   const roomKeys = new RoomKeyManager();
@@ -433,9 +482,12 @@ export async function createHushServer({
   app.set('trust proxy', process.env.HUSH_TRUST_PROXY === '1' ? 1 : 0);
 
   app.use((req, res, next) => {
+    const discordEnabled = Boolean(String(process.env.DISCORD_CLIENT_ID || '').trim());
     res.setHeader('X-Content-Type-Options', 'nosniff');
     res.setHeader('Referrer-Policy', 'strict-origin-when-cross-origin');
-    res.setHeader('X-Frame-Options', 'DENY');
+    // Discord Activities run inside a discord.com iframe. Only relax framing
+    // when DISCORD_CLIENT_ID is explicitly configured.
+    if (!discordEnabled) res.setHeader('X-Frame-Options', 'DENY');
     // HSTS: browsers ignore it on plain-http localhost, but behind HTTPS
     // (reverse proxy / direct TLS) it pins the origin to HTTPS for a year.
     res.setHeader('Strict-Transport-Security', 'max-age=31536000; includeSubDomains');
@@ -468,9 +520,13 @@ export async function createHushServer({
         // YouTube plays through a synchronized nocookie iframe only.
         "media-src 'self' blob: https:",
         "frame-src https://www.youtube.com https://www.youtube-nocookie.com",
-        "connect-src 'self' ws: wss:",
+        discordEnabled
+          ? "connect-src 'self' ws: wss: https://discord.com https://*.discord.com"
+          : "connect-src 'self' ws: wss:",
         "object-src 'none'",
-        "frame-ancestors 'none'",
+        discordEnabled
+          ? 'frame-ancestors https://discord.com https://*.discord.com'
+          : "frame-ancestors 'none'",
         "base-uri 'self'",
         "form-action 'self'"
       ].join('; ')
@@ -1002,6 +1058,87 @@ export async function createHushServer({
     // v15.23 review: no `node` field — the exact runtime version is
     // fingerprinting surface the update probe does not need.
     res.json({ ok: true, name: 'hush', version: HUSH_VERSION, channel: 'stable' });
+  });
+
+  // Discord Activity (embedded app) support. Disabled unless DISCORD_CLIENT_ID
+  // is set. DISCORD_CLIENT_SECRET is server-only and never returned to clients.
+  const discordConfig = () => ({
+    clientId: String(process.env.DISCORD_CLIENT_ID || '').trim(),
+    clientSecret: String(process.env.DISCORD_CLIENT_SECRET || '').trim()
+  });
+
+  app.get('/api/discord/config', (req, res) => {
+    res.setHeader('Cache-Control', 'no-store');
+    const { clientId } = discordConfig();
+    res.json({ ok: true, enabled: Boolean(clientId), clientId: clientId || null });
+  });
+
+  const discordTokenLimit = rateLimiter({ windowMs: 60_000, max: 30 });
+  app.post('/api/discord/activity/token', discordTokenLimit, async (req, res) => {
+    res.setHeader('Cache-Control', 'no-store');
+    const { clientId, clientSecret } = discordConfig();
+    if (!clientId || !clientSecret) {
+      return res.status(503).json({ ok: false, error: 'discord-not-configured' });
+    }
+    const code = String(req.body?.code ?? '');
+    if (!/^[A-Za-z0-9_-]{1,256}$/.test(code)) {
+      return res.status(400).json({ ok: false, error: 'invalid-discord-code' });
+    }
+    try {
+      const upstream = await fetch('https://discord.com/api/oauth2/token', {
+        method: 'POST',
+        headers: { 'Content-Type': 'application/x-www-form-urlencoded' },
+        body: new URLSearchParams({
+          client_id: clientId,
+          client_secret: clientSecret,
+          grant_type: 'authorization_code',
+          code
+        }),
+        signal: AbortSignal.timeout(10_000)
+      });
+      if (!upstream.ok) {
+        log.warn?.(`Discord token exchange failed with status ${upstream.status}`);
+        return res.status(502).json({ ok: false, error: 'discord-token-exchange-failed' });
+      }
+      const payload = await upstream.json();
+      const accessToken = typeof payload?.access_token === 'string' ? payload.access_token : '';
+      if (!accessToken) return res.status(502).json({ ok: false, error: 'discord-token-exchange-failed' });
+      // Only the short-lived access token is needed by DiscordSDK.authenticate;
+      // refresh tokens and client secrets stay on the server.
+      return res.json({ ok: true, access_token: accessToken });
+    } catch (error) {
+      log.warn?.(`Discord token exchange error: ${error.message}`);
+      return res.status(502).json({ ok: false, error: 'discord-token-exchange-failed' });
+    }
+  });
+
+  // Map a Discord channel/instance to a deterministic, server-created Hush room
+  // so every member launching the Activity in the same channel lands together.
+  const discordRoomLimit = rateLimiter({ windowMs: 60_000, max: 30 });
+  app.post('/api/discord/room', discordRoomLimit, async (req, res, next) => {
+    try {
+      res.setHeader('Cache-Control', 'no-store');
+      const { clientId } = discordConfig();
+      if (!clientId) return res.status(503).json({ ok: false, error: 'discord-not-configured' });
+      const channelId = String(req.body?.channelId ?? '').trim();
+      const instanceId = String(req.body?.instanceId ?? '').trim();
+      if (!/^[A-Za-z0-9_-]{0,64}$/.test(channelId) || !/^[A-Za-z0-9_-]{0,64}$/.test(instanceId)
+        || (!channelId && !instanceId)) {
+        return res.status(400).json({ ok: false, error: 'invalid-discord-context' });
+      }
+      const alphabet = 'ABCDEFGHJKLMNPQRSTUVWXYZ23456789';
+      const digest = createHash('sha256')
+        .update(`hush-discord-room:v1:${channelId || instanceId}`)
+        .digest();
+      let code = '';
+      for (let i = 0; i < 6; i += 1) code += alphabet[digest[i] % alphabet.length];
+      const room = await rooms.getOrCreate(code);
+      const name = String(req.body?.name ?? '').trim();
+      if (name && !room.name) await rooms.setRoomName(room, name.slice(0, 40));
+      return res.json({ ok: true, code, formatted: formatCode(code), url: `/r/${code}?discord=1` });
+    } catch (error) {
+      return next(error);
+    }
   });
 
   // Live Steam player counts for the "Playing now" chips (v15.20). Needs a
@@ -1943,6 +2080,14 @@ export async function createHushServer({
         await fs.unlink(req.file.path);
         return res.status(guardFailure.status).json({ error: guardFailure.error });
       }
+      if (roomStore) {
+        try {
+          await roomStore.uploadFile(code, req.file.filename, req.file.path, verifiedMime);
+        } catch (storeError) {
+          try { await fs.unlink(req.file.path); } catch { /* ignore */ }
+          return next(storeError);
+        }
+      }
       res.status(201).json({
         url: `/uploads/${code}/${req.file.filename}`,
         name: cleanUploadName(req.file.originalname),
@@ -2051,6 +2196,16 @@ export async function createHushServer({
       }
       req.file.mimetype = audioMime;
       if (imageFile) imageFile.mimetype = imageMime;
+      if (roomStore) {
+        try {
+          await roomStore.uploadFile(code, `board/${req.file.filename}`, req.file.path, audioMime);
+          if (imageFile) await roomStore.uploadFile(code, `board/${imageFile.filename}`, imageFile.path, imageMime);
+        } catch (storeError) {
+          try { await fs.unlink(req.file.path); } catch { /* ignore */ }
+          if (imageFile) { try { await fs.unlink(imageFile.path); } catch { /* ignore */ } }
+          return next(storeError);
+        }
+      }
       try {
         const room = await rooms.getOrCreate(code);
         if ((room.customSounds || []).length >= MAX_CUSTOM_SOUNDS_PER_ROOM) {
@@ -2290,35 +2445,68 @@ export async function createHushServer({
   });
 
   app.use('/uploads', async (req, res, next) => {
-    if (!serverStore || (req.method !== 'GET' && req.method !== 'HEAD')) return next();
-    const match = /^\/(server-srv_[a-z0-9]{6,20})\/(.+)$/i.exec(req.path);
-    if (!match) return next();
-    let relativePath;
-    try {
-      relativePath = match[2].split('/').map((segment) => decodeURIComponent(segment)).join('/');
-    } catch {
-      return res.status(400).end();
+    if ((req.method !== 'GET' && req.method !== 'HEAD')) return next();
+
+    const serverMatch = /^\/(server-srv_[a-z0-9]{6,20})\/(.+)$/i.exec(req.path);
+    if (serverMatch && serverStore) {
+      let relativePath;
+      try {
+        relativePath = serverMatch[2].split('/').map((segment) => decodeURIComponent(segment)).join('/');
+      } catch {
+        return res.status(400).end();
+      }
+      try {
+        const file = await serverStore.downloadFile(serverMatch[1].slice('server-'.length), relativePath);
+        if (!file) return res.status(404).end();
+        const isText = TEXT_UPLOAD_EXTENSION.test(relativePath);
+        res.setHeader('Content-Type', isText ? 'text/plain; charset=utf-8' : file.contentType);
+        res.setHeader('Content-Length', file.buffer.length);
+        if (!INLINE_UPLOAD_EXTENSION.test(relativePath) && !isText) res.setHeader('Content-Disposition', 'attachment');
+        res.setHeader('Cache-Control', 'private, max-age=3600');
+        res.setHeader('X-Content-Type-Options', 'nosniff');
+        res.setHeader(
+          'Content-Security-Policy',
+          "default-src 'none'; img-src 'self'; media-src 'self'; style-src 'unsafe-inline'"
+        );
+        if (req.method === 'HEAD') return res.end();
+        return res.send(file.buffer);
+      } catch (error) {
+        return next(error);
+      }
     }
-    try {
-      const file = await serverStore.downloadFile(match[1].slice('server-'.length), relativePath);
-      if (!file) return res.status(404).end();
-      const isText = TEXT_UPLOAD_EXTENSION.test(relativePath);
-      // Text-like files are always inert plain text, whatever content type
-      // may have been recorded when they were stored.
-      res.setHeader('Content-Type', isText ? 'text/plain; charset=utf-8' : file.contentType);
-      res.setHeader('Content-Length', file.buffer.length);
-      if (!INLINE_UPLOAD_EXTENSION.test(relativePath) && !isText) res.setHeader('Content-Disposition', 'attachment');
-      res.setHeader('Cache-Control', 'private, max-age=3600');
-      res.setHeader('X-Content-Type-Options', 'nosniff');
-      res.setHeader(
-        'Content-Security-Policy',
-        "default-src 'none'; img-src 'self'; media-src 'self'; style-src 'unsafe-inline'"
-      );
-      if (req.method === 'HEAD') return res.end();
-      return res.send(file.buffer);
-    } catch (error) {
-      return next(error);
+
+    const roomMatch = /^\/([A-Z0-9]{4,12})\/(.+)$/i.exec(req.path);
+    if (roomMatch && roomStore) {
+      const code = roomMatch[1].toUpperCase();
+      let relativePath;
+      try {
+        relativePath = roomMatch[2].split('/').map((segment) => decodeURIComponent(segment)).join('/');
+      } catch {
+        return res.status(400).end();
+      }
+      try {
+        const file = await roomStore.downloadFile(code, relativePath);
+        if (!file) return next();
+        const isText = TEXT_UPLOAD_EXTENSION.test(relativePath);
+        const mime = isText ? 'text/plain; charset=utf-8' : file.contentType;
+        res.setHeader('Content-Type', mime);
+        res.setHeader('Content-Length', file.buffer.length);
+        if (!INLINE_UPLOAD_EXTENSION.test(relativePath) && !isText) res.setHeader('Content-Disposition', 'attachment');
+        res.setHeader('Cache-Control', 'private, max-age=3600');
+        res.setHeader('X-Content-Type-Options', 'nosniff');
+        res.setHeader(
+          'Content-Security-Policy',
+          "default-src 'none'; img-src 'self'; media-src 'self'; style-src 'unsafe-inline'"
+        );
+        if (req.method === 'HEAD') return res.end();
+        return res.send(file.buffer);
+      } catch {
+        // Fall back to local disk/static.
+        return next();
+      }
     }
+
+    return next();
   });
 
   app.use(

@@ -132,7 +132,7 @@ export class SupabaseRoomStore {
       .upsert({
         code,
         data: meta ?? {},
-        protected: meta?.adminClosed === true ? true : false,
+        protected: meta?.protected === true,
         updated_at: new Date().toISOString()
       });
     throwSupabaseError('save room state', error);
@@ -216,10 +216,21 @@ export class SupabaseRoomStore {
 
   async downloadFile(code, relativePath) {
     const objectPath = safeObjectPath(code, relativePath);
+    const { data: metadata, error: metadataError } = await this.client
+      .from('hush_room_files')
+      .select('content_type')
+      .eq('object_path', objectPath)
+      .maybeSingle();
+    throwSupabaseError('load room file metadata', metadataError);
+    if (!metadata) return null;
+
     const { data, error } = await this.client.storage.from(BUCKET).download(objectPath);
+    if (error?.statusCode === '404' || error?.status === 404) return null;
     throwSupabaseError('download encrypted room file', error);
-    const buffer = Buffer.from(await data.arrayBuffer());
-    return decryptFile(buffer, this.encryptionKey);
+    return {
+      buffer: decryptFile(Buffer.from(await data.arrayBuffer()), this.encryptionKey),
+      contentType: metadata.content_type || 'application/octet-stream'
+    };
   }
 
   async deleteFilesForRoom(code) {

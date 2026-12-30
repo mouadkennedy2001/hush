@@ -5,6 +5,7 @@ uploads/
 .env
 .env.local
 .env.*.local
+.dev.vars
 *.log
 .DS_Store
 Thumbs.db

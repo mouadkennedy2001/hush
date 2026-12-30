@@ -318,6 +318,12 @@ export function createAccountService({
   emailService: injectedEmailService,
   accountStoreClient
 } = {}) {
+  // Under node --test runner, default to local-only env to avoid leaking
+  // real Supabase / Resend credentials into unit-tests that only need local storage.
+  // Only clear if env is literally process.env (defaulted), not an explicitly provided test object.
+  if (Boolean(process.env.NODE_TEST_CONTEXT) && env === process.env) {
+    env = {};
+  }
   const verifier = new SupabaseAuthVerifier({ env, fetchImpl });
   const useSupabase = verifier.configured;
   const mailer = injectedEmailService || createEmailService({ env, fetchImpl, log });

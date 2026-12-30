@@ -57,7 +57,14 @@ try {
     const specification = await response.json();
     const tables = Object.keys(specification.paths || {}).filter((entry) => entry !== '/');
     ok(`PostgREST is reachable; exposed endpoints: ${tables.length}`);
-    for (const table of ['hush_server_state', 'hush_server_messages', 'hush_server_files']) {
+    for (const table of [
+      'hush_server_state',
+      'hush_server_messages',
+      'hush_server_files',
+      'hush_room_state',
+      'hush_room_messages',
+      'hush_room_files'
+    ]) {
       if (specification.paths?.[`/${table}`]) ok(`${table} is available`);
       else fail(`${table} is not exposed; apply the Hush migration and refresh the schema cache`);
     }
@@ -73,10 +80,12 @@ try {
     fail(`Supabase Storage returned HTTP ${response.status}`);
   } else {
     const buckets = await response.json();
-    const bucket = buckets.find((entry) => entry.id === 'hush-server-files');
-    if (!bucket) fail('hush-server-files bucket is missing; apply the Hush migration');
-    else if (bucket.public) fail('hush-server-files is public; make the bucket private');
-    else ok('hush-server-files exists and is private');
+    for (const bucketId of ['hush-server-files', 'hush-room-files']) {
+      const bucket = buckets.find((entry) => entry.id === bucketId);
+      if (!bucket) fail(`${bucketId} bucket is missing; apply the Hush migrations`);
+      else if (bucket.public) fail(`${bucketId} is public; make the bucket private`);
+      else ok(`${bucketId} exists and is private`);
+    }
   }
 } catch {
   fail('Could not reach Supabase Storage; check the project URL and secret key');
