@@ -58,7 +58,13 @@ function authHeaders(token = getAccountToken()) {
 async function devicePayload() {
   try {
     const keys = await getOrCreateDeviceKeys();
-    return { deviceId: getDeviceId(), fingerprint: keys.fingerprint, publicKey: keys.publicRaw, deviceLabel: 'Hush device' };
+    return {
+      deviceId: getDeviceId(),
+      fingerprint: keys.fingerprint,
+      publicKey: keys.publicRaw,
+      signingPublicKey: keys.signingPublicRaw || '',
+      deviceLabel: 'Hush device'
+    };
   } catch {
     return { deviceId: getDeviceId() };
   }

@@ -1,6 +1,6 @@
 {
   "name": "hush-rooms",
-  "version": "15.25.0",
+  "version": "15.28.0",
   "license": "MIT",
   "private": true,
   "description": "Self-hosted chat for text, voice, video, and screen sharing.",
@@ -15,17 +15,21 @@
     "dev": "node --watch server.js",
     "check:supabase": "node scripts/check-supabase.js",
     "build:sfu-client": "esbuild scripts/sfu-client-entry.js --bundle --format=esm --minify --outfile=public/js/vendor/mediasoup-client.js",
+    "build:discord-client": "esbuild scripts/discord-client-entry.js --bundle --format=iife --minify --outfile=public/js/vendor/discord-embedded-app-sdk.js",
     "test": "node --test"
   },
   "engines": {
     "node": ">=20"
   },
   "dependencies": {
+    "@discord/embedded-app-sdk": "^2.5.0",
+    "@socket.io/redis-adapter": "^8.3.0",
     "@supabase/server": "^1.10.0",
     "@supabase/supabase-js": "^2.120.0",
     "dotenv": "^18.0.10",
     "express": "^5.1.0",
     "file-type": "^22.3.0",
+    "ioredis": "^6.2.0",
     "mediasoup": "^3.34.1",
     "multer": "^2.0.2",
     "socket.io": "^4.8.4"
@@ -33,7 +37,8 @@
   "devDependencies": {
     "esbuild": "^0.28.2",
     "mediasoup-client": "^3.27.0",
-    "socket.io-client": "^4.8.4"
+    "socket.io-client": "^4.8.4",
+    "wrangler": "^4.177.0"
   },
   "overrides": {
     "ws": "^8.23.1"

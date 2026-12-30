@@ -1,3 +1,5 @@
+import { deviceProofHeaders } from './device-keys.js';
+
 const DATABASE_NAME = 'hush-profile';
 const STORE_NAME = 'profiles';
 const PROFILE_KEY = 'default';
@@ -77,6 +79,9 @@ export async function uploadProfilePicture(deviceId, file) {
   form.append('file', file, file.name || 'profile-picture');
   const response = await fetch(`/api/profiles/${encodeURIComponent(deviceId)}/picture`, {
     method: 'POST',
+    // v15.26: signed device proof once this device has a signing key
+    // enrolled (the server only requires it then).
+    headers: await deviceProofHeaders({ deviceId }),
     body: form
   });
   const result = await response.json().catch(() => ({}));

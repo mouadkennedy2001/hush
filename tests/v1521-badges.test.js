@@ -31,14 +31,15 @@ const REFUNDER = 'dev-badge-refund-1';
 
 /* ---------------- Catalog + rarity math ---------------- */
 
-test('v15.21 badge catalog: 20 badges split 60/25/10/5 across rarity tiers', () => {
+// v15.27: the rainbow badge was retired — 19 badges remain (see v1527 tests).
+test('v15.21 badge catalog: 19 badges split 12/4/2/1 across rarity tiers', () => {
   assert.ok(STORE_TYPES.some((t) => t.id === 'badge'), 'badge is a store type');
   const badges = STORE_CATALOG.filter((i) => i.type === 'badge');
-  assert.equal(badges.length, 20);
+  assert.equal(badges.length, 19);
 
   const counts = {};
   for (const badge of badges) counts[badgeRarityOf(badge)] = (counts[badgeRarityOf(badge)] || 0) + 1;
-  assert.deepEqual(counts, { common: 12, rare: 5, epic: 2, legendary: 1 });
+  assert.deepEqual(counts, { common: 12, rare: 4, epic: 2, legendary: 1 });
   assert.equal(
     Object.values(BADGE_RARITIES).reduce((sum, t) => sum + t.percent, 0),
     100,
@@ -266,7 +267,8 @@ test('v15.21 Supabase: sell once at half paid, permanent sold row blocks re-buy'
   const client = mockClient();
   const store = new SupabaseHushStoreStore({ client, log: { warn() {} } });
   await store.init();
-  assert.equal(client.tables.hush_store_items.length, 38, 'seed catalog incl. badges planted');
+  // v15.27: badge-rainbow retired, so the planted seed catalog is 37 rows.
+  assert.equal(client.tables.hush_store_items.length, 37, 'seed catalog incl. badges planted');
 
   await fundCoins(store, BUYER, ['first-profile', 'first-claim', 'first-purchase', 'first-equip']);
   await store.claim(BUYER, 'badge-star');
@@ -381,24 +383,24 @@ test('v15.21 migration creates the sold-badges table with RLS and no public poli
   assert.doesNotMatch(sql, /create policy/i, 'no permissive policies (secret key only)');
 });
 
-test('v15.21 version pins: 15.25.0 everywhere, badges 1.0.0 retained below designer 1.2.0', async () => {
+test('v15.21 version pins: 15.28.0 everywhere, badges 1.0.0 retained below designer 1.3.0', async () => {
   const pkg = await readJson('package.json');
-  assert.equal(pkg.version, '15.25.0');
-  assert.match(await read('src/constants.js'), /HUSH_VERSION = '15\.25\.0'/);
+  assert.equal(pkg.version, '15.28.0');
+  assert.match(await read('src/constants.js'), /HUSH_VERSION = '15\.28\.0'/);
   const changelog = await readJson('public/changelog.json');
-  assert.equal(changelog.version, '15.25.0');
-  assert.match(changelog.entries[0].titleEn, /^v15\.25\.0:/, 'newest entry on top');
-  assert.match(changelog.entries[0].titleAr, /^v15\.25\.0:/, 'Arabic title matches');
+  assert.equal(changelog.version, '15.28.0');
+  assert.match(changelog.entries[0].titleEn, /^v15\.28\.0:/, 'newest entry on top');
+  assert.match(changelog.entries[0].titleAr, /^v15\.28\.0:/, 'Arabic title matches');
   assert.equal(changelog.entries[0].pointsEn.length, changelog.entries[0].pointsAr.length);
   assert.ok(changelog.entries[0].pointsEn.length >= 3);
   const libs = await readJson('public/libraries-changelog.json');
-  assert.equal(libs.version, 'libraries-3.22.0');
-  assert.equal(libs.entries[1].library, 'badges', 'badges entry retained below designer 1.2.0');
-  assert.equal(libs.entries[1].version, '1.0.0');
-  assert.equal(libs.entries[2].library, 'steam', 'steam entry retained below');
-  assert.equal(libs.entries[1].pointsEn.length, libs.entries[1].pointsAr.length);
-  assert.ok(libs.entries[1].ts > libs.entries[2].ts, 'entries remain newest-first');
-  assert.match(await read('desktop/src-tauri/Cargo.toml'), /version = "15\.25\.0"/);
-  assert.equal((await readJson('desktop/src-tauri/tauri.conf.json')).version, '15.25.0');
-  assert.match(await read('public/sw.js'), /hush-shell-v28/, 'SW shell bumped');
+  assert.equal(libs.version, 'libraries-3.23.0');
+  assert.equal(libs.entries[2].library, 'badges', 'badges entry retained below designer 1.3.0');
+  assert.equal(libs.entries[2].version, '1.0.0');
+  assert.equal(libs.entries[3].library, 'steam', 'steam entry retained below');
+  assert.equal(libs.entries[2].pointsEn.length, libs.entries[2].pointsAr.length);
+  assert.ok(libs.entries[2].ts > libs.entries[3].ts, 'entries remain newest-first');
+  assert.match(await read('desktop/src-tauri/Cargo.toml'), /version = "15\.28\.0"/);
+  assert.equal((await readJson('desktop/src-tauri/tauri.conf.json')).version, '15.28.0');
+  assert.match(await read('public/sw.js'), /hush-shell-v31/, 'SW shell bumped');
 });

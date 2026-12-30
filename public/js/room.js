@@ -55,7 +55,7 @@ import { parseClientActionCommand, applyClientCommandAction } from './command-ac
 import { attachCommandMenu } from './command-menu.js';
 import { initOnboarding } from './onboarding.js';
 import { initServerFailover } from './server-failover.js';
-import { initAppPrompt } from './app-prompt.js';
+import { hideAppAcquisitionSurfaces, initAppPrompt } from './app-prompt.js';
 import { initDesktopDownload } from './desktop-download.js';
 import { initAppUpdate } from './app-update.js';
 import { showSkeletonMessages, showSkeletonRows, clearSkeleton } from './skeleton.js';
@@ -735,6 +735,7 @@ function bindEvents() {
   });
   initOnboarding('room');
   initServerFailover();
+  hideAppAcquisitionSurfaces();
   initAppPrompt(`hush://${window.location.pathname.slice(1)}${window.location.search}${window.location.hash}`);
   initDesktopDownload();
   initAppUpdate();
@@ -3961,7 +3962,13 @@ async function uploadFile(file) {
   try {
     const body = new FormData();
     body.append('file', prepared);
-    const result = await uploadFormData(`/api/rooms/${encodeURIComponent(state.code)}/upload`, {
+    body.append('participantId', state.selfId || '');
+    body.append('deviceId', state.deviceId || '');
+    const uploadIdentity = new URLSearchParams({
+      participantId: state.selfId || '',
+      deviceId: state.deviceId || ''
+    });
+    const result = await uploadFormData(`/api/rooms/${encodeURIComponent(state.code)}/upload?${uploadIdentity}`, {
       formData: body,
       signal: controller.signal,
       timeoutMs: 10 * 60 * 1000,
@@ -3992,6 +3999,8 @@ function uploadErrorKey(code, status) {
   switch (code) {
     case 'room-not-found':
       return 'error.uploadRoomGone';
+    case 'not-in-room':
+      return 'error.notInRoom';
     case 'unsupported-file-type':
       return 'error.uploadUnsupported';
     case 'hush-guard-blocked':
@@ -5272,10 +5281,12 @@ async function sharePersonalSound(sound) {
     }
     body.append('addedById', state.selfId || '');
     body.append('addedBy', state.selfName || '');
+    body.append('deviceId', state.deviceId || '');
     if (boardImageDataUrl) {
       try { const imgBlob = await (await fetch(boardImageDataUrl)).blob(); body.append('image', new File([imgBlob], 'cover.png', { type: imgBlob.type || 'image/png' })); } catch { /* image is optional */ }
     }
-    const response = await fetch(`/api/rooms/${encodeURIComponent(state.code)}/soundboard`, { method: 'POST', body, signal: controller.signal });
+    const identity = new URLSearchParams({ participantId: state.selfId || '', deviceId: state.deviceId || '' });
+    const response = await fetch(`/api/rooms/${encodeURIComponent(state.code)}/soundboard?${identity}`, { method: 'POST', body, signal: controller.signal });
     const data = await response.json().catch(() => ({}));
     if (!response.ok) throw new Error(data.error === 'board-full' ? 'soundboard.boardFull' : 'error.generic');
     toast(t('soundboard.myShared'), 'info', 2400);
@@ -5616,7 +5627,9 @@ async function addCustomSound() {
     body.append('emojiId', els.boardEmoji?.value || 'star');
     body.append('addedById', state.selfId || '');
     body.append('addedBy', state.selfName || '');
-    const response = await fetch(`/api/rooms/${encodeURIComponent(state.code)}/soundboard`, { method: 'POST', body, signal: controller.signal });
+    body.append('deviceId', state.deviceId || '');
+    const identity = new URLSearchParams({ participantId: state.selfId || '', deviceId: state.deviceId || '' });
+    const response = await fetch(`/api/rooms/${encodeURIComponent(state.code)}/soundboard?${identity}`, { method: 'POST', body, signal: controller.signal });
     const data = await response.json().catch(() => ({}));
     if (!response.ok) {
       const key = data.error === 'board-full' ? 'soundboard.boardFull'

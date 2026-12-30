@@ -95,6 +95,7 @@ test('custom sound uploads to a room, relays, and deletes when last person leave
     // Non-audio upload is rejected.
     const badForm = new FormData();
     badForm.append('file', new Blob(['hello'], { type: 'text/plain' }), 'note.txt');
+    badForm.append('addedById', ja.self.id);
     const badRes = await fetch(`${url}/api/rooms/${code}/soundboard`, { method: 'POST', body: badForm });
     assert.equal(badRes.status, 415);
 
@@ -117,9 +118,10 @@ test('custom sounds do not leak into the next session of the same room code', as
   const s1 = ioClient(url, { transports: ['websocket'] });
   try {
     await onceConnect(s1);
-    await ack(s1, 'room:join', { code, name: 'Solo', deviceId: 'device-cb-solo' });
+    const soloJoin = await ack(s1, 'room:join', { code, name: 'Solo', deviceId: 'device-cb-solo' });
     const form = new FormData();
     form.append('file', new Blob([wavBytes()], { type: 'audio/wav' }), 'solo.wav');
+    form.append('addedById', soloJoin.self.id);
     form.append('name', 'Solo');
     form.append('emojiId', 'star');
     const res = await fetch(`${url}/api/rooms/${code}/soundboard`, { method: 'POST', body: form });

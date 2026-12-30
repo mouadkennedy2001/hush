@@ -70,8 +70,8 @@ const STEPS = Object.freeze({
       selector: '#invite-copy',
       enTitle: 'Invite people',
       arTitle: 'ادعُ الأشخاص',
-      en: 'Copy the invite link (or open it in the desktop app when installed) and share it.',
-      ar: 'انسخ رابط الدعوة (أو افتحه في تطبيق سطح المكتب عند تثبيته) وشاركه.'
+      en: 'Copy the invite link and share it.',
+      ar: 'انسخ رابط الدعوة وشاركه.'
     }
   ],
   server: [

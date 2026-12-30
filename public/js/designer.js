@@ -1,6 +1,8 @@
 import { initI18n, onLanguageChange, t, getLanguage } from './i18n.js';
 import { initTheme } from './theme.js';
 import { getDeviceId } from './servers.js';
+import { getAccountToken } from './accounts.js';
+import { ensureDeviceProofToken } from './device-keys.js';
 import { emojiUrl } from './emoji.js';
 import { applyStoreCosmetics } from './store-applied.js';
 
@@ -96,7 +98,7 @@ function defaultState() {
     grad1: '#111827', grad2: '#312e81', grad3: '#7c5cff', gradAngle: 135,
     nameColor: '#8b5cf6', nameColor2: '#f59e0b', nameColor3: '#ec4899', nameSecondary: '#39c2d7',
     themeAccent: '#7c5cff', themeWash: '#ede9fe',
-    animation: 'shine', pattern: 'none', border: 'none', font: 'inherit',
+    animation: 'shine', pattern: 'none', border: 'none', font: 'inherit', shadow: 'none',
     emojiIds: ['sparkles', 'fire', 'crown'],
     soundIds: ['coin', 'success'],
     priceMode: 'free', priceCoins: 3,
@@ -143,11 +145,21 @@ function slugify(value) {
 }
 
 async function requestJson(url, options = {}) {
+  const { headers: optionHeaders, ...rest } = options;
+  const headers = { 'Content-Type': 'application/json', ...(optionHeaders || {}) };
+  // v15.26: designer writes are store writes — carry the device proof
+  // when this device has a signing key enrolled.
+  if (String(rest.method || 'GET').toUpperCase() === 'POST' && String(url).startsWith('/api/store/')) {
+    try {
+      const token = await ensureDeviceProofToken({ accountToken: getAccountToken() });
+      if (token) headers['X-Hush-Device-Proof'] = token;
+    } catch { /* header is best-effort for not-yet-enrolled devices */ }
+  }
   const response = await fetch(url, {
     cache: 'no-store',
     credentials: 'same-origin',
-    headers: { 'Content-Type': 'application/json', ...(options.headers || {}) },
-    ...options
+    ...rest,
+    headers
   });
   const data = await response.json().catch(() => ({}));
   if (!response.ok) {
@@ -238,6 +250,14 @@ function renderPreview() {
       : '';
     els.previewName.style.webkitBackgroundClip = state.type === 'name-color' && state.animation === 'shine' ? 'text' : '';
     els.previewName.style.webkitTextFillColor = state.type === 'name-color' && state.animation === 'shine' ? 'transparent' : '';
+    // v15.27: text-shadow preset previews inline (mirrors store.css classes).
+    const shadowPresets = {
+      soft: '0 1px 2px rgba(15, 23, 42, 0.35)',
+      hard: '2px 2px 0 rgba(15, 23, 42, 0.4)',
+      neon: `0 0 6px ${state.nameColor}, 0 0 14px ${state.nameColor2}`
+    };
+    els.previewName.style.textShadow = state.type === 'name-color' && shadowPresets[state.shadow]
+      ? shadowPresets[state.shadow] : '';
     els.previewName.className = `store-preview-name designer-name font-${state.font} ${borderClass('designer')} ${state.type === 'name-color' ? animationClass('designer') : ''}`.trim();
     // v15.22 contrast warning (mirrors the server guard in cleanPayload).
     const nearWhite = state.type === 'name-color'
@@ -333,6 +353,8 @@ function buildPayload() {
         color3: state.nameColor3,
         secondary: state.nameSecondary,
         ...(state.font !== 'inherit' ? { font: state.font } : {}),
+        // v15.27: text-shadow preset (soft/hard/neon).
+        ...(state.shadow && state.shadow !== 'none' ? { shadow: state.shadow } : {}),
         ...(state.animation && state.animation !== 'none' ? { animation: state.animation } : {}),
         ...(state.border && state.border !== 'none' ? { border: state.border } : {})
       };
@@ -371,6 +393,7 @@ function syncStateFromInputs() {
   state.pattern = segValue('designer-pattern') || 'none';
   state.border = segValue('designer-border') || 'none';
   state.font = segValue('designer-font') || 'inherit';
+  state.shadow = segValue('designer-shadow') || 'none';
   state.priceMode = segValue('designer-price-mode') || 'free';
 }
 
@@ -398,6 +421,7 @@ function syncInputsFromState() {
   setSegValue('designer-pattern', state.pattern);
   setSegValue('designer-border', state.border || 'none');
   setSegValue('designer-font', state.font);
+  setSegValue('designer-shadow', state.shadow || 'none');
   setSegValue('designer-price-mode', state.priceMode);
   syncPickers();
 }
@@ -437,7 +461,7 @@ const TEMPLATES = {
   }),
   name: () => ({
     type: 'name-color', nameColor: '#8b5cf6', nameColor2: '#f59e0b', nameColor3: '#ec4899', nameSecondary: '#39c2d7',
-    animation: 'shine', pattern: 'none', border: 'dotted', font: 'handwritten'
+    animation: 'shine', pattern: 'none', border: 'dotted', font: 'handwritten', shadow: 'soft'
   }),
   theme: () => ({
     type: 'theme', themeAccent: '#0284c7', themeWash: '#e0f2fe',
@@ -566,10 +590,11 @@ els.importBtn?.addEventListener('click', () => els.importFile?.click());
 // enum values, bounded numbers and id lists. Anything off-spec falls back
 // to the default instead of reaching the DOM CSSOM.
 const DESIGNER_TYPES = new Set(['avatar-frame', 'banner', 'name-color', 'theme', 'emoji-pack', 'sound-pack']);
-const DESIGNER_ANIMATIONS = new Set(['none', 'pulse', 'shine', 'spin', 'float', 'bounce', 'glow', 'wiggle']);
-const DESIGNER_PATTERNS = new Set(['none', 'dots', 'stripes', 'grid', 'sparkle', 'waves', 'bubbles', 'confetti']);
-const DESIGNER_BORDERS = new Set(['none', 'solid', 'double', 'dashed', 'dotted', 'ridge', 'groove']);
-const DESIGNER_FONTS = new Set(['inherit', 'bold', 'rounded', 'mono', 'serif', 'handwritten']);
+const DESIGNER_ANIMATIONS = new Set(['none', 'pulse', 'shine', 'spin', 'float', 'bounce', 'glow', 'wiggle', 'sway', 'twinkle']);
+const DESIGNER_PATTERNS = new Set(['none', 'dots', 'stripes', 'grid', 'sparkle', 'waves', 'bubbles', 'confetti', 'rays', 'stars']);
+const DESIGNER_BORDERS = new Set(['none', 'solid', 'double', 'dashed', 'dotted', 'ridge', 'groove', 'outset']);
+const DESIGNER_FONTS = new Set(['inherit', 'bold', 'rounded', 'mono', 'serif', 'handwritten', 'condensed', 'spaced']);
+const DESIGNER_SHADOWS = new Set(['none', 'soft', 'hard', 'neon']);
 function cleanHexColor(value, fallback) {
   return /^#[0-9a-f]{6}$/i.test(String(value ?? '')) ? String(value) : fallback;
 }
@@ -610,6 +635,7 @@ function sanitizeImportedState(raw) {
     pattern: cleanEnumValue(raw.pattern, DESIGNER_PATTERNS, base.pattern),
     border: cleanEnumValue(raw.border, DESIGNER_BORDERS, base.border),
     font: cleanEnumValue(raw.font, DESIGNER_FONTS, base.font),
+    shadow: cleanEnumValue(raw.shadow, DESIGNER_SHADOWS, base.shadow),
     emojiIds: cleanIdList(raw.emojiIds, 24, base.emojiIds),
     soundIds: cleanIdList(raw.soundIds, 12, base.soundIds),
     priceMode: raw.priceMode === 'coins' ? 'coins' : 'free',
@@ -696,6 +722,8 @@ function stateFromPublishedItem(item) {
   if (payload.pattern) next.pattern = payload.pattern;
   if (payload.border) next.border = payload.border;
   if (payload.font) next.font = payload.font;
+  // v15.27: text-shadow preset round-trips through published edits.
+  if (payload.shadow) next.shadow = payload.shadow;
   if (Array.isArray(payload.emojiIds)) next.emojiIds = [...payload.emojiIds];
   if (Array.isArray(payload.soundIds)) next.soundIds = [...payload.soundIds];
   return next;
@@ -759,12 +787,14 @@ function applyPreset(preset) {
 function randomize() {
   const preset = PRESETS[Math.floor(Math.random() * PRESETS.length)];
   applyPreset(preset);
-  const animations = ['pulse', 'shine', 'spin', 'float', 'bounce', 'glow', 'wiggle', 'none'];
-  const patterns = ['dots', 'stripes', 'grid', 'sparkle', 'waves', 'bubbles', 'confetti', 'none'];
-  const borders = ['none', 'solid', 'double', 'dashed', 'dotted', 'ridge', 'groove'];
+  const animations = ['pulse', 'shine', 'spin', 'float', 'bounce', 'glow', 'wiggle', 'sway', 'twinkle', 'none'];
+  const patterns = ['dots', 'stripes', 'grid', 'sparkle', 'waves', 'bubbles', 'confetti', 'rays', 'stars', 'none'];
+  const borders = ['none', 'solid', 'double', 'dashed', 'dotted', 'ridge', 'groove', 'outset'];
+  const shadows = ['none', 'soft', 'hard', 'neon'];
   state.animation = animations[Math.floor(Math.random() * animations.length)];
   state.pattern = patterns[Math.floor(Math.random() * patterns.length)];
   state.border = borders[Math.floor(Math.random() * borders.length)];
+  state.shadow = shadows[Math.floor(Math.random() * shadows.length)];
   state.gradAngle = [45, 90, 135, 180, 225][Math.floor(Math.random() * 5)];
   syncInputsFromState();
   refresh();
@@ -922,6 +952,7 @@ wireSegmented('designer-animation', (value) => { state.animation = value; });
 wireSegmented('designer-pattern', (value) => { state.pattern = value; });
 wireSegmented('designer-border', (value) => { state.border = value; });
 wireSegmented('designer-font', (value) => { state.font = value; });
+wireSegmented('designer-shadow', (value) => { state.shadow = value; });
 wireSegmented('designer-price-mode', (value) => { state.priceMode = value; });
 
 for (const input of Object.values(inputs)) {

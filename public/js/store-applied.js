@@ -22,10 +22,12 @@ const STORE_VARS = [
   '--store-badge-accent'
 ];
 // v15.22: keep these in sync with src/store-catalog.js vocabularies.
-const STORE_ANIMATIONS = new Set(['pulse', 'shine', 'spin', 'float', 'bounce', 'glow', 'wiggle']);
-const STORE_PATTERNS = new Set(['dots', 'stripes', 'grid', 'sparkle', 'waves', 'bubbles', 'confetti']);
-const STORE_BORDERS = new Set(['solid', 'double', 'dashed', 'dotted', 'ridge', 'groove']);
-const STORE_FONTS = new Set(['bold', 'rounded', 'mono', 'serif', 'handwritten']);
+// v15.27 adds sway/twinkle, rays/stars, outset, condensed/spaced + shadows.
+const STORE_ANIMATIONS = new Set(['pulse', 'shine', 'spin', 'float', 'bounce', 'glow', 'wiggle', 'sway', 'twinkle']);
+const STORE_PATTERNS = new Set(['dots', 'stripes', 'grid', 'sparkle', 'waves', 'bubbles', 'confetti', 'rays', 'stars']);
+const STORE_BORDERS = new Set(['solid', 'double', 'dashed', 'dotted', 'ridge', 'groove', 'outset']);
+const STORE_FONTS = new Set(['bold', 'rounded', 'mono', 'serif', 'handwritten', 'condensed', 'spaced']);
+const STORE_SHADOWS = new Set(['soft', 'hard', 'neon']);
 
 function safeColor(value) {
   const color = String(value || '').trim();
@@ -45,6 +47,7 @@ export function applyStoreCosmetics(profile) {
       cls.startsWith('store-equipped-') || cls.startsWith('store-item-')
       || cls.startsWith('store-anim-') || cls.startsWith('store-pattern-')
       || cls.startsWith('store-border-') || cls.startsWith('store-font-')
+      || cls.startsWith('store-shadow-')
     ) body.classList.remove(cls);
   }
   for (const name of STORE_VARS) body.style.removeProperty(name);
@@ -109,6 +112,9 @@ export function applyStoreCosmetics(profile) {
     if (STORE_BORDERS.has(border)) body.classList.add(`store-border-${border}`);
     const font = String(payload.font || '');
     if (STORE_FONTS.has(font)) body.classList.add(`store-font-${font}`);
+    // v15.27: text-shadow preset for name designs.
+    const shadow = String(payload.shadow || '');
+    if (STORE_SHADOWS.has(shadow)) body.classList.add(`store-shadow-${shadow}`);
   }
 }
 

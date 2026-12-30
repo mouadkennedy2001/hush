@@ -18,6 +18,9 @@ html[dir="rtl"] .ping-badge, html[dir="rtl"] .session-timer { flex-direction: ro
 
 html {
   scroll-behavior: smooth;
+  /* v15.27: stop mobile browsers inflating text on rotation. */
+  -webkit-text-size-adjust: 100%;
+  text-size-adjust: 100%;
 }
 
 body {
@@ -32,6 +35,10 @@ body {
   text-rendering: optimizeLegibility;
   font-feature-settings: "cv11", "ss01";
   letter-spacing: -0.011em;
+  /* v15.27: stray decorative absolutes must never widen the page.
+     `clip` (unlike `hidden`) creates no scroll container, so sticky
+     bars inside the shells keep working. */
+  overflow-x: clip;
 }
 
 /* Dark mode ambience: layered blue glows + hairline grid over the base. */

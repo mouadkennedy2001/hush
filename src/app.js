@@ -1,7 +1,7 @@
 import http from 'node:http';
 import os from 'node:os';
 import path from 'node:path';
-import { randomUUID } from 'node:crypto';
+import { randomUUID, createHash } from 'node:crypto';
 import { mkdirSync, promises as fs } from 'node:fs';
 import { fileURLToPath } from 'node:url';
 
@@ -16,12 +16,15 @@ import { ServerManager, cleanServerName, cleanChannelName, cleanChannelType, cle
 import { attachRealtime } from './realtime.js';
 import { SessionStore, sessions as defaultSessionsStore } from './sessions.js';
 import { createSupabaseServerStore } from './supabase-server-store.js';
+import { createSupabaseRoomStore } from './supabase-room-store.js';
+import { createAdapter } from '@socket.io/redis-adapter';
+import Redis from 'ioredis';
 import { createHushStoreStore } from './store-store.js';
 import { createPingServer } from '../PING OP/src/server.js';
 import { FeedbackStore, DEFAULT_CYCLE_DAYS, DEFAULT_GRACE_DAYS, DEFAULT_MAX_CHECKED, cleanVoterId } from './feedback.js';
 import { isGiphyConfigured, searchGifs, trendingGifs, randomGif, getGifById } from './giphy.js';
 import { buildIceServers, describeTurn } from './ice.js';
-import { createAccountService } from './accounts.js';
+import { createAccountService, cleanAccountDeviceId } from './accounts.js';
 import { RoomKeyManager, cleanKeyScopeId, cleanKeyFingerprint, cleanWrappedKey } from './room-keys.js';
 import { AnonymizedMetrics } from './metrics.js';
 import {
@@ -221,6 +224,49 @@ async function verifiedUploadMime(file, allowedExtensions, allowedMimes) {
   return null;
 }
 
+async function migrateLocalRoomFiles(uploadsDir, roomStore) {
+  if (!roomStore) return;
+  const contentTypes = new Map([
+    ['.png', 'image/png'], ['.jpg', 'image/jpeg'], ['.jpeg', 'image/jpeg'],
+    ['.gif', 'image/gif'], ['.webp', 'image/webp'], ['.avif', 'image/avif'],
+    ['.pdf', 'application/pdf'], ['.txt', 'text/plain'], ['.md', 'text/markdown'],
+    ['.csv', 'text/csv'], ['.html', 'text/plain'], ['.htm', 'text/plain'],
+    ['.json', 'text/plain'], ['.log', 'text/plain'], ['.zip', 'application/zip'],
+    ['.rar', 'application/x-rar-compressed'], ['.7z', 'application/x-7z-compressed'],
+    ['.tar', 'application/x-tar'], ['.gz', 'application/gzip'],
+    ['.mp3', 'audio/mpeg'], ['.wav', 'audio/wav'], ['.ogg', 'audio/ogg'],
+    ['.oga', 'audio/ogg'], ['.opus', 'audio/opus'], ['.m4a', 'audio/mp4'],
+    ['.webm', 'video/webm'],
+    ['.mp4', 'video/mp4'], ['.m4v', 'video/mp4'], ['.mov', 'video/quicktime'],
+    ['.ogv', 'video/ogg']
+  ]);
+  for (const entry of await fs.readdir(uploadsDir, { withFileTypes: true })) {
+    if (!entry.isDirectory()) continue;
+    const code = entry.name.toUpperCase();
+    if (!/^[A-Z0-9]{4,12}$/.test(code)) continue;
+    const root = path.join(uploadsDir, entry.name);
+    const walk = async (directory, relativeDirectory = '') => {
+      for (const child of await fs.readdir(directory, { withFileTypes: true })) {
+        const relativePath = relativeDirectory ? `${relativeDirectory}/${child.name}` : child.name;
+        const localPath = path.join(directory, child.name);
+        if (child.isDirectory()) {
+          await walk(localPath, relativePath);
+        } else if (child.isFile()) {
+          const extension = path.extname(child.name).toLowerCase();
+          await roomStore.uploadFile(
+            code,
+            relativePath,
+            localPath,
+            contentTypes.get(extension) || 'application/octet-stream'
+          );
+          await fs.unlink(localPath);
+        }
+      }
+    };
+    await walk(root);
+  }
+}
+
 async function migrateLocalServerFiles(uploadsDir, serverStore) {
   if (!serverStore) return;
   const contentTypes = new Map([
@@ -274,6 +320,7 @@ export async function createHushServer({
   historyTtlMs,
   log = console,
   serverStore: injectedServerStore,
+  roomStore: injectedRoomStore,
   hushStore: injectedHushStore,
   feedbackStore: injectedFeedbackStore,
   accountService: injectedAccounts,
@@ -284,9 +331,16 @@ export async function createHushServer({
   await fs.mkdir(dataDir, { recursive: true });
   await fs.mkdir(uploadsDir, { recursive: true });
 
-  const serverStore = injectedServerStore === undefined
-    ? await createSupabaseServerStore({ log })
-    : injectedServerStore;
+  // Under `node --test` (NODE_TEST_CONTEXT), never auto-connect ambient
+  // SUPABASE_URL/keys to the real cloud project: tests get local storage unless
+  // they explicitly inject a store. Prevents polluting production tables/files.
+  const isTestRunner = Boolean(process.env.NODE_TEST_CONTEXT);
+  const serverStore = injectedServerStore !== undefined
+    ? injectedServerStore
+    : (isTestRunner ? null : await createSupabaseServerStore({ log }));
+  const roomStore = injectedRoomStore !== undefined
+    ? injectedRoomStore
+    : (!isTestRunner && injectedServerStore === undefined ? await createSupabaseRoomStore({ log }) : null);
   const hushGuard = createHushGuard({ mode: hushGuardMode, scanner: hushGuardScanner || undefined, log });
   // v15.2 audit log: bounded in-memory ring + JSONL file, shared by rooms
   // and servers. Best-effort persistence; never blocks a request.
@@ -294,13 +348,14 @@ export async function createHushServer({
   await audit.init();
   const readJsonCached = createJsonFileCache();
   const uploadTtlMs = uploadTtlMsFromEnv();
-  const rooms = new RoomManager({ dataDir, uploadsDir, idleTtlMs, historyTtlMs, uploadTtlMs, log });
+  const rooms = new RoomManager({ dataDir, uploadsDir, idleTtlMs, historyTtlMs, uploadTtlMs, roomStore, log });
   await rooms.init();
   // Servers are a SEPARATE system from rooms: own manager, own storage,
   // own chat files. No room codes involved.
   const servers = new ServerManager({ dataDir, uploadsDir, uploadTtlMs, log, serverStore });
   await servers.init();
   await migrateLocalServerFiles(uploadsDir, serverStore);
+  await migrateLocalRoomFiles(uploadsDir, roomStore);
   // Public feedback board: bug reports + feature suggestions, stored on the
   // server (data/feedback.json) so votes are shared by every visitor.
   // Lifecycle defaults: 30-day voting window, 2-day grace, one ✓ winner.
@@ -319,7 +374,7 @@ export async function createHushServer({
   // schema is installed, otherwise in data/hush-store.json. Ownership is
   // keyed by the same deviceId used everywhere else (no accounts).
   const store = injectedHushStore === undefined
-    ? await createHushStoreStore({ dataDir, log })
+    ? await createHushStoreStore({ dataDir, log, ...(isTestRunner ? { env: {} } : {}) })
     : injectedHushStore;
   if (store && typeof store.init === 'function') await store.init();
   // Accounts/sessions/devices (v15.12): Supabase Auth when configured,
@@ -327,7 +382,7 @@ export async function createHushServer({
   // only — no user content ever enters them.
   const metrics = injectedMetrics || new AnonymizedMetrics();
   const accounts = injectedAccounts === undefined
-    ? createAccountService({ dataDir, log, metrics })
+    ? createAccountService({ dataDir, log, metrics, ...(isTestRunner ? { env: {} } : {}) })
     : injectedAccounts;
   if (accounts && typeof accounts.init === 'function') await accounts.init();
   const roomKeys = new RoomKeyManager();
@@ -384,6 +439,18 @@ export async function createHushServer({
     }
   });
 
+  const redisUrl = (process.env.HUSH_REDIS_URL || process.env.REDIS_URL || '').trim();
+  let redisPub = null;
+  let redisSub = null;
+  if (redisUrl) {
+    redisPub = new Redis(redisUrl, { lazyConnect: false, maxRetriesPerRequest: 2 });
+    redisSub = redisPub.duplicate();
+    redisPub.on('error', (error) => log.warn?.('Redis pub error:', error.message));
+    redisSub.on('error', (error) => log.warn?.('Redis sub error:', error.message));
+    io.adapter(createAdapter(redisPub, redisSub));
+    log.info?.('Socket.IO Redis adapter enabled.');
+  }
+
   // PING OP socket echo lives in the library; realtime owns everything else.
   const pingVersion = pingOpServer.getStats()?.version || '1.6.0';
   pingOpServer.attach(io);
@@ -415,9 +482,12 @@ export async function createHushServer({
   app.set('trust proxy', process.env.HUSH_TRUST_PROXY === '1' ? 1 : 0);
 
   app.use((req, res, next) => {
+    const discordEnabled = Boolean(String(process.env.DISCORD_CLIENT_ID || '').trim());
     res.setHeader('X-Content-Type-Options', 'nosniff');
     res.setHeader('Referrer-Policy', 'strict-origin-when-cross-origin');
-    res.setHeader('X-Frame-Options', 'DENY');
+    // Discord Activities run inside a discord.com iframe. Only relax framing
+    // when DISCORD_CLIENT_ID is explicitly configured.
+    if (!discordEnabled) res.setHeader('X-Frame-Options', 'DENY');
     // HSTS: browsers ignore it on plain-http localhost, but behind HTTPS
     // (reverse proxy / direct TLS) it pins the origin to HTTPS for a year.
     res.setHeader('Strict-Transport-Security', 'max-age=31536000; includeSubDomains');
@@ -450,9 +520,13 @@ export async function createHushServer({
         // YouTube plays through a synchronized nocookie iframe only.
         "media-src 'self' blob: https:",
         "frame-src https://www.youtube.com https://www.youtube-nocookie.com",
-        "connect-src 'self' ws: wss:",
+        discordEnabled
+          ? "connect-src 'self' ws: wss: https://discord.com https://*.discord.com"
+          : "connect-src 'self' ws: wss:",
         "object-src 'none'",
-        "frame-ancestors 'none'",
+        discordEnabled
+          ? 'frame-ancestors https://discord.com https://*.discord.com'
+          : "frame-ancestors 'none'",
         "base-uri 'self'",
         "form-action 'self'"
       ].join('; ')
@@ -578,11 +652,45 @@ export async function createHushServer({
     const code = error?.code || 'account-failed';
     const status = {
       'invalid-email': 400, 'weak-password': 400, 'invalid-device-key': 400, 'invalid-token': 400,
+      'invalid-device-id': 400,
       'email-in-use': 409, 'invalid-credentials': 401, 'email-not-confirmed': 403,
-      'device-not-found': 404, 'account-not-found': 404, 'auth-upstream': 502, 'auth-rate-limited': 429
+      'device-not-found': 404, 'account-not-found': 404, 'auth-upstream': 502, 'auth-rate-limited': 429,
+      'device-key-conflict': 409, 'device-signing-key-required': 409, 'device-revoked': 403,
+      'invalid-device-proof': 401
     }[code] || 400;
     metrics.recordError(code);
     return res.status(status).json({ error: code });
+  };
+
+  // Signed device proofs (v15.26): deviceId-keyed write routes (Store,
+  // profile picture) historically trusted the bare deviceId in the URL.
+  // Once a device enrolls a signing key, those routes additionally
+  // require either a short-lived proof token (X-Hush-Device-Proof,
+  // minted by POST /api/device-proofs/verify) or a valid account
+  // session bound to the same device. Devices that never enroll keep
+  // the legacy path, so adoption is incremental and never a lockout.
+  const requireDeviceProofIfRegistered = async (req, res, next) => {
+    try {
+      const deviceId = cleanAccountDeviceId(
+        req.params?.deviceId || req.params?.id || req.body?.deviceId || req.query?.deviceId || ''
+      );
+      if (!deviceId || typeof accounts.deviceRequiresProof !== 'function' || !accounts.deviceRequiresProof(deviceId)) {
+        return next();
+      }
+      const proofToken = req.get('X-Hush-Device-Proof') || req.body?.deviceProof || '';
+      if (typeof accounts.validateDeviceProof === 'function'
+        && accounts.validateDeviceProof(proofToken, { deviceId })) {
+        return next();
+      }
+      const token = bearerToken(req);
+      if (token && typeof accounts.validateSession === 'function') {
+        const session = await accounts.validateSession(token, { deviceId });
+        if (session?.sessionDeviceId === deviceId) return next();
+      }
+      return res.status(403).json({ error: 'device-proof-required' });
+    } catch (error) {
+      return next(error);
+    }
   };
 
   app.post('/api/accounts/register', accountAuthLimit, async (req, res, next) => {
@@ -590,7 +698,8 @@ export async function createHushServer({
       const body = req.body || {};
       const result = await accounts.register({
         email: body.email, password: body.password, deviceId: body.deviceId,
-        fingerprint: body.fingerprint, publicKey: body.publicKey, deviceLabel: body.deviceLabel || body.label,
+        fingerprint: body.fingerprint, publicKey: body.publicKey, signingPublicKey: body.signingPublicKey,
+        deviceLabel: body.deviceLabel || body.label,
         baseUrl: accountBaseUrl(req)
       });
       res.status(201).json({ ok: true, token: result.token, account: result.account, device: result.device });
@@ -602,7 +711,8 @@ export async function createHushServer({
       const body = req.body || {};
       const result = await accounts.login({
         email: body.email, password: body.password, deviceId: body.deviceId,
-        fingerprint: body.fingerprint, publicKey: body.publicKey, deviceLabel: body.deviceLabel || body.label
+        fingerprint: body.fingerprint, publicKey: body.publicKey, signingPublicKey: body.signingPublicKey,
+        deviceLabel: body.deviceLabel || body.label
       });
       res.json({ ok: true, token: result.token, account: result.account, device: result.device });
     } catch (error) { accountRouteError(res, error); }
@@ -689,14 +799,60 @@ export async function createHushServer({
 
   // Device public keys: guests may register too (no account needed), so
   // room-key wrapping works before sign-up. Public keys are public.
+  // v15.26: with a valid account bearer token the same call links the
+  // keys (incl. the signing key) to that account instead of taking the
+  // unauthenticated guest path — that is how an already-signed-in
+  // device enrolls its signing key without a fresh password sign-in.
   app.post('/api/device-keys', accountWriteLimit, async (req, res, next) => {
     try {
       const body = req.body || {};
-      const device = await accounts.registerGuestDeviceKey({
-        deviceId: body.deviceId, fingerprint: body.fingerprint,
-        publicKey: body.publicKey, label: body.label || body.deviceLabel
-      });
+      const token = bearerToken(req);
+      let device = null;
+      if (token && typeof accounts.validateSession === 'function'
+        && typeof accounts.registerAccountDeviceKey === 'function') {
+        const session = await accounts.validateSession(token, { deviceId: body.deviceId });
+        if (session?.account) {
+          device = await accounts.registerAccountDeviceKey({
+            accountId: session.account.id,
+            deviceId: body.deviceId, fingerprint: body.fingerprint,
+            publicKey: body.publicKey, signingPublicKey: body.signingPublicKey,
+            label: body.label || body.deviceLabel
+          });
+        }
+      }
+      if (!device) {
+        device = await accounts.registerGuestDeviceKey({
+          deviceId: body.deviceId, fingerprint: body.fingerprint,
+          publicKey: body.publicKey, signingPublicKey: body.signingPublicKey,
+          label: body.label || body.deviceLabel
+        });
+      }
       res.status(201).json({ ok: true, device });
+    } catch (error) { accountRouteError(res, error); }
+  });
+
+  // Signed device proofs (v15.26): challenge → client signs the
+  // canonical message with its non-exportable ECDSA key → verify
+  // mints a 10-minute proof token bound to the deviceId. Neither the
+  // nonce nor the proof token is ever stored raw server-side.
+  const deviceProofLimit = rateLimiter({ windowMs: 60_000, max: 60 });
+  app.post('/api/device-proofs/challenge', deviceProofLimit, async (req, res, next) => {
+    try {
+      const body = req.body || {};
+      const result = await accounts.createDeviceProofChallenge({
+        deviceId: body.deviceId, purpose: body.purpose
+      });
+      res.json({ ok: true, ...result });
+    } catch (error) { accountRouteError(res, error); }
+  });
+
+  app.post('/api/device-proofs/verify', deviceProofLimit, async (req, res, next) => {
+    try {
+      const body = req.body || {};
+      const result = await accounts.verifyDeviceProof({
+        deviceId: body.deviceId, nonce: body.nonce, signature: body.signature
+      });
+      res.json({ ok: true, ...result });
     } catch (error) { accountRouteError(res, error); }
   });
 
@@ -904,6 +1060,87 @@ export async function createHushServer({
     res.json({ ok: true, name: 'hush', version: HUSH_VERSION, channel: 'stable' });
   });
 
+  // Discord Activity (embedded app) support. Disabled unless DISCORD_CLIENT_ID
+  // is set. DISCORD_CLIENT_SECRET is server-only and never returned to clients.
+  const discordConfig = () => ({
+    clientId: String(process.env.DISCORD_CLIENT_ID || '').trim(),
+    clientSecret: String(process.env.DISCORD_CLIENT_SECRET || '').trim()
+  });
+
+  app.get('/api/discord/config', (req, res) => {
+    res.setHeader('Cache-Control', 'no-store');
+    const { clientId } = discordConfig();
+    res.json({ ok: true, enabled: Boolean(clientId), clientId: clientId || null });
+  });
+
+  const discordTokenLimit = rateLimiter({ windowMs: 60_000, max: 30 });
+  app.post('/api/discord/activity/token', discordTokenLimit, async (req, res) => {
+    res.setHeader('Cache-Control', 'no-store');
+    const { clientId, clientSecret } = discordConfig();
+    if (!clientId || !clientSecret) {
+      return res.status(503).json({ ok: false, error: 'discord-not-configured' });
+    }
+    const code = String(req.body?.code ?? '');
+    if (!/^[A-Za-z0-9_-]{1,256}$/.test(code)) {
+      return res.status(400).json({ ok: false, error: 'invalid-discord-code' });
+    }
+    try {
+      const upstream = await fetch('https://discord.com/api/oauth2/token', {
+        method: 'POST',
+        headers: { 'Content-Type': 'application/x-www-form-urlencoded' },
+        body: new URLSearchParams({
+          client_id: clientId,
+          client_secret: clientSecret,
+          grant_type: 'authorization_code',
+          code
+        }),
+        signal: AbortSignal.timeout(10_000)
+      });
+      if (!upstream.ok) {
+        log.warn?.(`Discord token exchange failed with status ${upstream.status}`);
+        return res.status(502).json({ ok: false, error: 'discord-token-exchange-failed' });
+      }
+      const payload = await upstream.json();
+      const accessToken = typeof payload?.access_token === 'string' ? payload.access_token : '';
+      if (!accessToken) return res.status(502).json({ ok: false, error: 'discord-token-exchange-failed' });
+      // Only the short-lived access token is needed by DiscordSDK.authenticate;
+      // refresh tokens and client secrets stay on the server.
+      return res.json({ ok: true, access_token: accessToken });
+    } catch (error) {
+      log.warn?.(`Discord token exchange error: ${error.message}`);
+      return res.status(502).json({ ok: false, error: 'discord-token-exchange-failed' });
+    }
+  });
+
+  // Map a Discord channel/instance to a deterministic, server-created Hush room
+  // so every member launching the Activity in the same channel lands together.
+  const discordRoomLimit = rateLimiter({ windowMs: 60_000, max: 30 });
+  app.post('/api/discord/room', discordRoomLimit, async (req, res, next) => {
+    try {
+      res.setHeader('Cache-Control', 'no-store');
+      const { clientId } = discordConfig();
+      if (!clientId) return res.status(503).json({ ok: false, error: 'discord-not-configured' });
+      const channelId = String(req.body?.channelId ?? '').trim();
+      const instanceId = String(req.body?.instanceId ?? '').trim();
+      if (!/^[A-Za-z0-9_-]{0,64}$/.test(channelId) || !/^[A-Za-z0-9_-]{0,64}$/.test(instanceId)
+        || (!channelId && !instanceId)) {
+        return res.status(400).json({ ok: false, error: 'invalid-discord-context' });
+      }
+      const alphabet = 'ABCDEFGHJKLMNPQRSTUVWXYZ23456789';
+      const digest = createHash('sha256')
+        .update(`hush-discord-room:v1:${channelId || instanceId}`)
+        .digest();
+      let code = '';
+      for (let i = 0; i < 6; i += 1) code += alphabet[digest[i] % alphabet.length];
+      const room = await rooms.getOrCreate(code);
+      const name = String(req.body?.name ?? '').trim();
+      if (name && !room.name) await rooms.setRoomName(room, name.slice(0, 40));
+      return res.json({ ok: true, code, formatted: formatCode(code), url: `/r/${code}?discord=1` });
+    } catch (error) {
+      return next(error);
+    }
+  });
+
   // Live Steam player counts for the "Playing now" chips (v15.20). Needs a
   // free STEAM_API_KEY on the host; without one it reports available:false
   // and clients hide the counter (artwork still works, no key required).
@@ -956,7 +1193,7 @@ export async function createHushServer({
     storage: multer.memoryStorage(),
     limits: { fileSize: 2 * 1024 * 1024, files: 1 }
   }).single('file');
-  app.post('/api/profiles/:id/picture', profileUploadLimit, profileUpload, async (req, res, next) => {
+  app.post('/api/profiles/:id/picture', profileUploadLimit, requireDeviceProofIfRegistered, profileUpload, async (req, res, next) => {
     try {
       if (!req.file) return res.status(400).json({ error: 'missing-file' });
       const guardFailure = hushGuardHttpFailure(await hushGuard.inspectBuffer(req.file.buffer, { route: 'profile-picture' }));
@@ -1050,7 +1287,7 @@ export async function createHushServer({
     }
   });
 
-  app.post('/api/store/:deviceId/claim', storeWriteLimit, async (req, res, next) => {
+  app.post('/api/store/:deviceId/claim', storeWriteLimit, requireDeviceProofIfRegistered, async (req, res, next) => {
     try {
       const itemId = req.body?.itemId ?? req.body?.item_id ?? '';
       const profile = await withProfilePicture(await store.claim(req.params.deviceId, itemId));
@@ -1061,7 +1298,7 @@ export async function createHushServer({
     }
   });
 
-  app.post('/api/store/:deviceId/equip', storeWriteLimit, async (req, res, next) => {
+  app.post('/api/store/:deviceId/equip', storeWriteLimit, requireDeviceProofIfRegistered, async (req, res, next) => {
     try {
       const profile = await withProfilePicture(await store.equip(req.params.deviceId, {
         itemId: req.body?.itemId ?? req.body?.item_id ?? '',
@@ -1073,7 +1310,7 @@ export async function createHushServer({
     }
   });
 
-  app.post('/api/store/:deviceId/profile', storeWriteLimit, async (req, res, next) => {
+  app.post('/api/store/:deviceId/profile', storeWriteLimit, requireDeviceProofIfRegistered, async (req, res, next) => {
     try {
       const displayName = req.body?.displayName ?? req.body?.name ?? '';
       const profile = await withProfilePicture(await store.setDisplayName(req.params.deviceId, displayName));
@@ -1086,7 +1323,7 @@ export async function createHushServer({
   // Hush Coins + Designer (v15.9): publish a design (free or coin-priced),
   // read the wallet, claim a once/twice-daily ad coin, and grant one-off
   // achievement coins. Purchases ride the claim endpoint above.
-  app.post('/api/store/:deviceId/publish', storeWriteLimit, async (req, res, next) => {
+  app.post('/api/store/:deviceId/publish', storeWriteLimit, requireDeviceProofIfRegistered, async (req, res, next) => {
     try {
       const published = await store.publish(req.params.deviceId, req.body || {});
       const profile = await withProfilePicture(published.profile);
@@ -1105,7 +1342,7 @@ export async function createHushServer({
     }
   });
 
-  app.post('/api/store/:deviceId/coins/ad', storeWriteLimit, async (req, res, next) => {
+  app.post('/api/store/:deviceId/coins/ad', storeWriteLimit, requireDeviceProofIfRegistered, async (req, res, next) => {
     try {
       const wallet = await store.claimAdReward(req.params.deviceId);
       res.status(201).json({ ok: true, wallet });
@@ -1114,7 +1351,7 @@ export async function createHushServer({
     }
   });
 
-  app.post('/api/store/:deviceId/coins/achievement', storeWriteLimit, async (req, res, next) => {
+  app.post('/api/store/:deviceId/coins/achievement', storeWriteLimit, requireDeviceProofIfRegistered, async (req, res, next) => {
     try {
       const result = await store.grantAchievement(req.params.deviceId, req.body?.key ?? req.body?.achievement ?? '');
       res.json({ ok: true, ...result });
@@ -1135,7 +1372,7 @@ export async function createHushServer({
     }
   });
 
-  app.post('/api/store/:deviceId/refund', storeWriteLimit, async (req, res, next) => {
+  app.post('/api/store/:deviceId/refund', storeWriteLimit, requireDeviceProofIfRegistered, async (req, res, next) => {
     try {
       const itemId = req.body?.itemId ?? req.body?.item_id ?? '';
       const result = await store.refund(req.params.deviceId, itemId);
@@ -1148,7 +1385,7 @@ export async function createHushServer({
 
   // v15.21: sell a badge back to the store exactly once (50% of the price
   // paid); the same badge can never be claimed by this device again.
-  app.post('/api/store/:deviceId/badge/sell', storeWriteLimit, async (req, res, next) => {
+  app.post('/api/store/:deviceId/badge/sell', storeWriteLimit, requireDeviceProofIfRegistered, async (req, res, next) => {
     try {
       const itemId = req.body?.itemId ?? req.body?.item_id ?? '';
       const result = await store.sellBadge(req.params.deviceId, itemId);
@@ -1168,7 +1405,7 @@ export async function createHushServer({
     }
   });
 
-  app.post('/api/store/:deviceId/designer/update', storeWriteLimit, async (req, res, next) => {
+  app.post('/api/store/:deviceId/designer/update', storeWriteLimit, requireDeviceProofIfRegistered, async (req, res, next) => {
     try {
       const itemId = req.body?.itemId ?? req.body?.item_id ?? req.body?.id ?? '';
       const updated = await store.updateDesignerItem(req.params.deviceId, itemId, req.body || {});
@@ -1746,6 +1983,21 @@ export async function createHushServer({
     });
   });
 
+  // Live-room upload membership (v15.28): HTTP room uploads must prove
+  // they belong to someone currently in the room (participant id or the
+  // device id whose hash realtime stored at join). Dormant rooms with
+  // nobody live keep the legacy path during the rollout; once a room is
+  // occupied, outsiders who merely know the code get 403 not-in-room.
+  const roomUploadIdentity = (req, body = {}) => ({
+    participantId: String(req.query?.participantId || req.query?.addedById || body?.participantId || body?.addedById || ''),
+    deviceId: String(req.query?.deviceId || body?.deviceId || '')
+  });
+  const roomUploadIdentitySupplied = (identity) => Boolean(identity.participantId || identity.deviceId);
+  const roomUploadAllowed = (code, identity) => {
+    if (!rooms.hasLiveParticipants(code)) return true;
+    return rooms.hasLiveParticipant(code, identity);
+  };
+
   const uploadLimit = rateLimiter({ windowMs: 60_000, max: 30 });
   const upload = multer({
     storage: multer.diskStorage({
@@ -1794,10 +2046,20 @@ export async function createHushServer({
       return res.status(404).json({ error: 'room-not-found' });
     }
     req.roomCode = code;
+    const queryIdentity = roomUploadIdentity(req);
+    if (rooms.hasLiveParticipants(code) && roomUploadIdentitySupplied(queryIdentity)
+      && !roomUploadAllowed(code, queryIdentity)) {
+      req.resume();
+      return res.status(403).json({ error: 'not-in-room' });
+    }
 
     upload.single('file')(req, res, async (error) => {
       if (error) return next(error);
       if (!req.file) return res.status(400).json({ error: 'missing-file' });
+      if (!roomUploadAllowed(code, roomUploadIdentity(req, req.body || {}))) {
+        try { await fs.unlink(req.file.path); } catch { /* ignore */ }
+        return res.status(403).json({ error: 'not-in-room' });
+      }
       let verifiedMime;
       try {
         verifiedMime = await verifiedUploadMime(req.file, UPLOAD_EXTENSIONS, UPLOAD_MIME_TYPES);
@@ -1817,6 +2079,14 @@ export async function createHushServer({
       if (guardFailure) {
         await fs.unlink(req.file.path);
         return res.status(guardFailure.status).json({ error: guardFailure.error });
+      }
+      if (roomStore) {
+        try {
+          await roomStore.uploadFile(code, req.file.filename, req.file.path, verifiedMime);
+        } catch (storeError) {
+          try { await fs.unlink(req.file.path); } catch { /* ignore */ }
+          return next(storeError);
+        }
       }
       res.status(201).json({
         url: `/uploads/${code}/${req.file.filename}`,
@@ -1875,6 +2145,12 @@ export async function createHushServer({
     if (!isValidCode(code)) { req.resume(); return res.status(400).json({ error: 'invalid-code' }); }
     if (!(await rooms.codeExists(code))) { req.resume(); return res.status(404).json({ error: 'room-not-found' }); }
     req.roomCode = code;
+    const queryIdentity = roomUploadIdentity(req);
+    if (rooms.hasLiveParticipants(code) && roomUploadIdentitySupplied(queryIdentity)
+      && !roomUploadAllowed(code, queryIdentity)) {
+      req.resume();
+      return res.status(403).json({ error: 'not-in-room' });
+    }
     boardUploadRoom(req, res, async (error) => {
       if (error) return next(error);
       req.file = req.files?.file?.[0] || null;
@@ -1887,6 +2163,11 @@ export async function createHushServer({
       if (!req.file) {
         try { if (imageFile) await fs.unlink(imageFile.path); } catch {}
         return res.status(400).json({ error: 'missing-file' });
+      }
+      if (!roomUploadAllowed(code, roomUploadIdentity(req, req.body || {}))) {
+        try { await fs.unlink(req.file.path); } catch {}
+        try { if (imageFile) await fs.unlink(imageFile.path); } catch {}
+        return res.status(403).json({ error: 'not-in-room' });
       }
       let audioMime;
       let imageMime = null;
@@ -1915,6 +2196,16 @@ export async function createHushServer({
       }
       req.file.mimetype = audioMime;
       if (imageFile) imageFile.mimetype = imageMime;
+      if (roomStore) {
+        try {
+          await roomStore.uploadFile(code, `board/${req.file.filename}`, req.file.path, audioMime);
+          if (imageFile) await roomStore.uploadFile(code, `board/${imageFile.filename}`, imageFile.path, imageMime);
+        } catch (storeError) {
+          try { await fs.unlink(req.file.path); } catch { /* ignore */ }
+          if (imageFile) { try { await fs.unlink(imageFile.path); } catch { /* ignore */ } }
+          return next(storeError);
+        }
+      }
       try {
         const room = await rooms.getOrCreate(code);
         if ((room.customSounds || []).length >= MAX_CUSTOM_SOUNDS_PER_ROOM) {
@@ -2154,35 +2445,68 @@ export async function createHushServer({
   });
 
   app.use('/uploads', async (req, res, next) => {
-    if (!serverStore || (req.method !== 'GET' && req.method !== 'HEAD')) return next();
-    const match = /^\/(server-srv_[a-z0-9]{6,20})\/(.+)$/i.exec(req.path);
-    if (!match) return next();
-    let relativePath;
-    try {
-      relativePath = match[2].split('/').map((segment) => decodeURIComponent(segment)).join('/');
-    } catch {
-      return res.status(400).end();
+    if ((req.method !== 'GET' && req.method !== 'HEAD')) return next();
+
+    const serverMatch = /^\/(server-srv_[a-z0-9]{6,20})\/(.+)$/i.exec(req.path);
+    if (serverMatch && serverStore) {
+      let relativePath;
+      try {
+        relativePath = serverMatch[2].split('/').map((segment) => decodeURIComponent(segment)).join('/');
+      } catch {
+        return res.status(400).end();
+      }
+      try {
+        const file = await serverStore.downloadFile(serverMatch[1].slice('server-'.length), relativePath);
+        if (!file) return res.status(404).end();
+        const isText = TEXT_UPLOAD_EXTENSION.test(relativePath);
+        res.setHeader('Content-Type', isText ? 'text/plain; charset=utf-8' : file.contentType);
+        res.setHeader('Content-Length', file.buffer.length);
+        if (!INLINE_UPLOAD_EXTENSION.test(relativePath) && !isText) res.setHeader('Content-Disposition', 'attachment');
+        res.setHeader('Cache-Control', 'private, max-age=3600');
+        res.setHeader('X-Content-Type-Options', 'nosniff');
+        res.setHeader(
+          'Content-Security-Policy',
+          "default-src 'none'; img-src 'self'; media-src 'self'; style-src 'unsafe-inline'"
+        );
+        if (req.method === 'HEAD') return res.end();
+        return res.send(file.buffer);
+      } catch (error) {
+        return next(error);
+      }
     }
-    try {
-      const file = await serverStore.downloadFile(match[1].slice('server-'.length), relativePath);
-      if (!file) return res.status(404).end();
-      const isText = TEXT_UPLOAD_EXTENSION.test(relativePath);
-      // Text-like files are always inert plain text, whatever content type
-      // may have been recorded when they were stored.
-      res.setHeader('Content-Type', isText ? 'text/plain; charset=utf-8' : file.contentType);
-      res.setHeader('Content-Length', file.buffer.length);
-      if (!INLINE_UPLOAD_EXTENSION.test(relativePath) && !isText) res.setHeader('Content-Disposition', 'attachment');
-      res.setHeader('Cache-Control', 'private, max-age=3600');
-      res.setHeader('X-Content-Type-Options', 'nosniff');
-      res.setHeader(
-        'Content-Security-Policy',
-        "default-src 'none'; img-src 'self'; media-src 'self'; style-src 'unsafe-inline'"
-      );
-      if (req.method === 'HEAD') return res.end();
-      return res.send(file.buffer);
-    } catch (error) {
-      return next(error);
+
+    const roomMatch = /^\/([A-Z0-9]{4,12})\/(.+)$/i.exec(req.path);
+    if (roomMatch && roomStore) {
+      const code = roomMatch[1].toUpperCase();
+      let relativePath;
+      try {
+        relativePath = roomMatch[2].split('/').map((segment) => decodeURIComponent(segment)).join('/');
+      } catch {
+        return res.status(400).end();
+      }
+      try {
+        const file = await roomStore.downloadFile(code, relativePath);
+        if (!file) return next();
+        const isText = TEXT_UPLOAD_EXTENSION.test(relativePath);
+        const mime = isText ? 'text/plain; charset=utf-8' : file.contentType;
+        res.setHeader('Content-Type', mime);
+        res.setHeader('Content-Length', file.buffer.length);
+        if (!INLINE_UPLOAD_EXTENSION.test(relativePath) && !isText) res.setHeader('Content-Disposition', 'attachment');
+        res.setHeader('Cache-Control', 'private, max-age=3600');
+        res.setHeader('X-Content-Type-Options', 'nosniff');
+        res.setHeader(
+          'Content-Security-Policy',
+          "default-src 'none'; img-src 'self'; media-src 'self'; style-src 'unsafe-inline'"
+        );
+        if (req.method === 'HEAD') return res.end();
+        return res.send(file.buffer);
+      } catch {
+        // Fall back to local disk/static.
+        return next();
+      }
     }
+
+    return next();
   });
 
   app.use(
@@ -2368,6 +2692,8 @@ export async function createHushServer({
         }
       }
       await audit.stop().catch(() => {});
+      try { await redisPub?.quit?.(); } catch { try { redisPub?.disconnect?.(); } catch { /* ignore */ } }
+      try { await redisSub?.quit?.(); } catch { try { redisSub?.disconnect?.(); } catch { /* ignore */ } }
       started = false;
     }
   };

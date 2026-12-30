@@ -711,10 +711,19 @@ body.store-equipped-badge .tile.is-self .tile-name::after {
     width: 100%;
   }
 
+  /* v15.27: two compact columns on phones instead of one long scroll. */
   .store-grid {
-    grid-template-columns: 1fr;
+    grid-template-columns: repeat(2, minmax(0, 1fr));
+    gap: 12px;
   }
 
+  .public-profile-items {
+    grid-template-columns: repeat(2, minmax(0, 1fr));
+  }
+}
+
+@media (max-width: 340px) {
+  .store-grid,
   .public-profile-items {
     grid-template-columns: 1fr;
   }
@@ -835,4 +844,117 @@ body.store-anim-wiggle .tile.is-self .tile-avatar > span,
   .store-preview-avatar-sample.store-anim-wiggle,
   .store-anim-glow,
   .store-anim-wiggle { animation: none; }
+}
+
+/* v15.27 designer depth: sway/twinkle motion, rays/stars patterns, outset
+   border, condensed/spaced name fonts and text-shadow presets. */
+body.store-anim-sway .message.is-self .message-avatar,
+body.store-anim-sway .tile.is-self .tile-avatar > span,
+.store-preview-avatar-sample.store-anim-sway,
+.store-anim-sway {
+  animation: hush-sway 2.8s ease-in-out infinite;
+}
+
+body.store-anim-twinkle .message.is-self .message-avatar,
+body.store-anim-twinkle .tile.is-self .tile-avatar > span,
+.store-preview-avatar-sample.store-anim-twinkle,
+.store-anim-twinkle {
+  animation: hush-twinkle 1.9s ease-in-out infinite;
+}
+
+@keyframes hush-sway {
+  0%, 100% { transform: rotate(0deg) translateY(0); }
+  50% { transform: rotate(3deg) translateY(-3px); }
+}
+
+@keyframes hush-twinkle {
+  0%, 100% { opacity: 1; filter: brightness(1); }
+  50% { opacity: 0.78; filter: brightness(1.35); }
+}
+
+body.store-pattern-rays .room-bar,
+body.store-pattern-stars .room-bar {
+  position: relative;
+}
+
+body.store-pattern-rays .room-bar::after,
+body.store-pattern-stars .room-bar::after {
+  content: "";
+  position: absolute;
+  inset: 0;
+  pointer-events: none;
+  opacity: 0.3;
+}
+
+body.store-pattern-rays .room-bar::after {
+  background-image: repeating-conic-gradient(from 0deg at 50% 50%, rgba(255, 255, 255, 0.55) 0deg 6deg, transparent 6deg 14deg);
+}
+
+body.store-pattern-stars .room-bar::after {
+  background-image:
+    radial-gradient(1.8px 1.8px at 6px 8px, rgba(255, 255, 255, 0.95) 98%, transparent),
+    radial-gradient(1.2px 1.2px at 18px 20px, rgba(255, 255, 255, 0.8) 98%, transparent),
+    radial-gradient(1.5px 1.5px at 26px 4px, rgba(255, 255, 255, 0.85) 98%, transparent);
+  background-size: 32px 32px;
+}
+
+.store-pattern-rays,
+.store-pattern-stars { position: relative; }
+.store-border-outset { outline-style: outset; }
+
+body.store-font-condensed .message.is-self .message-author,
+body.store-font-condensed .person.is-self .person-name {
+  font-family: "Arial Narrow", "Liberation Sans Narrow", system-ui, sans-serif;
+  letter-spacing: 0.02em;
+}
+
+body.store-font-spaced .message.is-self .message-author,
+body.store-font-spaced .person.is-self .person-name {
+  letter-spacing: 0.22em;
+  font-weight: 600;
+}
+
+.store-preview-name-sample.font-condensed,
+.public-profile-name.font-condensed {
+  font-family: "Arial Narrow", "Liberation Sans Narrow", system-ui, sans-serif;
+  letter-spacing: 0.02em;
+}
+
+.store-preview-name-sample.font-spaced,
+.public-profile-name.font-spaced {
+  letter-spacing: 0.22em;
+  font-weight: 600;
+}
+
+/* v15.27 text-shadow presets (name designs only). */
+body.store-shadow-soft .message.is-self .message-author,
+body.store-shadow-soft .person.is-self .person-name,
+.store-preview-name-sample.store-shadow-soft,
+.public-profile-name.store-shadow-soft {
+  text-shadow: 0 1px 2px rgba(15, 23, 42, 0.35);
+}
+
+body.store-shadow-hard .message.is-self .message-author,
+body.store-shadow-hard .person.is-self .person-name,
+.store-preview-name-sample.store-shadow-hard,
+.public-profile-name.store-shadow-hard {
+  text-shadow: 2px 2px 0 rgba(15, 23, 42, 0.4);
+}
+
+body.store-shadow-neon .message.is-self .message-author,
+body.store-shadow-neon .person.is-self .person-name,
+.store-preview-name-sample.store-shadow-neon,
+.public-profile-name.store-shadow-neon {
+  text-shadow:
+    0 0 6px var(--store-name-color, var(--color-accent)),
+    0 0 14px var(--store-name-color2, var(--store-name-secondary, var(--color-accent)));
+}
+
+@media (prefers-reduced-motion: reduce) {
+  body.store-anim-sway .message.is-self .message-avatar,
+  body.store-anim-twinkle .message.is-self .message-avatar,
+  .store-preview-avatar-sample.store-anim-sway,
+  .store-preview-avatar-sample.store-anim-twinkle,
+  .store-anim-sway,
+  .store-anim-twinkle { animation: none; }
 }

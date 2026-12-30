@@ -28,7 +28,8 @@ export const STORE_TYPES = Object.freeze([
 /* ---------------- Badges (v15.21) ---------------- */
 
 // Rarity tiers. The seed catalog mirrors these shares exactly
-// (12 common / 5 rare / 2 epic / 1 legendary out of 20 badges), and the
+// (12 common / 4 rare / 2 epic / 1 legendary out of 19 badges — the rainbow
+// badge was retired in v15.27, see RETIRED_STORE_ITEM_IDS below), and the
 // sell-back price is a fixed percentage of what the buyer actually paid.
 export const BADGE_RARITIES = Object.freeze({
   common: Object.freeze({ id: 'common', percent: 60, priceCoins: 4 }),
@@ -62,9 +63,31 @@ export function badgeRarityOf(item) {
 export const BADGE_ICON_IDS = Object.freeze([
   'star', 'heart', 'moon', 'flower', 'coffee', 'ball', 'music', 'gift',
   'dice', 'pizza', 'game', 'rocket', 'gem', 'trophy', 'fox', 'ghost',
-  'rainbow', 'crown', 'fire', 'glowstar'
+  'crown', 'fire', 'glowstar'
 ]);
 const BADGE_ICON_SET = new Set(BADGE_ICON_IDS);
+
+// v15.27: retired store items. The rainbow badge is removed from sale and
+// display everywhere — the seed catalog no longer carries it, and
+// normalizeStoreCatalogItem drops its id from locally saved catalogs and
+// Supabase rows alike (the SQL migration also deactivates the row). A
+// device that already owns one may still sell it back exactly once at 50%
+// of the price actually paid (see sellBadge), then it is gone for good.
+export const RETIRED_STORE_ITEM_IDS = Object.freeze(['badge-rainbow']);
+const RETIRED_STORE_ITEM_SET = new Set(RETIRED_STORE_ITEM_IDS);
+const RETIRED_BADGE_ITEMS = Object.freeze({
+  'badge-rainbow': Object.freeze({
+    id: 'badge-rainbow',
+    type: 'badge',
+    payload: Object.freeze({ rarity: 'rare' })
+  })
+});
+export function isRetiredStoreItem(id) {
+  return RETIRED_STORE_ITEM_SET.has(String(id || ''));
+}
+export function getRetiredBadgeItem(id) {
+  return RETIRED_BADGE_ITEMS[String(id || '')] || null;
+}
 
 const STORE_TYPE_IDS = new Set(STORE_TYPES.map((type) => type.id));
 const STORE_ITEM_ID_RE = /^[a-z][a-z0-9-]{2,63}$/;
@@ -291,10 +314,10 @@ export const STORE_CATALOG = Object.freeze([
     { soundIds: Object.freeze(['achievement', 'success', 'pop', 'drum_clap']) }
   ),
 
-  // Badges (v15.21): 20 official collectibles — 12 common (60%), 5 rare
-  // (25%), 2 epic (10%), 1 legendary (5%). Buy once with Hush Coins, equip
-  // next to your name; selling back pays half the price paid and the same
-  // badge can never be bought again by that device.
+  // Badges (v15.21): 19 official collectibles — 12 common, 4 rare, 2 epic,
+  // 1 legendary (the rainbow badge was retired in v15.27). Buy once with
+  // Hush Coins, equip next to your name; selling back pays half the price
+  // paid and the same badge can never be bought again by that device.
   badgeItem('badge-star', 'common', 'Star badge', 'شارة النجمة', 'A friendly common star for your name.', 'نجمة شائعة وودودة بجانب اسمك.', 190, { icon: 'star', color: '#94a3b8', accent: '#cbd5e1' }),
   badgeItem('badge-heart', 'common', 'Heart badge', 'شارة القلب', 'A common heart that says plenty.', 'قلب شائع يقول الكثير.', 200, { icon: 'heart', color: '#f43f5e', accent: '#fda4af' }),
   badgeItem('badge-moon', 'common', 'Moon badge', 'شارة القمر', 'For quiet night owls.', 'لمحبي الليل الهادئ.', 210, { icon: 'moon', color: '#818cf8', accent: '#c7d2fe' }),
@@ -312,8 +335,6 @@ export const STORE_CATALOG = Object.freeze([
   badgeItem('badge-trophy', 'rare', 'Trophy badge', 'شارة الكأس', 'A rare trophy for room champions.', 'كأس نادر لأبطال الغرف.', 320, { icon: 'trophy', color: '#eab308', accent: '#fde68a' }),
   badgeItem('badge-fox', 'rare', 'Fox badge', 'شارة الثعلب', 'A rare fox — clever and quick.', 'ثعلب نادر — ذكي وسريع.', 330, { icon: 'fox', color: '#fb923c', accent: '#ffedd5' }),
   badgeItem('badge-ghost', 'rare', 'Ghost badge', 'شارة الشبح', 'A rare friendly ghost for late-night rooms.', 'شبح نادر وودود لغرف آخر الليل.', 340, { icon: 'ghost', color: '#c4b5fd', accent: '#ede9fe' }),
-  badgeItem('badge-rainbow', 'rare', 'Rainbow badge', 'شارة قوس القزح', 'A rare rainbow after every storm.', 'قوس قزح نادر بعد كل عاصفة.', 350, { icon: 'rainbow', color: '#f472b6', accent: '#fbcfe8' }),
-
   badgeItem('badge-crown', 'epic', 'Crown badge', 'شارة التاج', 'An epic crown for whoever runs the room.', 'تاج ملحمي لمن يدير الغرفة.', 360, { icon: 'crown', color: '#f59e0b', accent: '#fde68a' }),
   badgeItem('badge-fire', 'epic', 'Fire badge', 'شارة النار', 'An epic flame that never cools down.', 'شعلة ملحمية لا تبرد أبدًا.', 370, { icon: 'fire', color: '#ef4444', accent: '#fdba74' }),
 
@@ -350,10 +371,13 @@ const GRADIENT_RE = /^(?:linear|radial)-gradient\([#a-z0-9\s.,%()-]+\)$/i;
 // border style can now combine with color/accent/glow/gradient/font.
 // v15.22 deepens the visuals further: glow/wiggle animations, bubbles/
 // confetti patterns, ridge/groove borders and a handwritten name font.
-export const STORE_ANIMATIONS = Object.freeze(['none', 'pulse', 'shine', 'spin', 'float', 'bounce', 'glow', 'wiggle']);
-export const STORE_PATTERNS = Object.freeze(['none', 'dots', 'stripes', 'grid', 'sparkle', 'waves', 'bubbles', 'confetti']);
-export const STORE_BORDERS = Object.freeze(['none', 'solid', 'double', 'dashed', 'dotted', 'ridge', 'groove']);
-export const STORE_FONTS = Object.freeze(['inherit', 'bold', 'rounded', 'mono', 'serif', 'handwritten']);
+// v15.27 adds sway/twinkle motion, rays/stars patterns, an outset border,
+// condensed/spaced name fonts and a text-shadow axis (soft/hard/neon).
+export const STORE_ANIMATIONS = Object.freeze(['none', 'pulse', 'shine', 'spin', 'float', 'bounce', 'glow', 'wiggle', 'sway', 'twinkle']);
+export const STORE_PATTERNS = Object.freeze(['none', 'dots', 'stripes', 'grid', 'sparkle', 'waves', 'bubbles', 'confetti', 'rays', 'stars']);
+export const STORE_BORDERS = Object.freeze(['none', 'solid', 'double', 'dashed', 'dotted', 'ridge', 'groove', 'outset']);
+export const STORE_FONTS = Object.freeze(['inherit', 'bold', 'rounded', 'mono', 'serif', 'handwritten', 'condensed', 'spaced']);
+export const STORE_SHADOWS = Object.freeze(['none', 'soft', 'hard', 'neon']);
 
 /**
  * v15.22 contrast guard: sRGB relative luminance of a hex color (the RGB
@@ -378,6 +402,7 @@ const STORE_ANIMATION_SET = new Set(STORE_ANIMATIONS);
 const STORE_PATTERN_SET = new Set(STORE_PATTERNS);
 const STORE_BORDER_SET = new Set(STORE_BORDERS);
 const STORE_FONT_SET = new Set(STORE_FONTS);
+const STORE_SHADOW_SET = new Set(STORE_SHADOWS);
 
 function cleanPayload(type, payload) {
   const source = payload && typeof payload === 'object' && !Array.isArray(payload) ? payload : {};
@@ -423,6 +448,8 @@ function cleanPayload(type, payload) {
   if (STORE_PATTERN_SET.has(String(source.pattern || ''))) clean.pattern = String(source.pattern);
   if (STORE_BORDER_SET.has(String(source.border || ''))) clean.border = String(source.border);
   if (STORE_FONT_SET.has(String(source.font || ''))) clean.font = String(source.font);
+  // v15.27: text-shadow preset for name designs (soft/hard/neon).
+  if (STORE_SHADOW_SET.has(String(source.shadow || ''))) clean.shadow = String(source.shadow);
   // v15.22 contrast guard: a near-white name color (primary or any gradient
   // stop) would disappear on the app's light surfaces, so it is dropped —
   // the name then simply falls back to the default ink color.
@@ -496,6 +523,8 @@ export function normalizeStoreCatalogItem(row) {
   const id = String(row.id || '');
   const type = String(row.type || '');
   if (!isStoreItemId(id) || !isStoreType(type)) return null;
+  // v15.27: retired items (badge-rainbow) vanish from every catalog source.
+  if (RETIRED_STORE_ITEM_SET.has(id)) return null;
   const payload = cleanPayload(type, row.payload);
   // v15.9: only a well-formed coins price is honored; anything else
   // (including legacy 'paid' rows) stays free with 0 coins.

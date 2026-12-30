@@ -1,0 +1,10 @@
+﻿# Cloudflare Worker configuration for Hush Discord Activity / edge proxy.
+# Deploy with: npx wrangler deploy
+# Local dev with secrets: create .dev.vars (gitignored) with HUSH_ORIGIN_URL=...
+name = "hush-discord-activity"
+main = "deploy/cloudflare/worker.js"
+compatibility_date = "2026-12-30"
+workers_dev = true
+
+[vars]
+HUSH_ORIGIN_URL = "https://hush-u0w6.onrender.com"

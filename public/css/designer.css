@@ -436,6 +436,53 @@
   .designer-anim-bounce,
   .designer-anim-glow,
   .designer-anim-wiggle,
+  .designer-anim-sway,
+  .designer-anim-twinkle,
   .designer-anim-shine { animation: none; }
   .designer-preset:hover { transform: none; }
+}
+
+/* v15.27 designer depth: sway/twinkle motion (keyframes live in store.css),
+   rays/stars patterns, outset border and condensed/spaced name fonts. */
+.designer-anim-sway { animation: hush-sway 2.8s ease-in-out infinite; }
+.designer-anim-twinkle { animation: hush-twinkle 1.9s ease-in-out infinite; }
+
+.designer-pattern-rays,
+.designer-pattern-stars { position: relative; }
+
+.designer-border-outset { outline-style: outset; }
+
+.designer-pattern-rays::after,
+.designer-pattern-stars::after {
+  content: "";
+  position: absolute;
+  inset: 0;
+  border-radius: inherit;
+  pointer-events: none;
+  opacity: 0.35;
+}
+
+.designer-pattern-rays::after {
+  background-image: repeating-conic-gradient(from 0deg at 50% 50%, rgba(255, 255, 255, 0.55) 0deg 6deg, transparent 6deg 14deg);
+}
+
+.designer-pattern-stars::after {
+  background-image:
+    radial-gradient(1.8px 1.8px at 6px 8px, rgba(255, 255, 255, 0.95) 98%, transparent),
+    radial-gradient(1.2px 1.2px at 18px 20px, rgba(255, 255, 255, 0.8) 98%, transparent),
+    radial-gradient(1.5px 1.5px at 26px 4px, rgba(255, 255, 255, 0.85) 98%, transparent);
+  background-size: 32px 32px;
+}
+
+.font-condensed { font-family: "Arial Narrow", "Liberation Sans Narrow", system-ui, sans-serif !important; letter-spacing: 0.02em; }
+.font-spaced { letter-spacing: 0.22em !important; font-weight: 600; }
+
+/* v15.27: very small phones — tighter shell, full-width segmented rows. */
+@media (max-width: 420px) {
+  .designer-shell { width: calc(100% - 16px); }
+  .designer-panel { padding: 14px; }
+  .designer-banner { min-height: 88px; }
+  .designer-seg button { flex: 1 1 30%; padding-inline: 8px; }
+  .designer-colors input[type="color"] { width: 48px; }
+  .designer-colors input[type="range"] { width: 110px; }
 }

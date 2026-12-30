@@ -18,6 +18,7 @@ import {
   maxUploadBytesForAttachment
 } from './constants.js';
 import { DEFAULT_UPLOAD_TTL_MS, collectUploadRefs, sweepUploadDir } from './upload-cleanup.js';
+import { cleanDeviceId, hashValue } from './security.js';
 
 const CODE_ALPHABET = 'ABCDEFGHJKLMNPQRSTUVWXYZ23456789';
 const CODE_RE = /^[A-Z0-9]{4,12}$/;
@@ -222,6 +223,7 @@ export class RoomManager {
     idleTtlMs = 30 * 60 * 1000,
     historyTtlMs = 7 * 24 * 60 * 60 * 1000,
     uploadTtlMs = DEFAULT_UPLOAD_TTL_MS,
+    roomStore = null,
     now = () => Date.now(),
     log = console
   } = {}) {
@@ -232,6 +234,7 @@ export class RoomManager {
     this.idleTtlMs = idleTtlMs;
     this.historyTtlMs = historyTtlMs;
     this.uploadTtlMs = uploadTtlMs;
+    this.roomStore = roomStore;
     this.now = now;
     this.log = log;
   }
@@ -355,12 +358,44 @@ export class RoomManager {
 
   async codeExists(code) {
     if (this.#rooms.has(code)) return true;
+    if (this.roomStore) {
+      try {
+        const stored = await this.roomStore.loadRoom(code);
+        return Boolean(stored);
+      } catch {
+        return false;
+      }
+    }
     try {
       await fs.access(this.#file(code));
       return true;
     } catch {
       return false;
     }
+  }
+
+  /** True while at least one socket participant is live in the room. */
+  hasLiveParticipants(rawCode) {
+    return (this.get(rawCode)?.participants?.size || 0) > 0;
+  }
+
+  /**
+   * Live-room upload membership (v15.28): HTTP uploads (attachments and
+   * custom sounds) arrive outside the socket, so they carry the joining
+   * participant id and/or the device id. A match against a LIVE
+   * participant is required whenever the room has anyone in it; dormant
+   * rooms (nobody home) keep the legacy path so old clients and API
+   * callers are not locked out all at once.
+   */
+  hasLiveParticipant(rawCode, { participantId = '', deviceId = '' } = {}) {
+    const room = this.get(rawCode);
+    if (!room?.participants?.size) return false;
+    const claimedId = String(participantId || '').trim().slice(0, 128);
+    if (claimedId && room.participants.has(claimedId)) return true;
+    const cleanedDevice = cleanDeviceId(deviceId);
+    if (!cleanedDevice) return false;
+    const deviceHash = hashValue(cleanedDevice, 'device');
+    return [...room.participants.values()].some((participant) => participant?.deviceHash === deviceHash);
   }
 
   async generateUniqueCode(length = 6) {
@@ -648,14 +683,25 @@ export class RoomManager {
     const urls = [];
     const room = this.#rooms.get(code);
     let data = null;
+    let storedMessages = null;
     if (!room) {
-      try {
-        data = JSON.parse(await fs.readFile(this.#file(code), 'utf8'));
-      } catch {
-        data = null;
+      if (this.roomStore) {
+        try {
+          const stored = await this.roomStore.loadRoom(code);
+          data = stored?.meta || null;
+          storedMessages = stored?.messages || null;
+        } catch {
+          data = null;
+        }
+      } else {
+        try {
+          data = JSON.parse(await fs.readFile(this.#file(code), 'utf8'));
+        } catch {
+          data = null;
+        }
       }
     }
-    const messages = room?.messages ?? (Array.isArray(data?.messages) ? data.messages : []);
+    const messages = room?.messages ?? storedMessages ?? (Array.isArray(data?.messages) ? data.messages : []);
     for (const message of messages) {
       if (message?.attachment?.url) urls.push(message.attachment.url);
     }
@@ -680,45 +726,55 @@ export class RoomManager {
     this.#saveTimer = null;
   }
 
+  #applyLoadedData(room, data, messages) {
+    if (Number.isFinite(data.createdAt)) room.createdAt = data.createdAt;
+    if (typeof data.pinnedMessageId === 'string') room.pinnedMessageId = data.pinnedMessageId;
+    if (typeof data.hostId === 'string') room.hostId = data.hostId;
+    if (typeof data.name === 'string') room.name = cleanRoomName(data.name);
+    room.adminClosed = data.adminClosed === true;
+    if (data.e2ee?.enabled === true && /^[a-f0-9]{32}$/.test(String(data.e2ee.kid || ''))) {
+      room.e2ee = { enabled: true, kid: data.e2ee.kid };
+    }
+    // Only accept well-formed hex pair; corrupt data = open room is unsafe,
+    // so a malformed hash disables the password (user can re-set it).
+    if (
+      typeof data.passwordHash === 'string' && /^[0-9a-f]{128}$/.test(data.passwordHash) &&
+      typeof data.passwordSalt === 'string' && /^[0-9a-f]{32}$/.test(data.passwordSalt)
+    ) {
+      room.passwordSalt = data.passwordSalt;
+      room.passwordHash = data.passwordHash;
+    }
+    if (Array.isArray(data.banned)) {
+      const now = Date.now();
+      room.banned = data.banned
+        .filter((b) => b && (b.deviceHash || b.ipHash) && ((b.until ?? Infinity) > now))
+        .slice(-200);
+    }
+    const sourceMessages = Array.isArray(messages) ? messages : (Array.isArray(data.messages) ? data.messages : null);
+    if (Array.isArray(sourceMessages)) {
+      room.messages = sourceMessages
+        .map((m) => normalizeStoredMessage(m, room.code))
+        .filter(Boolean)
+        .slice(-this.maxMessages);
+    }
+    if (Array.isArray(data.customSounds)) {
+      room.customSounds = data.customSounds
+        .map((s) => normalizeCustomSound(s, room.code))
+        .filter(Boolean)
+        .slice(0, MAX_CUSTOM_SOUNDS_PER_ROOM);
+    }
+  }
+
   async #load(room) {
     try {
+      if (this.roomStore) {
+        const stored = await this.roomStore.loadRoom(room.code);
+        if (stored) this.#applyLoadedData(room, stored.meta || {}, stored.messages || []);
+        return;
+      }
       const raw = await fs.readFile(this.#file(room.code), 'utf8');
       const data = JSON.parse(raw);
-      if (Number.isFinite(data.createdAt)) room.createdAt = data.createdAt;
-      if (typeof data.pinnedMessageId === 'string') room.pinnedMessageId = data.pinnedMessageId;
-      if (typeof data.hostId === 'string') room.hostId = data.hostId;
-      if (typeof data.name === 'string') room.name = cleanRoomName(data.name);
-      room.adminClosed = data.adminClosed === true;
-      if (data.e2ee?.enabled === true && /^[a-f0-9]{32}$/.test(String(data.e2ee.kid || ''))) {
-        room.e2ee = { enabled: true, kid: data.e2ee.kid };
-      }
-      // Only accept well-formed hex pair; corrupt data = open room is unsafe,
-      // so a malformed hash disables the password (user can re-set it).
-      if (
-        typeof data.passwordHash === 'string' && /^[0-9a-f]{128}$/.test(data.passwordHash) &&
-        typeof data.passwordSalt === 'string' && /^[0-9a-f]{32}$/.test(data.passwordSalt)
-      ) {
-        room.passwordSalt = data.passwordSalt;
-        room.passwordHash = data.passwordHash;
-      }
-      if (Array.isArray(data.banned)) {
-        const now = Date.now();
-        room.banned = data.banned
-          .filter((b) => b && (b.deviceHash || b.ipHash) && ((b.until ?? Infinity) > now))
-          .slice(-200);
-      }
-      if (Array.isArray(data.messages)) {
-        room.messages = data.messages
-          .map((m) => normalizeStoredMessage(m, room.code))
-          .filter(Boolean)
-          .slice(-this.maxMessages);
-      }
-      if (Array.isArray(data.customSounds)) {
-        room.customSounds = data.customSounds
-          .map((s) => normalizeCustomSound(s, room.code))
-          .filter(Boolean)
-          .slice(0, MAX_CUSTOM_SOUNDS_PER_ROOM);
-      }
+      this.#applyLoadedData(room, data, data.messages);
     } catch (error) {
       if (error.code !== 'ENOENT') throw error;
     }
@@ -733,8 +789,8 @@ export class RoomManager {
     return room.saveChain;
   }
 
-  async #write(room) {
-    const payload = JSON.stringify({
+  #roomMeta(room) {
+    return {
       code: room.code,
       createdAt: room.createdAt,
       updatedAt: this.now(),
@@ -746,9 +802,18 @@ export class RoomManager {
       passwordSalt: room.passwordHash ? room.passwordSalt : '',
       passwordHash: room.passwordHash ?? '',
       banned: room.banned ?? [],
-      messages: room.messages,
-      customSounds: room.customSounds ?? []
-    });
+      customSounds: room.customSounds ?? [],
+      protected: this.#protectedCodes.has(room.code)
+    };
+  }
+
+  async #write(room) {
+    const meta = this.#roomMeta(room);
+    if (this.roomStore) {
+      await this.roomStore.saveRoom(room.code, meta, room.messages);
+      return;
+    }
+    const payload = JSON.stringify({ ...meta, messages: room.messages });
     const file = this.#file(room.code);
     const temp = `${file}.${randomUUID()}.tmp`;
     await fs.writeFile(temp, payload, 'utf8');
@@ -760,6 +825,33 @@ export class RoomManager {
   }
 
   async #purgeOldHistory(now = this.now()) {
+    if (this.roomStore) {
+      try {
+        const rows = await this.roomStore.listRoomMetas();
+        for (const row of rows) {
+          const code = String(row?.code || '');
+          if (!CODE_RE.test(code)) continue;
+          if (this.#protectedCodes.has(code)) continue;
+          if (this.#rooms.has(code)) continue;
+          const updatedAt = Date.parse(row?.updated_at || '') || 0;
+          const createdAt = Number(row?.data?.createdAt) || 0;
+          const ageRef = updatedAt || createdAt;
+          if (ageRef && now - ageRef > this.historyTtlMs) {
+            await this.roomStore.deleteRoom(code);
+            if (this.roomStore.deleteFilesForRoom) {
+              try { await this.roomStore.deleteFilesForRoom(code); } catch { /* ignore */ }
+            }
+            if (this.uploadsDir) {
+              try { await fs.rm(path.join(this.uploadsDir, code), { recursive: true, force: true }); } catch { /* ignore */ }
+            }
+          }
+        }
+      } catch (error) {
+        this.log.warn?.('Room store cleanup failed:', error.message);
+      }
+      // Still clean local temp files below.
+    }
+
     let entries;
     try {
       entries = await fs.readdir(this.dataDir, { withFileTypes: true });

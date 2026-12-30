@@ -1,7 +1,26 @@
 {
-  "version": "libraries-3.22.0",
+  "version": "libraries-3.23.0",
   "updated": "2026-12-15",
   "entries": [
+    {
+      "date": "2026-12-15",
+      "ts": 1798230000000,
+      "library": "designer",
+      "version": "1.3.0",
+      "kind": "feature",
+      "titleEn": "designer 1.3.0 — sway/twinkle motion, rays/stars patterns, an outset border, condensed/spaced name fonts and a new text-shadow axis (soft/hard/neon) join the validated vocabularies: mirrored in the server cleaner, every client whitelist, the designer controls (new Text shadow group), the import sanitizer, Randomize and published-edit round-trips, painted on the room bar, store/profile previews and the studio preview under prefers-reduced-motion. (The same release retires the rainbow badge from the store catalog — see the main changelog.)",
+      "titleAr": "designer 1.3.0 — حركتا sway/twinkle ونمطا rays/stars وحدّ outset وخطّا الاسم condensed/spaced ومحور جديد لظل النص (soft/hard/neon) ينضم للمفردات الموثقة: معكوسة في منظّف الخادم وكل قوائم العميل البيضاء وضوابط المصمم (مجموعة Text shadow جديدة) ومعقّم الاستيراد والعشوائي وإرجاع تحريرات المنشور، ومرسومة على شريط الغرفة ومعاينتي المتجر والبروفايل ومعاينة الاستوديو تحت prefers-reduced-motion. (والإصدار نفسه يُنزع شارة قوس قزح من كتالوج المتجر — انظر السجل الرئيسي.)",
+      "pointsEn": [
+        "src/store-catalog.js: STORE_ANIMATIONS +sway/twinkle, STORE_PATTERNS +rays/stars, STORE_BORDERS +outset, STORE_FONTS +condensed/spaced, and a new STORE_SHADOWS axis (none/soft/hard/neon) carried by the payload `shadow` key — all validated by cleanPayload on publish (buildDesignerItem) and on read (normalizeStoreCatalogItem), so existing published items keep working and unknown tokens are still silently dropped.",
+        "Clients: public/js/store-applied.js applies store-anim-sway/twinkle, store-pattern-rays/stars, store-border-outset, store-font-condensed/spaced and store-shadow-* body classes; public/js/store.js previews mirror them (incl. the shadow class); public/js/profile-page.js gains sway/twinkle frame+name animations, condensed/spaced fonts and the profile name shadow; public/js/designer.js gains state.shadow, the buildPayload shadow key, sanitizeImportedState enum coverage, stateFromPublishedItem round-trip, Randomize coverage, the complete-name template shipping shadow soft, and an inline textShadow preview; designer.html gains Sway/Twinkle/Rays/Stars/Outset/Condensed/Spaced buttons plus the Text shadow segmented group.",
+        "CSS: hush-sway/hush-twinkle keyframes, rays (repeating-conic sunburst) and stars room-bar/banner layers, outset outline, condensed/spaced system stacks (no webfont) and soft/hard/neon text-shadow presets (neon blooms in the name gradient colors) in public/css/store.css and public/css/designer.css, all under prefers-reduced-motion. No dependency changes: package.json dependencies untouched this release."
+      ],
+      "pointsAr": [
+        "src/store-catalog.js: حركات STORE_ANIMATIONS تضيف sway/twinkle، وأنماط STORE_PATTERNS تضيف rays/stars، وحدود STORE_BORDERS تضيف outset، وخطوط STORE_FONTS تضيف condensed/spaced، ومحور STORE_SHADOWS جديد (none/soft/hard/neon) يحمله مفتاح الحمولة shadow — كلها موثقة في cleanPayload عند النشر (buildDesignerItem) وعند القراءة (normalizeStoreCatalogItem)، فالعناصر المنشورة تبقى عاملة والرموز غير المعروفة ما زالت تُحذف بصمت.",
+        "العملاء: ‏public/js/store-applied.js يطبق أصناف body ‏store-anim-sway/twinkle وstore-pattern-rays/stars وstore-border-outset وstore-font-condensed/spaced وstore-shadow-*؛ وpublic/js/store.js يعكسها في المعاينة (بما فيها صنف الظل)؛ وpublic/js/profile-page.js يكسب حركتي sway/twinkle للإطار والاسم وخطي condensed/spaced وظل اسم البروفايل؛ وpublic/js/designer.js يكسب state.shadow ومفتاح shadow في buildPayload وتغطية معقّم sanitizeImportedState وإرجاع stateFromPublishedItem وتغطية العشوائي وقالب الاسم الكامل يشحن shadow ‏soft ومعاينة textShadow مضمّنة؛ وdesigner.html يكسب أزرار Sway/Twinkle/Rays/Stars/Outset/Condensed/Spaced ومجموعة Text shadow المجزأة.",
+        "التنسيق: إطارا hush-sway/hush-twinkle وطبقتا rays (انفجار شمسي مخروطي متكرر) وstars لشريط الغرفة والبنر وأسلوب حد outset وحزمتا condensed/spaced من خطوط النظام (بلا خطوط ويب) وإعدادات ظل نص soft/hard/neon (النيون يتوهج بألوان تدرج الاسم) في public/css/store.css وpublic/css/designer.css، كلها تحت prefers-reduced-motion. بلا تغيير تبعيات: تبعيات package.json لم تُلمس في هذا الإصدار."
+      ]
+    },
     {
       "date": "2026-12-15",
       "ts": 1798180000000,

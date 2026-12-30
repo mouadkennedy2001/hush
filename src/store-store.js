@@ -5,6 +5,7 @@ import {
   STORE_CATALOG,
   STORE_TYPES,
   badgeSellPrice,
+  getRetiredBadgeItem,
   buildDesignerItem,
   isStoreItemId,
   isStoreType,
@@ -178,6 +179,19 @@ function catalogItemOrThrow(catalogById, itemId) {
   const item = catalogById.get(String(itemId || ''));
   if (!item) throw storeError('invalid-item', 'That store item does not exist.');
   return item;
+}
+
+// v15.27: sell-back lookup — catalog first; a retired badge (badge-rainbow)
+// is no longer listed or buyable, but an owner may still sell it back
+// exactly once at 50% of the price actually paid.
+function sellableBadgeOrThrow(catalogById, itemId) {
+  try {
+    return catalogItemOrThrow(catalogById, itemId);
+  } catch (error) {
+    const retired = getRetiredBadgeItem(itemId);
+    if (retired && error?.code === 'invalid-item') return retired;
+    throw error;
+  }
 }
 
 function validateEquipInput(catalogById, ownedIds, { itemId = '', type = '' } = {}) {
@@ -552,7 +566,7 @@ export class LocalHushStoreStore {
   async sellBadge(deviceIdValue, itemIdValue) {
     const deviceId = requireDeviceId(deviceIdValue);
     const catalog = this.catalog();
-    const item = catalogItemOrThrow(new Map(catalog.map((entry) => [entry.id, entry])), itemIdValue);
+    const item = sellableBadgeOrThrow(new Map(catalog.map((entry) => [entry.id, entry])), itemIdValue);
     if (item.type !== 'badge') throw storeError('not-badge', 'Only badges can be sold back to the store.');
     const owned = new Set(this.state.claims[deviceId] || []);
     if (!owned.has(item.id)) throw storeError('not-owned', 'You do not own this badge.');
@@ -1112,7 +1126,7 @@ export class SupabaseHushStoreStore {
   async sellBadge(deviceIdValue, itemIdValue) {
     const deviceId = requireDeviceId(deviceIdValue);
     const catalog = await this.#catalog();
-    const item = catalogItemOrThrow(new Map(catalog.map((entry) => [entry.id, entry])), itemIdValue);
+    const item = sellableBadgeOrThrow(new Map(catalog.map((entry) => [entry.id, entry])), itemIdValue);
     if (item.type !== 'badge') throw storeError('not-badge', 'Only badges can be sold back to the store.');
     const ownedIds = await this.#ownedIds(deviceId);
     if (!ownedIds.has(item.id)) throw storeError('not-owned', 'You do not own this badge.');

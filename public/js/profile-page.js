@@ -140,7 +140,8 @@ function renderProfile() {
       els.avatar.style.boxShadow = `0 0 0 5px ${String(frame.glow).trim()}`;
     }
     // v15.22: glow/wiggle/bounce join the profile frame animations.
-    const frameAnim = ['pulse', 'shine', 'spin', 'float', 'bounce', 'glow', 'wiggle'].includes(String(frame.animation || ''))
+    // v15.27: sway/twinkle join them too.
+    const frameAnim = ['pulse', 'shine', 'spin', 'float', 'bounce', 'glow', 'wiggle', 'sway', 'twinkle'].includes(String(frame.animation || ''))
       ? ` store-anim-${frame.animation}` : '';
     els.avatar.className = `public-profile-avatar${frameAnim}`;
     renderProfileAvatar(els.avatar, profile.pictureUrl || '', initials(name));
@@ -152,10 +153,13 @@ function renderProfile() {
     const nameColor = equipped['name-color']?.payload?.color;
     if (nameColor && safeColor(nameColor)) els.name.style.color = safeColor(nameColor);
     const namePayload = equipped['name-color']?.payload || {};
-    const nameAnim = ['pulse', 'shine', 'spin', 'float', 'bounce', 'glow', 'wiggle'].includes(String(namePayload.animation || ''))
+    const nameAnim = ['pulse', 'shine', 'spin', 'float', 'bounce', 'glow', 'wiggle', 'sway', 'twinkle'].includes(String(namePayload.animation || ''))
       ? ` store-anim-${namePayload.animation}` : '';
-    const nameFont = ['bold', 'rounded', 'mono', 'serif', 'handwritten'].includes(String(namePayload.font || ''))
+    const nameFont = ['bold', 'rounded', 'mono', 'serif', 'handwritten', 'condensed', 'spaced'].includes(String(namePayload.font || ''))
       ? ` font-${namePayload.font}` : '';
+    // v15.27: text-shadow preset on the public profile name.
+    const nameShadow = ['soft', 'hard', 'neon'].includes(String(namePayload.shadow || ''))
+      ? ` store-shadow-${namePayload.shadow}` : '';
     // v15.22: gradient stops so the shine sweep paints on the public profile.
     for (const prop of ['--store-name-color', '--store-name-color2', '--store-name-color3', '--store-name-secondary']) {
       els.name.style.removeProperty(prop);
@@ -164,7 +168,7 @@ function renderProfile() {
       const value = safeColor(namePayload[key]);
       if (value) els.name.style.setProperty(prop, value);
     }
-    els.name.className = `public-profile-name${nameAnim}${nameFont}`;
+    els.name.className = `public-profile-name${nameAnim}${nameFont}${nameShadow}`;
   }
 
   if (els.badges) {
